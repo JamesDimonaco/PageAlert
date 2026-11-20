@@ -55,6 +55,45 @@ describe("findPrices", () => {
 });
 
 describe("matchPageSegments", () => {
+  // Run against the old pattern: "€ 49,99" read as 4999, "€1.299,00" as
+  // 1.29, "1.299,00 €" as nothing and "299,95 EUR" as 29995. An "under €100"
+  // monitor on a German or Dutch shop dropped its real matches, and a €1.299
+  // laptop passed the filter.
+  it.each([
+    ["€ 49,99", [49.99]],
+    ["€1.299,00", [1299]],
+    ["1.299,00 €", [1299]],
+    ["299,95 EUR", [299.95]],
+    ["49,99 €", [49.99]],
+    ["1\u00a0299,00 €", [1299]],
+    ["€1.299", [1299]],
+    // The same amounts written the other way still read as before.
+    ["£1,299.00", [1299]],
+    ["$1,299", [1299]],
+    ["£24.99", [24.99]],
+    ["$5", [5]],
+    ["12 GBP", [12]],
+  ])("reads %j as %j", (text, prices) => {
+    expect(findPrices(text)).toEqual(prices);
+  });
+
+  // "Qty 1 $49.99" must not read the quantity as a price because a $ follows
+  // it. A page writes its prices one way round, so the page decides.
+  it("reads a page's prices the way round that page writes them", () => {
+    expect(findPrices("Qty 1 $49.99\nQty 2 $19.99\nQty 1 $5.00")).toEqual([49.99, 19.99, 5]);
+    expect(findPrices("79,99 € 59,99 €\n12,50 €")).toEqual([79.99, 59.99, 12.5]);
+  });
+
+  it("applies a price limit on a page that writes prices the European way", () => {
+    const page = [
+      "[Laptop Pro 16](https://shop.test/laptop)",
+      "1.299,00 €",
+      "[Laptop sleeve](https://shop.test/sleeve)",
+      "49,99 €",
+    ].join("\n");
+    expect(matchPageSegments(page, { mustInclude: ["laptop"], priceMax: 100 }).map((m) => m.title)).toEqual(["Laptop sleeve"]);
+  });
+
   it("does not pair one entry's keyword with another entry's price", () => {
     const matches = matchPageSegments(LISTING, {
       mustInclude: ["macbook"],
