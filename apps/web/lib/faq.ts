@@ -27,7 +27,7 @@ export const FAQ: FaqEntry[] = [
   },
   {
     q: "How will I be notified when something changes?",
-    a: "Email, browser and phone push, and Telegram on every plan. Text messages on paid plans. Discord is coming soon. Each alert says what matched, what the price did, and links to the item.",
+    a: "Email, browser and phone push, and Telegram on every plan. Text messages on paid plans, to UK, EU, US and Canadian numbers. Discord is coming soon. Each alert says what matched, what the price did, and links to the item.",
   },
   {
     q: "Is there a free plan?",

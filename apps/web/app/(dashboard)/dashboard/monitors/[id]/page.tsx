@@ -264,9 +264,9 @@ export default function MonitorDetailPage({
             </a>
             <span className="inline-flex items-center gap-1">
               <Clock className="h-3 w-3" />
-              every {proxyFloored ? "6h" : monitor.checkInterval}
+              {intervalLabel(proxyFloored ? "6h" : monitor.checkInterval)}
             </span>
-            <span>checked {timeAgo(monitor.lastCheckedAt)}</span>
+            <span>{monitor.lastCheckedAt ? `Checked ${timeAgo(monitor.lastCheckedAt).toLowerCase()}` : "Not checked yet"}</span>
             <span>{monitor.checkCount ?? 0} check{(monitor.checkCount ?? 0) !== 1 && "s"}</span>
             {!alertsOff ? (
               <button

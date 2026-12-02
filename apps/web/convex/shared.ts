@@ -92,12 +92,6 @@ export const NEVER_SUCCEEDED_RETRY_DAYS = Math.round(
   ((MAX_NEVER_SUCCEEDED_RETRIES - MAX_RETRIES) * ERROR_RECOVERY_INTERVAL_MS) / DAY_MS,
 );
 
-/**
- * Why a monitor stopped being rescheduled, in the user's words. Set as
- * `lastError` at the park and passed to the stopped-checks alerts, so the
- * email, Telegram, Discord, push and in-app copies cannot drift apart or
- * describe the wrong park — see the park branches in scheduler.ts.
- */
 const PARK_OPENING = "Checks have stopped. ";
 const PARK_CLOSING = " Use Retry to try again.";
 
@@ -113,6 +107,12 @@ export function parkReasonOf(lastError: string): string {
     : lastError;
 }
 
+/**
+ * Why a monitor stopped being rescheduled, in the user's words. Set as
+ * `lastError` at the park and passed to the stopped-checks alerts, so the
+ * email, Telegram, Discord, push and in-app copies cannot drift apart or
+ * describe the wrong park — see the park branches in scheduler.ts.
+ */
 export const PARK_REASON_PROXY_BLOCKED =
   "This site blocks automated access even through our proxy, so every attempt was turned away.";
 export const PARK_REASON_PAGE_GONE =

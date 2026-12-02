@@ -288,7 +288,7 @@ export function CreateMonitorSheet({
               </span>
               {isInRetry && (
                 <span className="text-xs font-normal opacity-80">
-                  The site blocked us — trying again with a proxy
+                  The first attempt did not work. Trying again.
                 </span>
               )}
             </>
@@ -505,7 +505,7 @@ export function CreateMonitorSheet({
                     <Loader2 className="h-12 w-12 animate-spin text-primary mb-6" />
                     <p className="text-lg font-semibold mb-1">Retry {retryAttempt} of 3</p>
                     <div className="text-sm text-muted-foreground text-center max-w-sm space-y-1 mb-1">
-                      <p>The site blocked the first attempt.</p>
+                      <p>The first attempt did not work.</p>
                       <p>We&apos;re trying again automatically.</p>
                     </div>
                     <p className="text-xs text-muted-foreground font-mono truncate max-w-sm">

@@ -19,7 +19,7 @@ export function StatsCards({ monitors }: { monitors: Doc<"monitors">[] }) {
       bg: "bg-emerald-500/10",
     },
     {
-      label: "Matching now",
+      label: "Matches",
       value: totalMatches,
       icon: Zap,
       color: "text-primary",
