@@ -92,6 +92,21 @@ export const NEVER_SUCCEEDED_RETRY_DAYS = Math.round(
   ((MAX_NEVER_SUCCEEDED_RETRIES - MAX_RETRIES) * ERROR_RECOVERY_INTERVAL_MS) / DAY_MS,
 );
 
+const PARK_OPENING = "Checks have stopped. ";
+const PARK_CLOSING = " Use Retry to try again.";
+
+/** What a parked monitor's lastError says, on every channel. */
+export function parkMessage(reason: string): string {
+  return `${PARK_OPENING}${reason}${PARK_CLOSING}`;
+}
+
+/** The reason alone, for a screen with its own "checks stopped" title and Retry button. */
+export function parkReasonOf(lastError: string): string {
+  return lastError.startsWith(PARK_OPENING) && lastError.endsWith(PARK_CLOSING)
+    ? lastError.slice(PARK_OPENING.length, -PARK_CLOSING.length)
+    : lastError;
+}
+
 /**
  * Why a monitor stopped being rescheduled, in the user's words. Set as
  * `lastError` at the park and passed to the stopped-checks alerts, so the
@@ -403,6 +418,11 @@ export function effectiveIntervalMs(monitor: {
 }): number {
   const base = intervalToMs(monitor.checkInterval);
   return monitor.proxyPreferred === true ? Math.max(base, PROXY_MIN_INTERVAL_MS) : base;
+}
+
+/** True when the proxy floor, not the interval the user picked, sets the pace. */
+export function isProxyFloored(monitor: { checkInterval: string; proxyPreferred?: boolean }): boolean {
+  return effectiveIntervalMs(monitor) > intervalToMs(monitor.checkInterval);
 }
 
 /**
