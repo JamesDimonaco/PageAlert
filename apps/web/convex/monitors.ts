@@ -2,7 +2,7 @@ import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
 import { mutation, query, internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_PRODUCT_READ_DELAY_MS } from "./shared";
+import { displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_PRODUCT_READ_DELAY_MS, STUCK_SCAN_MS } from "./shared";
 import { currencyExponent, itemIdentity, RESUME_TOKEN_TTL_MS, stockNotShownNote, type ExtractedItem, type MatchConditions } from "@prowl/shared";
 import { effectiveTier, type Tier } from "./tiers";
 import { drain, isBanned, requireLiveAccount, spent, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS, type Allowance } from "./account";
@@ -338,7 +338,8 @@ export async function saveScanResultForUser(
   await ctx.db.patch(id, {
     schema,
     contentFingerprint,
-    status: "active",
+    status: monitor.pauseAfterScan ? "paused" : "active",
+    pauseAfterScan: undefined,
     matchCount,
     checkCount: (monitor.checkCount ?? 0) + 1,
     retryCount: 0,
@@ -455,7 +456,10 @@ export async function saveScanErrorForUser(
   const isBlocked = isBlockedError(error);
   const now = Date.now();
 
-  if (isBlocked && monitor.status === "scanning") {
+  if (monitor.status === "scanning" && monitor.pauseAfterScan) {
+    // Resuming starts a fresh check, so there is nothing to schedule here.
+    await ctx.db.patch(id, { status: "paused", pauseAfterScan: undefined, lastError: error, updatedAt: now });
+  } else if (isBlocked && monitor.status === "scanning") {
     // Blocked on initial scan — schedule retries with proxy instead of instant death.
     // Start at retryCount 1 so the scheduler uses proxy on the first retry
     // (retryCount 0 = no proxy = would fail the same way)
@@ -602,7 +606,19 @@ export async function updateMonitorForUser(
   }
 
   const now = Date.now();
+  // A running first scan saves itself only while "scanning", so a pause
+  // waits for it and a resume just cancels that wait.
+  if (existing.status === "scanning" && (fields.status === "paused" || fields.status === "active")) {
+    const stuck = now - existing.updatedAt > STUCK_SCAN_MS;
+    if (fields.status === "active" || !stuck) {
+      // Not updatedAt: it dates the scan, and is how a stuck one is told apart.
+      await ctx.db.patch(id, { pauseAfterScan: fields.status === "paused" ? true : undefined });
+      fields = { ...fields, status: undefined };
+      if (Object.values(fields).every((value) => value === undefined)) return id;
+    }
+  }
   const updates: Record<string, unknown> = { updatedAt: now };
+  if (fields.status !== undefined) updates.pauseAfterScan = undefined;
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) {
       updates[key] = typeof value === "string" ? value.trim() : value;
@@ -715,6 +731,27 @@ export async function updateMonitorForUser(
 
   await ctx.db.patch(id, updates);
   return id;
+}
+
+/**
+ * Pause or resume some of this user's monitors, the same way as one at a
+ * time. Returns how many changed. One waiting on its first scan to pause
+ * counts as paused already.
+ */
+export async function setMonitorsPausedForUser(
+  ctx: MutationCtx,
+  userId: string,
+  monitors: Doc<"monitors">[],
+  paused: boolean
+): Promise<number> {
+  const plan = await readPlan(ctx, userId);
+  let changed = 0;
+  for (const m of monitors) {
+    if ((m.status === "paused" || m.pauseAfterScan === true) === paused) continue;
+    await updateMonitorForUser(ctx, userId, m._id, { status: paused ? "paused" : "active" }, plan);
+    changed++;
+  }
+  return changed;
 }
 
 /**

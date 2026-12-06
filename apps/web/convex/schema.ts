@@ -150,6 +150,9 @@ export default defineSchema({
     anonymousEmail: v.optional(v.string()),
     expiresAt: v.optional(v.number()),
     muted: v.optional(v.boolean()),
+    // Paused while its first scan ran. The scan finishes, then the monitor
+    // pauses, because saving a scan needs the "scanning" status.
+    pauseAfterScan: v.optional(v.boolean()),
     alertOn: v.optional(alertOnValidator),
     // The product as the last read saw it. A value the read could not make
     // out keeps the last known one. Price is in minor units of `currency`.

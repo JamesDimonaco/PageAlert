@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import { useMutation, useQuery } from "convex/react";
-import { Check, Folder, FolderMinus, Loader2 } from "lucide-react";
+import { Check, Folder, FolderMinus, Loader2, Trash2 } from "lucide-react";
 import { toast } from "sonner";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
@@ -162,5 +162,80 @@ function RenameForm({ folder, onClose }: { folder: { _id: Id<"folders">; name: s
         </Button>
       </DialogFooter>
     </form>
+  );
+}
+
+/**
+ * Delete a folder. With monitors in it, the user picks whether they stay on
+ * the dashboard outside any folder or go with it.
+ */
+export function DeleteFolderDialog({
+  folder,
+  monitorCount,
+  onClose,
+}: {
+  folder: { _id: Id<"folders">; name: string } | null;
+  /** Monitors filed in it, a product's listings included. */
+  monitorCount: number;
+  onClose: () => void;
+}) {
+  const removeFolder = useMutation(api.folders.remove);
+  const [busy, setBusy] = useState<"folder" | "all" | null>(null);
+
+  async function remove(withContents: boolean) {
+    if (!folder) return;
+    setBusy(withContents ? "all" : "folder");
+    try {
+      await removeFolder({ id: folder._id, withContents });
+      toast.success(withContents ? "Folder and its monitors deleted" : "Folder deleted");
+      onClose();
+    } catch (e) {
+      toast.error("Couldn't delete the folder", { description: errorText(e, "Try again.") });
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const monitors = `${monitorCount} monitor${monitorCount === 1 ? "" : "s"}`;
+  const them = monitorCount === 1 ? "it" : "them";
+  return (
+    <Dialog open={folder !== null} onOpenChange={(open) => !open && !busy && onClose()}>
+      {/* Wider than the other dialogs, so three buttons fit on one row. */}
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle className="flex items-center gap-2">
+            <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-destructive/10">
+              <Trash2 className="h-4 w-4 text-destructive" />
+            </div>
+            Delete folder
+          </DialogTitle>
+          <DialogDescription>
+            {monitorCount === 0 ? (
+              <>Delete <strong>&ldquo;{folder?.name}&rdquo;</strong>? It is empty.</>
+            ) : (
+              <>
+                <strong>&ldquo;{folder?.name}&rdquo;</strong> holds {monitors}. Keep {them} on your dashboard, or delete{" "}
+                {them} and {monitorCount === 1 ? "its" : "their"} history too? Deleting cannot be undone.
+              </>
+            )}
+          </DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button variant="ghost" onClick={onClose} disabled={busy !== null}>
+            Cancel
+          </Button>
+          {monitorCount > 0 && (
+            <Button variant="outline" onClick={() => remove(false)} disabled={busy !== null}>
+              {busy === "folder" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
+              Delete folder only
+            </Button>
+          )}
+          <Button variant="destructive" onClick={() => remove(monitorCount > 0)} disabled={busy !== null}>
+            {(busy === "all" || (busy && monitorCount === 0)) && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
+            {monitorCount === 0 ? "Delete" : `Delete folder and ${monitors}`}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

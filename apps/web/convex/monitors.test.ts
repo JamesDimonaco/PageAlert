@@ -120,3 +120,60 @@ test("changing a monitor's URL forgets what was learned about the old page", asy
   expect(monitor?.wrongPageSince).toBeUndefined();
   expect(monitor?.proxyRescuedOnce).toBeUndefined();
 });
+
+// Pausing mid-scan used to drop the scan: saving it needs "scanning".
+test("pausing during the first scan waits for the scan to finish, then pauses", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await owner.mutation(api.monitors.update, { id, status: "paused" });
+  expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ status: "scanning", pauseAfterScan: true });
+
+  await owner.mutation(api.monitors.saveScanResult, { id, schema: { items: [] }, matchCount: 0 });
+  const monitor = await t.run((ctx) => ctx.db.get(id));
+  expect(monitor).toMatchObject({ status: "paused", checkCount: 1 });
+  expect(monitor?.pauseAfterScan).toBeUndefined();
+});
+
+test("a first scan that fails after a pause request still pauses", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  for (const error of ["Site is blocking automated access: HTTP 403.", "Something broke"]) {
+    const id = await owner.mutation(api.monitors.create, { ...MONITOR, name: error });
+    await owner.mutation(api.monitors.update, { id, status: "paused" });
+    await owner.mutation(api.monitors.saveScanError, { id, error });
+    const monitor = await t.run((ctx) => ctx.db.get(id));
+    expect(monitor).toMatchObject({ status: "paused", lastError: error });
+    expect(monitor?.pauseAfterScan).toBeUndefined();
+  }
+});
+
+test("resuming before the first scan ends cancels the pause and keeps the scan", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await owner.mutation(api.monitors.update, { id, status: "paused" });
+  await owner.mutation(api.monitors.update, { id, status: "active" });
+  const waiting = await t.run((ctx) => ctx.db.get(id));
+  expect(waiting?.status).toBe("scanning");
+  expect(waiting?.pauseAfterScan).toBeUndefined();
+
+  await owner.mutation(api.monitors.saveScanResult, { id, schema: { items: [] }, matchCount: 0 });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("active");
+});
+
+// Prod has monitors stuck in "scanning" for weeks. Their scan will never
+// finish, so waiting for it would leave them unpausable. A real first scan
+// takes about 6 minutes at most.
+test("a scan running for over 15 minutes is stuck, so pausing it is immediate", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run((ctx) => ctx.db.patch(id, { updatedAt: Date.now() - 14 * 60_000 }));
+  await owner.mutation(api.monitors.update, { id, status: "paused" });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("scanning");
+
+  await t.run((ctx) => ctx.db.patch(id, { updatedAt: Date.now() - 16 * 60_000, pauseAfterScan: undefined }));
+  await owner.mutation(api.monitors.update, { id, status: "paused" });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("paused");
+});

@@ -21,6 +21,7 @@ import {
   createMonitorForUser,
   readPlan,
   removeMonitorsForUser,
+  setMonitorsPausedForUser,
   updateMonitorForUser,
   validateAlertOn,
 } from "./monitors";
@@ -542,15 +543,24 @@ export const setPaused = mutation({
 });
 
 export async function setPausedForUser(ctx: MutationCtx, userId: string, groupId: Id<"monitorGroups">, paused: boolean) {
-  const plan = await readPlan(ctx, userId);
-  let changed = 0;
-  for (const m of await groupMonitors(ctx, groupId)) {
-    if ((m.status === "paused") === paused) continue;
-    await updateMonitorForUser(ctx, userId, m._id, { status: paused ? "paused" : "active" }, plan);
-    changed++;
-  }
-  return changed;
+  return setMonitorsPausedForUser(ctx, userId, await groupMonitors(ctx, groupId), paused);
 }
+
+/** Mute or unmute every monitor in a product. Returns how many changed. */
+export const setMuted = mutation({
+  args: { id: v.id("monitorGroups"), muted: v.boolean() },
+  handler: async (ctx, { id, muted }) => {
+    const { group } = await ownedGroup(ctx, id);
+    let changed = 0;
+    // A listing watched later starts unmuted, like any new monitor.
+    for (const m of await groupMonitors(ctx, group._id)) {
+      if ((m.muted === true) === muted) continue;
+      await ctx.db.patch(m._id, { muted, updatedAt: Date.now() });
+      changed++;
+    }
+    return changed;
+  },
+});
 
 /**
  * Watch shop pages an agent picked as more of a product's listings, with its
@@ -700,6 +710,7 @@ export type ProductSummary = {
   inStock: boolean | null;
   lastCheckedAt?: number;
   paused: number;
+  muted: number;
   errored: number;
 };
 
@@ -762,6 +773,7 @@ export const listMine = query({
           inStock: stock.length === 0 ? null : stock.includes(true),
           lastCheckedAt: checked.length > 0 ? Math.max(...checked) : undefined,
           paused: watched.filter(({ monitor }) => monitor.status === "paused").length,
+          muted: watched.filter(({ monitor }) => monitor.muted === true).length,
           errored: watched.filter(({ monitor }) => monitor.status === "error").length,
         };
       })

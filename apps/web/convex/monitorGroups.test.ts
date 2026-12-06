@@ -223,6 +223,7 @@ describe("monitorGroups.listMine", () => {
         inStock: false,
         lastCheckedAt: undefined,
         paused: 0,
+        muted: 0,
         errored: 0,
       },
     ]);
@@ -608,6 +609,22 @@ describe("managing a product", () => {
 
     await as.mutation(api.monitorGroups.setPaused, { id: groupId, paused: false });
     expect((await as.query(api.monitors.list, {})).map((m) => m.status)).toEqual(["active", "active"]);
+  });
+
+  it("mutes and unmutes every monitor in the product, and counts them on the card", async () => {
+    const t = harness();
+    const { as } = await signUp(t, "a@example.test");
+    const other = await signUp(t, "b@example.test");
+    const { groupId } = await as.mutation(api.monitorGroups.create, PRODUCT);
+    await expect(other.as.mutation(api.monitorGroups.setMuted, { id: groupId, muted: true })).rejects.toThrow();
+
+    expect(await as.mutation(api.monitorGroups.setMuted, { id: groupId, muted: true })).toBe(2);
+    expect((await as.query(api.monitors.list, {})).map((m) => m.muted)).toEqual([true, true]);
+    expect((await as.query(api.monitorGroups.listMine, {}))[0]?.muted).toBe(2);
+
+    expect(await as.mutation(api.monitorGroups.setMuted, { id: groupId, muted: false })).toBe(2);
+    expect((await as.query(api.monitors.list, {})).map((m) => m.muted)).toEqual([false, false]);
+    expect((await as.query(api.monitorGroups.listMine, {}))[0]?.muted).toBe(0);
   });
 
   // Orphaned monitors would keep checking, alerting and using up plan slots

@@ -2,6 +2,8 @@
 // finds a new item, and on the first scan if it matched. matchCount is how
 // many match on the page now. lastPriceDrop is set by recordProductRead.
 
+import { STUCK_SCAN_MS } from "../convex/shared";
+
 export type PriceDrop = { from: number; to: number; currency: string; at: number };
 type MatchFields = { matchCount: number; lastMatchAt?: number; lastPriceDrop?: PriceDrop };
 
@@ -63,4 +65,18 @@ export function sortEntries<T extends { name: string; monitors: MatchFields[] }>
   if (key === "most-matches") sorted.sort((a, b) => mostMatches(b.monitors) - mostMatches(a.monitors));
   if (key === "name") sorted.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   return sorted;
+}
+
+type PauseFields = { status: string; pauseAfterScan?: boolean; updatedAt: number };
+
+/** Paused, or set to pause once its first scan finishes. Either way, the next action is Resume. */
+export function isPausedOrPausing(m: PauseFields): boolean {
+  return m.status === "paused" || m.pauseAfterScan === true;
+}
+
+/** What pressing Pause or Resume did, mirroring updateMonitorForUser. */
+export function pauseToast(m: PauseFields, now: number): string {
+  if (isPausedOrPausing(m)) return "Monitor resumed";
+  if (m.status === "scanning" && now - m.updatedAt <= STUCK_SCAN_MS) return "Pausing once the first scan finishes";
+  return "Monitor paused";
 }

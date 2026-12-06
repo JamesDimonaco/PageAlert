@@ -17,6 +17,13 @@ export function wantsProductRead(monitor: Pick<Doc<"monitors">, "alertOn" | "sch
 /** After a product's first full read, how soon its first price and stock read runs. */
 export const FIRST_PRODUCT_READ_DELAY_MS = 60_000;
 
+/**
+ * A first scan still "scanning" after this is stuck: the real one takes about
+ * 6 minutes at most, and nothing moves a stuck one on. Pausing it then is
+ * immediate, as there is no scan left to wait for.
+ */
+export const STUCK_SCAN_MS = 15 * 60_000;
+
 /** Longest message the feedback dialog accepts. */
 export const FEEDBACK_MAX = 2000;
 

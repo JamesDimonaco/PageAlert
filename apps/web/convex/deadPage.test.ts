@@ -113,3 +113,24 @@ test("a product's last working page to fail says none of its pages is working", 
 test("a product page failing while another works says nothing more", async () => {
   expect(await productListingFails("active")).not.toMatch(/None of/);
 });
+
+// Mute means "stop telling me what you found". A park means we have stopped
+// looking for good, so the owner hears it even on a muted monitor.
+async function mutedFails(extra: Partial<Doc<"monitors">>) {
+  const { t } = await setup({ muted: true, lastError: GONE, ...extra });
+  vi.stubEnv("SCRAPER_URL", "https://scraper.test");
+  vi.stubEnv("SCRAPER_API_KEY", "key");
+  vi.stubEnv("SCRAPFLY_API_KEY", "key");
+  vi.stubGlobal("fetch", async () => Response.json({ error: "check_failed", message: GONE }, { status: 404 }));
+  await t.action(internal.scheduler.runScheduledChecks, {});
+  return t.run((ctx) => ctx.db.query("notifications").collect());
+}
+
+test("a muted monitor still says its checks stopped", async () => {
+  const notifications = await mutedFails({ status: "error", retryCount: MAX_RETRIES });
+  expect(notifications.map((n) => n.title)).toEqual([expect.stringContaining("Checks stopped")]);
+});
+
+test("a muted monitor's plain error stays quiet", async () => {
+  expect(await mutedFails({ retryCount: MAX_RETRIES - 1 })).toEqual([]);
+});

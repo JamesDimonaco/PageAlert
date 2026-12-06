@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
+import { isPausedOrPausing, pauseToast } from "@/lib/monitor-list";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -320,13 +321,13 @@ export default function MonitorDetailPage({
                 onClick={async () => {
                   try {
                     await togglePause(monitorId);
-                    toast.success(monitor.status === "paused" ? "Monitor resumed" : "Monitor paused");
+                    toast.success(pauseToast(monitor, Date.now()));
                   } catch (err) {
                     toast.error("Failed to update monitor", { description: errorText(err, "Try again.") });
                   }
                 }}
               >
-                {monitor.status === "paused" ? (
+                {isPausedOrPausing(monitor) ? (
                   <><Play className="mr-2 h-4 w-4" /> Resume</>
                 ) : (
                   <><Pause className="mr-2 h-4 w-4" /> Pause</>

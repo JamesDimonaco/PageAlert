@@ -51,6 +51,70 @@ test("a folder holds monitors and products, and deleting it keeps them", async (
   expect((await t.run((ctx) => ctx.db.get(product)))?.folderId).toBeUndefined();
 });
 
+// Deleting with contents must take only what is filed in that folder.
+test("deleting a folder with its contents deletes its monitors and products, and nothing else", async () => {
+  const t = setup();
+  const { as, monitor, product } = await seed(t, "user_1");
+  const listing = await t.run((ctx) =>
+    ctx.db.insert("monitors", {
+      userId: "user_1", name: "Cooler at shop", url: "https://shop.test/cooler", prompt: "x", status: "active",
+      checkInterval: "1h", matchCount: 0, createdAt: 0, updatedAt: 0, groupId: product,
+    })
+  );
+  const outside = await t.run((ctx) =>
+    ctx.db.insert("monitors", {
+      userId: "user_1", name: "GPU", url: "https://shop.test/gpu", prompt: "x", status: "active", checkInterval: "1h",
+      matchCount: 0, createdAt: 0, updatedAt: 0,
+    })
+  );
+  const folderId = await as.mutation(api.folders.create, { name: "PC build" });
+  await as.mutation(api.folders.move, { monitorId: monitor, folderId });
+  await as.mutation(api.folders.move, { productId: product, folderId });
+
+  await as.mutation(api.folders.remove, { id: folderId, withContents: true });
+
+  expect(await as.query(api.folders.list, {})).toEqual([]);
+  expect(await t.run((ctx) => ctx.db.get(monitor))).toBeNull();
+  expect(await t.run((ctx) => ctx.db.get(product))).toBeNull();
+  expect(await t.run((ctx) => ctx.db.get(listing))).toBeNull();
+  expect(await t.run((ctx) => ctx.db.get(outside))).not.toBeNull();
+});
+
+test("pausing a folder pauses its monitors and its products' listings, and nothing else", async () => {
+  const t = setup();
+  const { as, monitor, product } = await seed(t, "user_1");
+  const listing = await t.run((ctx) =>
+    ctx.db.insert("monitors", {
+      userId: "user_1", name: "Cooler at shop", url: "https://shop.test/cooler", prompt: "x", status: "active",
+      checkInterval: "1h", matchCount: 0, createdAt: 0, updatedAt: 0, groupId: product,
+    })
+  );
+  const outside = await t.run((ctx) =>
+    ctx.db.insert("monitors", {
+      userId: "user_1", name: "GPU", url: "https://shop.test/gpu", prompt: "x", status: "active", checkInterval: "1h",
+      matchCount: 0, createdAt: 0, updatedAt: 0,
+    })
+  );
+  const folderId = await as.mutation(api.folders.create, { name: "PC build" });
+  await as.mutation(api.folders.move, { monitorId: monitor, folderId });
+  await as.mutation(api.folders.move, { productId: product, folderId });
+  const status = async (id: typeof monitor) => (await t.run((ctx) => ctx.db.get(id)))?.status;
+
+  expect(await as.mutation(api.folders.setPaused, { id: folderId, paused: true })).toBe(2);
+  expect([await status(monitor), await status(listing), await status(outside)]).toEqual(["paused", "paused", "active"]);
+
+  expect(await as.mutation(api.folders.setPaused, { id: folderId, paused: false })).toBe(2);
+  expect([await status(monitor), await status(listing)]).toEqual(["active", "active"]);
+});
+
+test("nobody can pause another user's folder", async () => {
+  const t = setup();
+  const owner = await seed(t, "user_1");
+  const other = await seed(t, "user_2");
+  const folderId = await owner.as.mutation(api.folders.create, { name: "PC build" });
+  await expect(other.as.mutation(api.folders.setPaused, { id: folderId, paused: true })).rejects.toThrow(/Folder not found/);
+});
+
 test("moving to no folder takes a monitor out", async () => {
   const t = setup();
   const { as, monitor } = await seed(t, "user_1");

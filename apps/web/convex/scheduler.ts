@@ -849,7 +849,9 @@ export const runScheduledChecks = internalAction({
           // Re-fetch for fresh muted/channel state
           if (parked || willError) {
             const freshErrMonitor = await ctx.runQuery(internal.monitors.getInternal, { id: monitor._id });
-            if (freshErrMonitor && !freshErrMonitor.muted) {
+            // A park still gets through mute: mute stops "what we found",
+            // and this says we have stopped looking.
+            if (freshErrMonitor && (parked || !freshErrMonitor.muted)) {
               const coolingDown = !parked && errorAlertCoolingDown;
               const channels = alertChannels(freshErrMonitor.notificationChannels);
               const hasAnyChannel = channels.hasAnyChannel;

@@ -35,7 +35,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { timeAgo } from "@/lib/time";
 import { OutOfStockCallout, showOutOfStock, useFindStores } from "./find-stores";
-import { dropRatio, hasNewMatch, hasRecentPriceDrop, type PriceDrop } from "@/lib/monitor-list";
+import { dropRatio, hasNewMatch, hasRecentPriceDrop, isPausedOrPausing, type PriceDrop } from "@/lib/monitor-list";
 import { formatMinorUnits } from "@prowl/shared";
 import { intervalLabel } from "./interval-selector";
 import { isProxyFloored } from "@/convex/shared";
@@ -88,6 +88,12 @@ export function MonitorCard({ monitor, onTogglePause, onDelete, onRescan, onClon
                 </Link>
               </h2>
               <StatusBadge status={monitor.status} />
+              {monitor.pauseAfterScan && (
+                <Badge variant="outline" className="gap-1 bg-amber-500/10 text-warning border-amber-500/20">
+                  <Pause className="h-3 w-3" />
+                  Pauses after first scan
+                </Badge>
+              )}
               {newMatch && <NewMatchBadge />}
               {priceDrop && <PriceDropBadge drop={priceDrop} />}
               {(monitor as any).muted && (
@@ -170,7 +176,7 @@ export function MonitorCard({ monitor, onTogglePause, onDelete, onRescan, onClon
                 Open URL
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onTogglePause(monitor._id)}>
-                {monitor.status === "paused" ? (
+                {isPausedOrPausing(monitor) ? (
                   <><Play className="mr-2 h-4 w-4" /> Resume</>
                 ) : (
                   <><Pause className="mr-2 h-4 w-4" /> Pause</>

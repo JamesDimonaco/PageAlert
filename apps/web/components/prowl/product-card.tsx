@@ -2,10 +2,18 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ChevronDown, FolderInput, Package, Tag, Zap } from "lucide-react";
+import { ArrowRight, Bell, BellOff, ChevronDown, FolderInput, MoreVertical, Package, Pause, Play, Tag, Trash2, Zap } from "lucide-react";
+import { useRouter } from "next/navigation";
 import { formatMinorUnits } from "@prowl/shared";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "@/components/ui/dropdown-menu";
 import { StatusBadge } from "./status-badge";
 import type { Doc } from "@/convex/_generated/dataModel";
 import type { ProductSummary } from "@/convex/monitorGroups";
@@ -16,11 +24,15 @@ import { NewMatchBadge, PriceDropBadge, PriceDropDetail } from "./monitor-card";
 interface ProductCardProps {
   product: ProductSummary;
   monitors: Doc<"monitors">[];
-  onMoveToFolder?: () => void;
+  onMoveToFolder: () => void;
+  onSetPaused: (paused: boolean) => void;
+  onSetMuted: (muted: boolean) => void;
+  onDelete: () => void;
   now: number;
 }
 
-export function ProductCard({ product, monitors, onMoveToFolder, now }: ProductCardProps) {
+export function ProductCard({ product, monitors, onMoveToFolder, onSetPaused, onSetMuted, onDelete, now }: ProductCardProps) {
+  const router = useRouter();
   const [open, setOpen] = useState(false);
   const detailHref = `/dashboard/products/${product._id}`;
   const { cheapest } = product;
@@ -57,22 +69,57 @@ export function ProductCard({ product, monitors, onMoveToFolder, now }: ProductC
               {product.paused} paused
             </Badge>
           )}
+          {product.muted > 0 && (
+            <Badge variant="outline" className="gap-1 bg-amber-500/10 text-warning border-amber-500/20">
+              <BellOff className="h-3 w-3" />
+              {product.muted} muted
+            </Badge>
+          )}
           {product.errored > 0 && (
             <Badge variant="outline" className="bg-red-500/10 text-destructive border-red-500/20">
               {product.errored} with errors
             </Badge>
           )}
-          {onMoveToFolder && (
-            <button
-              type="button"
-              aria-label="Move to folder"
-              title="Move to folder"
-              onClick={onMoveToFolder}
-              className="relative z-10 ml-auto inline-flex h-9 w-9 max-sm:h-11 max-sm:w-11 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <FolderInput className="h-4 w-4" />
-            </button>
-          )}
+          <div className="relative z-10 ml-auto">
+            <DropdownMenu>
+              <DropdownMenuTrigger aria-label="Product actions" className="inline-flex h-9 w-9 max-sm:h-11 max-sm:w-11 shrink-0 items-center justify-center rounded-lg border border-border transition-colors hover:bg-muted outline-none focus-visible:ring-2 focus-visible:ring-ring">
+                <MoreVertical className="h-4 w-4" />
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => router.push(detailHref)}>
+                  <ArrowRight className="mr-2 h-4 w-4" /> Inspect
+                </DropdownMenuItem>
+                {/* Mixed products offer both, as the product page does. */}
+                {product.paused < product.watching && (
+                  <DropdownMenuItem onClick={() => onSetPaused(true)}>
+                    <Pause className="mr-2 h-4 w-4" /> Pause all
+                  </DropdownMenuItem>
+                )}
+                {product.paused > 0 && (
+                  <DropdownMenuItem onClick={() => onSetPaused(false)}>
+                    <Play className="mr-2 h-4 w-4" /> Resume all
+                  </DropdownMenuItem>
+                )}
+                {product.muted < product.watching && (
+                  <DropdownMenuItem onClick={() => onSetMuted(true)}>
+                    <BellOff className="mr-2 h-4 w-4" /> Mute all
+                  </DropdownMenuItem>
+                )}
+                {product.muted > 0 && (
+                  <DropdownMenuItem onClick={() => onSetMuted(false)}>
+                    <Bell className="mr-2 h-4 w-4" /> Unmute all
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem onClick={onMoveToFolder}>
+                  <FolderInput className="mr-2 h-4 w-4" /> Move to folder
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem className="text-destructive" onClick={onDelete}>
+                  <Trash2 className="mr-2 h-4 w-4" /> Delete
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-x-5 gap-y-1 text-xs text-muted-foreground">
