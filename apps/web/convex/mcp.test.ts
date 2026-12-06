@@ -803,17 +803,24 @@ test("turning on in-stock-only queues the sold-out entries already read", async 
   expect((await t.run((ctx) => ctx.db.get(id)))?.soldOutKeys).toEqual(["shop.test/kingston"]);
 });
 
-// The first scan is still running, so the pause cannot take. Saying it did
-// would leave the user believing a monitor is paused that goes on to alert.
-test("pausing a monitor mid-scan is refused, with when to try again", async () => {
+// The web app lets the scan finish and then pauses. An agent gets the same,
+// and is told so, since the monitor still reads "scanning".
+test("pausing a monitor mid-scan pauses it once the scan ends, and resuming cancels that", async () => {
   const t = setup();
   const { key } = await seedUser(t, "a@example.com");
   const id = await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR });
-  expect(await toolErrorOf(t.mutation(api.mcp.updateMonitor, { apiKey: key, monitorId: id, paused: true }))).toMatchObject({
-    code: "failed",
-    retry: true,
-  });
-  // The scan saves the old prompt's reading when it ends, over the re-read.
+  const paused = await t.mutation(api.mcp.updateMonitor, { apiKey: key, monitorId: id, paused: true });
+  expect(paused).toMatchObject({ note: expect.stringContaining("pauses when") });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.pauseAfterScan).toBe(true);
+  await t.mutation(api.mcp.updateMonitor, { apiKey: key, monitorId: id, paused: false });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.pauseAfterScan).toBeUndefined();
+});
+
+// The scan saves its reading of the old prompt when it ends, over the re-read.
+test("changing a prompt mid-scan is refused, with when to try again", async () => {
+  const t = setup();
+  const { key } = await seedUser(t, "a@example.com");
+  const id = await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR });
   expect(await toolErrorOf(t.mutation(api.mcp.updateMonitor, { apiKey: key, monitorId: id, prompt: "any March start" }))).toMatchObject({
     code: "failed",
     retry: true,

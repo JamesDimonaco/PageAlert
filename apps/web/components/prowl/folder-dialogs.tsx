@@ -10,6 +10,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { errorText } from "@/lib/utils";
+import { trackMonitorDeleted } from "@/lib/posthog";
 
 export type FolderTarget =
   | { monitorId: Id<"monitors">; name: string; folderId?: Id<"folders"> }
@@ -171,11 +172,16 @@ function RenameForm({ folder, onClose }: { folder: { _id: Id<"folders">; name: s
  */
 export function DeleteFolderDialog({
   folder,
+  filedMonitors,
+  products,
   monitorCount,
   onClose,
 }: {
   folder: { _id: Id<"folders">; name: string } | null;
-  /** Monitors filed in it, a product's listings included. */
+  /** Monitors filed in it on their own, outside any product. */
+  filedMonitors: number;
+  products: number;
+  /** Every monitor deleting its contents removes, a product's listings included. */
   monitorCount: number;
   onClose: () => void;
 }) {
@@ -187,7 +193,8 @@ export function DeleteFolderDialog({
     setBusy(withContents ? "all" : "folder");
     try {
       await removeFolder({ id: folder._id, withContents });
-      toast.success(withContents ? "Folder and its monitors deleted" : "Folder deleted");
+      if (withContents) for (let i = 0; i < monitorCount; i++) trackMonitorDeleted();
+      toast.success(withContents ? "Folder and its contents deleted" : "Folder deleted");
       onClose();
     } catch (e) {
       toast.error("Couldn't delete the folder", { description: errorText(e, "Try again.") });
@@ -196,12 +203,17 @@ export function DeleteFolderDialog({
     }
   }
 
-  const monitors = `${monitorCount} monitor${monitorCount === 1 ? "" : "s"}`;
-  const them = monitorCount === 1 ? "it" : "them";
+  const items = filedMonitors + products;
+  const holds = [
+    filedMonitors > 0 && `${filedMonitors} monitor${filedMonitors === 1 ? "" : "s"}`,
+    products > 0 && `${products} product${products === 1 ? "" : "s"}`,
+  ]
+    .filter(Boolean)
+    .join(" and ");
+  const them = items === 1 ? "it" : "them";
   return (
     <Dialog open={folder !== null} onOpenChange={(open) => !open && !busy && onClose()}>
-      {/* Wider than the other dialogs, so three buttons fit on one row. */}
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent className="sm:max-w-md">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <div className="flex h-8 w-8 items-center justify-center rounded-lg bg-destructive/10">
@@ -210,12 +222,12 @@ export function DeleteFolderDialog({
             Delete folder
           </DialogTitle>
           <DialogDescription>
-            {monitorCount === 0 ? (
+            {items === 0 ? (
               <>Delete <strong>&ldquo;{folder?.name}&rdquo;</strong>? It is empty.</>
             ) : (
               <>
-                <strong>&ldquo;{folder?.name}&rdquo;</strong> holds {monitors}. Keep {them} on your dashboard, or delete{" "}
-                {them} and {monitorCount === 1 ? "its" : "their"} history too? Deleting cannot be undone.
+                <strong>&ldquo;{folder?.name}&rdquo;</strong> holds {holds}. Keep {them} on your dashboard, or delete{" "}
+                {them} and {items === 1 ? "its" : "their"} history too? Deleting cannot be undone.
               </>
             )}
           </DialogDescription>
@@ -224,15 +236,15 @@ export function DeleteFolderDialog({
           <Button variant="ghost" onClick={onClose} disabled={busy !== null}>
             Cancel
           </Button>
-          {monitorCount > 0 && (
+          {items > 0 && (
             <Button variant="outline" onClick={() => remove(false)} disabled={busy !== null}>
               {busy === "folder" && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
               Delete folder only
             </Button>
           )}
-          <Button variant="destructive" onClick={() => remove(monitorCount > 0)} disabled={busy !== null}>
-            {(busy === "all" || (busy && monitorCount === 0)) && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
-            {monitorCount === 0 ? "Delete" : `Delete folder and ${monitors}`}
+          <Button variant="destructive" onClick={() => remove(items > 0)} disabled={busy !== null}>
+            {(busy === "all" || (busy && items === 0)) && <Loader2 className="mr-1 h-4 w-4 animate-spin" />}
+            {items === 0 ? "Delete" : "Delete everything"}
           </Button>
         </DialogFooter>
       </DialogContent>

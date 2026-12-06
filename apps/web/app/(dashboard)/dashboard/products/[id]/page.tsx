@@ -1,6 +1,7 @@
 "use client";
 
 import { use, useEffect, useRef, useState } from "react";
+import { isPausedOrPausing } from "@/convex/shared";
 import Link from "next/link";
 import { BackLink } from "@/components/prowl/back-link";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -58,6 +59,8 @@ export default function ProductPage({ params }: { params: Promise<{ id: string }
   const findMore = useAction(api.productSearch.findMore);
   const router = useRouter();
   const [finding, setFinding] = useState(false);
+  // Only tells a running scan from a stuck one, so a stale value is fine.
+  const [now] = useState(() => Date.now());
   // "Find other stores" on a monitor lands here with ?find=1 once it is a
   // product, so the slow search runs where its progress shows. Cleared from
   // the URL first, so a reload does not spend another search.
@@ -220,12 +223,12 @@ export default function ProductPage({ params }: { params: Promise<{ id: string }
               <MoreVertical className="h-4 w-4" />
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              {watched.some((l) => l.monitor?.status !== "paused") && (
+              {watched.some((l) => l.monitor && !isPausedOrPausing(l.monitor, now)) && (
                 <DropdownMenuItem onClick={() => void pauseAll(true)}>
                   <Pause className="mr-2 h-4 w-4" /> Pause all
                 </DropdownMenuItem>
               )}
-              {watched.some((l) => l.monitor?.status === "paused") && (
+              {watched.some((l) => l.monitor && isPausedOrPausing(l.monitor, now)) && (
                 <DropdownMenuItem onClick={() => void pauseAll(false)}>
                   <Play className="mr-2 h-4 w-4" /> Resume all
                 </DropdownMenuItem>

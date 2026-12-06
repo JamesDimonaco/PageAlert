@@ -611,6 +611,19 @@ describe("managing a product", () => {
     expect((await as.query(api.monitors.list, {})).map((m) => m.status)).toEqual(["active", "active"]);
   });
 
+  // A rescanning listing pauses when its scan ends. The card must count it as
+  // paused now, or it offers "Pause all" again and hides "Resume all".
+  it("counts a listing waiting to pause after its scan as paused", async () => {
+    const t = harness();
+    const { as } = await signUp(t, "a@example.test");
+    const { groupId } = await as.mutation(api.monitorGroups.create, PRODUCT);
+    const [first] = await as.query(api.monitors.list, {});
+    await t.run((ctx) => ctx.db.patch(first!._id, { status: "scanning", scanStartedAt: Date.now() }));
+
+    expect(await as.mutation(api.monitorGroups.setPaused, { id: groupId, paused: true })).toBe(2);
+    expect((await as.query(api.monitorGroups.listMine, {}))[0]?.paused).toBe(2);
+  });
+
   it("mutes and unmutes every monitor in the product, and counts them on the card", async () => {
     const t = harness();
     const { as } = await signUp(t, "a@example.test");

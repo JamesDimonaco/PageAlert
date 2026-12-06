@@ -111,16 +111,17 @@ export function CreateMonitorSheet({
   // this as "still scanning" from the user's perspective so they get continued
   // visual feedback rather than an empty preview while a retry is queued.
   const isInRetry =
-    !!monitor && (monitor.retryCount ?? 0) > 0 && monitor.status !== "error";
+    !!monitor && (monitor.retryCount ?? 0) > 0 && monitor.status !== "error" && monitor.status !== "paused";
 
   // Determine step from state
   const step = !activeMonitorId ? "form" : "scanning";
 
   // True once the scan has landed the monitor in its normal running state —
   // saveScanResult already made it active before this flips, so this only
-  // gates where the user lands, not whether the monitor is live.
+  // gates where the user lands, not whether the monitor is live. "paused"
+  // is where it lands if the user paused it while the scan ran.
   const readyToLand =
-    !!activeMonitorId && !isScanning && monitor?.status === "active" && !isInRetry;
+    !!activeMonitorId && !isScanning && (monitor?.status === "active" || monitor?.status === "paused") && !isInRetry;
 
   // Elapsed timer during scanning
   const scanInFlight =

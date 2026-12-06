@@ -1,7 +1,8 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
-import { isPausedOrPausing, pauseToast } from "@/lib/monitor-list";
+import { pauseToast } from "@/lib/monitor-list";
+import { isPausedOrPausing } from "@/convex/shared";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -66,6 +67,8 @@ export default function MonitorDetailPage({
   const { id } = use(params);
   const monitorId = id as Id<"monitors">;
   const monitor = useMonitor(monitorId);
+  // Only tells a running scan from a stuck one, so a stale value is fine.
+  const [now] = useState(() => Date.now());
   const results = useMonitorResults(monitorId);
   const { monitors, togglePause, deleteMonitor, updateMonitor, toggleMute } = useMonitors();
   const { maxMonitors, tier, resolved: tierResolved } = useTier();
@@ -327,7 +330,7 @@ export default function MonitorDetailPage({
                   }
                 }}
               >
-                {isPausedOrPausing(monitor) ? (
+                {isPausedOrPausing(monitor, now) ? (
                   <><Play className="mr-2 h-4 w-4" /> Resume</>
                 ) : (
                   <><Pause className="mr-2 h-4 w-4" /> Pause</>

@@ -30,7 +30,8 @@ import { api } from "@/convex/_generated/api";
 import { toast } from "sonner";
 import { trackMonitorDeleted, trackMonitorPaused, trackMonitorResumed, trackEvent, setUserProperties, captureException } from "@/lib/posthog";
 import { errorText } from "@/lib/utils";
-import { MATCH_FILTERS, SORTS, isPausedOrPausing, passesMatchFilter, pauseToast, sortEntries, type MatchFilter, type SortKey } from "@/lib/monitor-list";
+import { MATCH_FILTERS, SORTS, passesMatchFilter, pauseToast, sortEntries, type MatchFilter, type SortKey } from "@/lib/monitor-list";
+import { isPausedOrPausing } from "@/convex/shared";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
 import {
   Select,
@@ -369,7 +370,7 @@ export default function DashboardPage() {
                 if (!m) return;
                 try {
                   await togglePause(id);
-                  if (isPausedOrPausing(m)) trackMonitorResumed();
+                  if (isPausedOrPausing(m, Date.now())) trackMonitorResumed();
                   else trackMonitorPaused();
                   toast.success(pauseToast(m, Date.now()));
                 } catch (err) {
@@ -408,11 +409,16 @@ export default function DashboardPage() {
     return !id || (folders !== undefined && !folderIds.has(id));
   });
   const filtering = search !== "" || statusFilter !== "all" || matchFilter !== "all";
-  // Everything a folder holds, a product's listings included, whatever the filters show.
-  const folderMonitors = (folderId: Id<"folders">) =>
-    monitors.filter(
-      (m) => m.folderId === folderId || (m.groupId !== undefined && productById.get(m.groupId)?.folderId === folderId)
-    );
+  // Every monitor each folder holds, a product's listings included, whatever the filters show.
+  const monitorsByFolder = new Map<Id<"folders">, Doc<"monitors">[]>();
+  for (const m of monitors) {
+    const folderId = m.groupId !== undefined ? productById.get(m.groupId)?.folderId : m.folderId;
+    if (!folderId) continue;
+    const list = monitorsByFolder.get(folderId);
+    if (list) list.push(m);
+    else monitorsByFolder.set(folderId, [m]);
+  }
+  const folderMonitors = (folderId: Id<"folders">) => monitorsByFolder.get(folderId) ?? [];
   async function pauseFolder(folder: Doc<"folders">, paused: boolean) {
     try {
       const changed = await setFolderPaused({ id: folder._id, paused });
@@ -598,12 +604,12 @@ export default function DashboardPage() {
                         <MoreVertical className="h-4 w-4" />
                       </DropdownMenuTrigger>
                       <DropdownMenuContent align="end">
-                        {inFolder.some((m) => !isPausedOrPausing(m)) && (
+                        {inFolder.some((m) => !isPausedOrPausing(m, now)) && (
                           <DropdownMenuItem onClick={() => pauseFolder(folder, true)}>
                             Pause all
                           </DropdownMenuItem>
                         )}
-                        {inFolder.some(isPausedOrPausing) && (
+                        {inFolder.some((m) => isPausedOrPausing(m, now)) && (
                           <DropdownMenuItem onClick={() => pauseFolder(folder, false)}>
                             Resume all
                           </DropdownMenuItem>
@@ -637,6 +643,8 @@ export default function DashboardPage() {
       <RenameFolderDialog folder={renameTarget} onClose={() => setRenameTarget(null)} />
       <DeleteFolderDialog
         folder={deleteFolderTarget}
+        filedMonitors={deleteFolderTarget ? folderMonitors(deleteFolderTarget._id).filter((m) => m.groupId === undefined).length : 0}
+        products={deleteFolderTarget ? (products ?? []).filter((p) => p.folderId === deleteFolderTarget._id).length : 0}
         monitorCount={deleteFolderTarget ? folderMonitors(deleteFolderTarget._id).length : 0}
         onClose={() => setDeleteFolderTarget(null)}
       />
@@ -652,6 +660,7 @@ export default function DashboardPage() {
             toast.error("Failed to delete", { description: errorText(err, "Try again.") });
             throw err;
           }
+          for (let i = 0; i < deleteProductTarget.watching; i++) trackMonitorDeleted();
           toast.success("Product deleted");
           setDeleteProductTarget(null);
         }}

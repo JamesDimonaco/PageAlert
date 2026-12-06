@@ -2,7 +2,7 @@ import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
 import { mutation, query, internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_PRODUCT_READ_DELAY_MS, STUCK_SCAN_MS } from "./shared";
+import { displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_PRODUCT_READ_DELAY_MS, isPausedOrPausing, scanStuck } from "./shared";
 import { currencyExponent, itemIdentity, RESUME_TOKEN_TTL_MS, stockNotShownNote, type ExtractedItem, type MatchConditions } from "@prowl/shared";
 import { effectiveTier, type Tier } from "./tiers";
 import { drain, isBanned, requireLiveAccount, spent, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS, type Allowance } from "./account";
@@ -267,6 +267,7 @@ export async function createMonitorForUser(
     userId,
     userEmail,
     status: "scanning",
+    scanStartedAt: now,
     matchCount: 0,
     checkCount: 0,
     retryCount: 0,
@@ -307,7 +308,8 @@ export const create = mutation({
 });
 
 /**
- * Save scan results to a monitor. Transitions from "scanning" to "active".
+ * Save scan results to a monitor. Moves it from "scanning" to "active", or
+ * to "paused" if the user paused it while the scan ran.
  *
  * `matches` is the matched items. Without it, the history row falls back to
  * every item on the page, which is what the web flow sent before it had them.
@@ -442,24 +444,27 @@ export async function claimActivation(
   });
 }
 
-/** Mark a scan as failed. */
+/**
+ * Mark a scan as failed. Returns the status it left the monitor in, so the
+ * browser does not promise retries for a monitor the user paused.
+ */
 export async function saveScanErrorForUser(
   ctx: MutationCtx,
   userId: string,
   { id, error }: { id: Id<"monitors">; error: string }
-): Promise<void> {
+): Promise<Doc<"monitors">["status"]> {
   const monitor = await ctx.db.get(id);
   if (!monitor || monitor.userId !== userId) throw new Error("Monitor not found");
 
-  if (monitor.status !== "scanning" && monitor.status !== "active") return;
+  if (monitor.status !== "scanning" && monitor.status !== "active") return monitor.status;
 
   const isBlocked = isBlockedError(error);
   const now = Date.now();
+  // Paused, it keeps the retry state below, so a resume picks up from there.
+  const pause = monitor.status === "scanning" && monitor.pauseAfterScan === true;
+  const pausedFields = pause ? { status: "paused" as const, pauseAfterScan: undefined } : {};
 
-  if (monitor.status === "scanning" && monitor.pauseAfterScan) {
-    // Resuming starts a fresh check, so there is nothing to schedule here.
-    await ctx.db.patch(id, { status: "paused", pauseAfterScan: undefined, lastError: error, updatedAt: now });
-  } else if (isBlocked && monitor.status === "scanning") {
+  if (isBlocked && monitor.status === "scanning") {
     // Blocked on initial scan — schedule retries with proxy instead of instant death.
     // Start at retryCount 1 so the scheduler uses proxy on the first retry
     // (retryCount 0 = no proxy = would fail the same way)
@@ -472,7 +477,9 @@ export async function saveScanErrorForUser(
       proxyBlockCount: 0,
       nextCheckAt: now + 30_000, // first retry in 30s
       updatedAt: now,
+      ...pausedFields,
     });
+    return pause ? "paused" : "active";
   } else {
     await ctx.db.patch(id, {
       status: "error",
@@ -484,7 +491,9 @@ export async function saveScanErrorForUser(
       proxyBlockCount: 0,
       nextCheckAt: now + ERROR_RECOVERY_INTERVAL_MS,
       updatedAt: now,
+      ...pausedFields,
     });
+    return pause ? "paused" : "error";
   }
 }
 
@@ -606,19 +615,17 @@ export async function updateMonitorForUser(
   }
 
   const now = Date.now();
-  // A running first scan saves itself only while "scanning", so a pause
-  // waits for it and a resume just cancels that wait.
-  if (existing.status === "scanning" && (fields.status === "paused" || fields.status === "active")) {
-    const stuck = now - existing.updatedAt > STUCK_SCAN_MS;
-    if (fields.status === "active" || !stuck) {
-      // Not updatedAt: it dates the scan, and is how a stuck one is told apart.
-      await ctx.db.patch(id, { pauseAfterScan: fields.status === "paused" ? true : undefined });
-      fields = { ...fields, status: undefined };
-      if (Object.values(fields).every((value) => value === undefined)) return id;
-    }
+  // A running scan saves itself only while "scanning", so a pause waits for
+  // it and a resume just cancels that wait. A stuck scan will never save, so
+  // both apply at once.
+  if (existing.status === "scanning" && (fields.status === "paused" || fields.status === "active") && !scanStuck(existing, now)) {
+    await ctx.db.patch(id, { pauseAfterScan: fields.status === "paused" ? true : undefined, updatedAt: now });
+    fields = { ...fields, status: undefined };
+    if (Object.values(fields).every((value) => value === undefined)) return id;
   }
   const updates: Record<string, unknown> = { updatedAt: now };
   if (fields.status !== undefined) updates.pauseAfterScan = undefined;
+  if (fields.status === "scanning") updates.scanStartedAt = now;
   for (const [key, value] of Object.entries(fields)) {
     if (value !== undefined) {
       updates[key] = typeof value === "string" ? value.trim() : value;
@@ -735,7 +742,7 @@ export async function updateMonitorForUser(
 
 /**
  * Pause or resume some of this user's monitors, the same way as one at a
- * time. Returns how many changed. One waiting on its first scan to pause
+ * time. Returns how many changed. One waiting on its scan to pause
  * counts as paused already.
  */
 export async function setMonitorsPausedForUser(
@@ -747,7 +754,7 @@ export async function setMonitorsPausedForUser(
   const plan = await readPlan(ctx, userId);
   let changed = 0;
   for (const m of monitors) {
-    if ((m.status === "paused" || m.pauseAfterScan === true) === paused) continue;
+    if (isPausedOrPausing(m, Date.now()) === paused) continue;
     await updateMonitorForUser(ctx, userId, m._id, { status: paused ? "paused" : "active" }, plan);
     changed++;
   }

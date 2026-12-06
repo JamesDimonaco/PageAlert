@@ -25,7 +25,7 @@ import {
   updateMonitorForUser,
   validateAlertOn,
 } from "./monitors";
-import { displayHost, ERROR_ALERT_COOLDOWN_MS, validateMonitorUrl, wantsProductAlerts } from "./shared";
+import { displayHost, ERROR_ALERT_COOLDOWN_MS, isPausedOrPausing, validateMonitorUrl, wantsProductAlerts } from "./shared";
 import {
   alertOnValidator,
   type AlertOn,
@@ -244,7 +244,7 @@ export async function createProductForUser(
 
 type MonitorProgress = Pick<
   Doc<"monitors">,
-  "status" | "checkCount" | "retryCount" | "lastError" | "lastCheckedAt" | "lastSeen"
+  "status" | "checkCount" | "retryCount" | "lastError" | "lastCheckedAt" | "lastSeen" | "pauseAfterScan" | "scanStartedAt" | "updatedAt"
 >;
 
 /** A product the signed-in user owns, with the state of each watched listing's monitor. */
@@ -266,6 +266,9 @@ export const get = query({
               lastError: monitor.lastError,
               lastCheckedAt: monitor.lastCheckedAt,
               lastSeen: monitor.lastSeen,
+              pauseAfterScan: monitor.pauseAfterScan,
+              scanStartedAt: monitor.scanStartedAt,
+              updatedAt: monitor.updatedAt,
             }
           : null;
         return { ...listing, monitor: progress };
@@ -772,7 +775,7 @@ export const listMine = query({
           cheapest,
           inStock: stock.length === 0 ? null : stock.includes(true),
           lastCheckedAt: checked.length > 0 ? Math.max(...checked) : undefined,
-          paused: watched.filter(({ monitor }) => monitor.status === "paused").length,
+          paused: watched.filter(({ monitor }) => isPausedOrPausing(monitor, Date.now())).length,
           muted: watched.filter(({ monitor }) => monitor.muted === true).length,
           errored: watched.filter(({ monitor }) => monitor.status === "error").length,
         };

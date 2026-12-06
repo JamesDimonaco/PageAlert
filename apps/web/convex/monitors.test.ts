@@ -4,6 +4,7 @@ import { expect, test } from "vitest";
 import schema from "./schema";
 import { api, components } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
+import { MAX_RETRIES } from "./shared";
 
 const modules = import.meta.glob("./**/*.*s");
 const betterAuthModules = import.meta.glob("./betterAuth/**/*.*s");
@@ -135,16 +136,21 @@ test("pausing during the first scan waits for the scan to finish, then pauses", 
   expect(monitor?.pauseAfterScan).toBeUndefined();
 });
 
-test("a first scan that fails after a pause request still pauses", async () => {
+// Resuming must pick up where a failed first scan would have: a blocked
+// site retries through the proxy, a dead one goes to the slow lane.
+test("a first scan that fails after a pause request still pauses, keeping its retry state", async () => {
   const t = setup();
   const owner = await seedUser(t, "a@example.com");
-  for (const error of ["Site is blocking automated access: HTTP 403.", "Something broke"]) {
+  for (const [error, retryCount] of [["Site is blocking automated access: HTTP 403.", 1], ["Something broke", MAX_RETRIES]] as const) {
     const id = await owner.mutation(api.monitors.create, { ...MONITOR, name: error });
     await owner.mutation(api.monitors.update, { id, status: "paused" });
-    await owner.mutation(api.monitors.saveScanError, { id, error });
+    expect(await owner.mutation(api.monitors.saveScanError, { id, error })).toBe("paused");
     const monitor = await t.run((ctx) => ctx.db.get(id));
-    expect(monitor).toMatchObject({ status: "paused", lastError: error });
+    expect(monitor).toMatchObject({ status: "paused", lastError: error, retryCount });
     expect(monitor?.pauseAfterScan).toBeUndefined();
+
+    await owner.mutation(api.monitors.update, { id, status: "active" });
+    expect((await t.run((ctx) => ctx.db.get(id)))?.retryCount).toBe(retryCount);
   }
 });
 
@@ -169,11 +175,44 @@ test("a scan running for over 15 minutes is stuck, so pausing it is immediate", 
   const t = setup();
   const owner = await seedUser(t, "a@example.com");
   const id = await owner.mutation(api.monitors.create, MONITOR);
-  await t.run((ctx) => ctx.db.patch(id, { updatedAt: Date.now() - 14 * 60_000 }));
+  await t.run((ctx) => ctx.db.patch(id, { scanStartedAt: Date.now() - 14 * 60_000 }));
   await owner.mutation(api.monitors.update, { id, status: "paused" });
   expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("scanning");
 
-  await t.run((ctx) => ctx.db.patch(id, { updatedAt: Date.now() - 16 * 60_000, pauseAfterScan: undefined }));
+  await t.run((ctx) => ctx.db.patch(id, { scanStartedAt: Date.now() - 16 * 60_000, pauseAfterScan: undefined }));
   await owner.mutation(api.monitors.update, { id, status: "paused" });
   expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("paused");
+});
+
+// Muting, renaming or filing a stuck monitor moves updatedAt. None of that
+// restarts its scan, so none of it may make the scan look fresh.
+test("an edit during a stuck scan does not make it look fresh", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run((ctx) => ctx.db.patch(id, { scanStartedAt: Date.now() - 16 * 60_000 }));
+  await owner.mutation(api.monitors.toggleMute, { id });
+  await owner.mutation(api.monitors.update, { id, status: "paused" });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("paused");
+});
+
+// The user pressed Pause, then the tab closed and the scan never saved.
+// A second Pause must land, not wait on a scan that is gone.
+test("a pause waiting on a scan that died lands on the next pause", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await owner.mutation(api.monitors.update, { id, status: "paused" });
+  await t.run((ctx) => ctx.db.patch(id, { scanStartedAt: Date.now() - 16 * 60_000 }));
+  await owner.mutation(api.monitors.update, { id, status: "paused" });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("paused");
+});
+
+test("a rescan dates its own scan", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run((ctx) => ctx.db.patch(id, { status: "paused", scanStartedAt: 0 }));
+  await owner.mutation(api.monitors.update, { id, status: "scanning" });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.scanStartedAt).toBeGreaterThan(Date.now() - 60_000);
 });
