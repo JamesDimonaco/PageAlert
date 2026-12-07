@@ -111,16 +111,18 @@ export function CreateMonitorSheet({
   // this as "still scanning" from the user's perspective so they get continued
   // visual feedback rather than an empty preview while a retry is queued.
   const isInRetry =
-    !!monitor && (monitor.retryCount ?? 0) > 0 && monitor.status !== "error";
+    !!monitor && (monitor.retryCount ?? 0) > 0 && monitor.status !== "error" && monitor.status !== "paused";
 
   // Determine step from state
   const step = !activeMonitorId ? "form" : "scanning";
 
   // True once the scan has landed the monitor in its normal running state —
   // saveScanResult already made it active before this flips, so this only
-  // gates where the user lands, not whether the monitor is live.
+  // gates where the user lands, not whether the monitor is live. "paused"
+  // is where it lands if the user paused it while the scan ran.
+  const scanFailed = monitor?.status === "error" || (monitor?.status === "paused" && monitor.lastError !== undefined);
   const readyToLand =
-    !!activeMonitorId && !isScanning && monitor?.status === "active" && !isInRetry;
+    !!activeMonitorId && !isScanning && (monitor?.status === "active" || monitor?.status === "paused") && !isInRetry && !scanFailed;
 
   // Elapsed timer during scanning
   const scanInFlight =
@@ -487,14 +489,14 @@ export function CreateMonitorSheet({
             {/* ---- STEP 2: SCANNING ---- */}
             {step === "scanning" && (
               <div className="flex flex-col items-center justify-center py-16">
-                {monitor?.status === "error" ? (
+                {scanFailed ? (
                   <>
                     <div className="flex h-16 w-16 items-center justify-center rounded-full bg-destructive/10 mb-6">
                       <AlertTriangle className="h-7 w-7 text-destructive" />
                     </div>
                     <p className="text-lg font-semibold mb-2">Scan failed</p>
                     <p className="text-sm text-muted-foreground text-center max-w-sm mb-6">
-                      {monitor.lastError ?? "Unknown error"}
+                      {monitor?.lastError ?? "Unknown error"}
                     </p>
                     <Button variant="destructive" onClick={onCancelScan}>
                       Delete & try again

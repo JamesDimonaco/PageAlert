@@ -2,6 +2,9 @@
 // finds a new item, and on the first scan if it matched. matchCount is how
 // many match on the page now. lastPriceDrop is set by recordProductRead.
 
+// Relative, as Vitest does not resolve the "@/" alias.
+import { isPausedOrPausing, scanStuck } from "../convex/shared";
+
 export type PriceDrop = { from: number; to: number; currency: string; at: number };
 type MatchFields = { matchCount: number; lastMatchAt?: number; lastPriceDrop?: PriceDrop };
 
@@ -63,4 +66,11 @@ export function sortEntries<T extends { name: string; monitors: MatchFields[] }>
   if (key === "most-matches") sorted.sort((a, b) => mostMatches(b.monitors) - mostMatches(a.monitors));
   if (key === "name") sorted.sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   return sorted;
+}
+
+/** What pressing Pause or Resume did, mirroring updateMonitorForUser. */
+export function pauseToast(m: Parameters<typeof scanStuck>[0], now: number): string {
+  if (isPausedOrPausing(m, now)) return "Monitor resumed";
+  if (m.status === "scanning" && !scanStuck(m, now)) return "Pausing once the scan finishes";
+  return "Monitor paused";
 }

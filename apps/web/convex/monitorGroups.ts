@@ -21,6 +21,7 @@ import {
   createMonitorForUser,
   readPlan,
   removeMonitorsForUser,
+  setMonitorsPausedForUser,
   updateMonitorForUser,
   validateAlertOn,
 } from "./monitors";
@@ -243,7 +244,7 @@ export async function createProductForUser(
 
 type MonitorProgress = Pick<
   Doc<"monitors">,
-  "status" | "checkCount" | "retryCount" | "lastError" | "lastCheckedAt" | "lastSeen"
+  "status" | "checkCount" | "retryCount" | "lastError" | "lastCheckedAt" | "lastSeen" | "pauseAfterScan" | "scanStartedAt" | "createdAt"
 >;
 
 /** A product the signed-in user owns, with the state of each watched listing's monitor. */
@@ -265,6 +266,9 @@ export const get = query({
               lastError: monitor.lastError,
               lastCheckedAt: monitor.lastCheckedAt,
               lastSeen: monitor.lastSeen,
+              pauseAfterScan: monitor.pauseAfterScan,
+              scanStartedAt: monitor.scanStartedAt,
+              createdAt: monitor.createdAt,
             }
           : null;
         return { ...listing, monitor: progress };
@@ -542,15 +546,24 @@ export const setPaused = mutation({
 });
 
 export async function setPausedForUser(ctx: MutationCtx, userId: string, groupId: Id<"monitorGroups">, paused: boolean) {
-  const plan = await readPlan(ctx, userId);
-  let changed = 0;
-  for (const m of await groupMonitors(ctx, groupId)) {
-    if ((m.status === "paused") === paused) continue;
-    await updateMonitorForUser(ctx, userId, m._id, { status: paused ? "paused" : "active" }, plan);
-    changed++;
-  }
-  return changed;
+  return setMonitorsPausedForUser(ctx, userId, await groupMonitors(ctx, groupId), paused);
 }
+
+/** Mute or unmute every monitor in a product. Returns how many changed. */
+export const setMuted = mutation({
+  args: { id: v.id("monitorGroups"), muted: v.boolean() },
+  handler: async (ctx, { id, muted }) => {
+    const { userId, group } = await ownedGroup(ctx, id);
+    let changed = 0;
+    // A listing watched later starts unmuted, like any new monitor.
+    for (const m of await groupMonitors(ctx, group._id)) {
+      if ((m.muted === true) === muted) continue;
+      await updateMonitorForUser(ctx, userId, m._id, { muted });
+      changed++;
+    }
+    return changed;
+  },
+});
 
 /**
  * Watch shop pages an agent picked as more of a product's listings, with its
@@ -699,7 +712,6 @@ export type ProductSummary = {
   /** True if any listing is in stock, false if every known one is out, null if none is known. */
   inStock: boolean | null;
   lastCheckedAt?: number;
-  paused: number;
   errored: number;
 };
 
@@ -761,7 +773,6 @@ export const listMine = query({
           cheapest,
           inStock: stock.length === 0 ? null : stock.includes(true),
           lastCheckedAt: checked.length > 0 ? Math.max(...checked) : undefined,
-          paused: watched.filter(({ monitor }) => monitor.status === "paused").length,
           errored: watched.filter(({ monitor }) => monitor.status === "error").length,
         };
       })

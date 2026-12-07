@@ -1,6 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Id } from "./_generated/dataModel";
+import { removeMonitorsForUser, setMonitorsPausedForUser } from "./monitors";
 
 /** Folders one user may hold. Enough for any real set of builds and trips. */
 const MAX_FOLDERS = 50;
@@ -91,18 +92,48 @@ export const rename = mutation({
   },
 });
 
-/** Delete a folder. What was in it stays, outside any folder. */
+/** What is filed in a folder: its products, and its monitors with every product's listings. */
+async function folderContents(ctx: QueryCtx, folderId: Id<"folders">) {
+  const filed = await ctx.db.query("monitors").withIndex("by_folderId", (q) => q.eq("folderId", folderId)).collect();
+  const products = await ctx.db.query("monitorGroups").withIndex("by_folderId", (q) => q.eq("folderId", folderId)).collect();
+  const monitors = new Map(filed.map((m) => [m._id, m]));
+  for (const product of products) {
+    for (const m of await ctx.db.query("monitors").withIndex("by_groupId", (q) => q.eq("groupId", product._id)).collect()) {
+      monitors.set(m._id, m);
+    }
+  }
+  return { filed, products, monitors: [...monitors.values()] };
+}
+
+/**
+ * Delete a folder. By default what was in it stays, outside any folder.
+ * With withContents, its monitors and products go too, with their history.
+ */
 export const remove = mutation({
-  args: { id: v.id("folders") },
-  handler: async (ctx, { id }) => {
-    const folder = await ownedFolder(ctx, await userIdOf(ctx), id);
-    for (const monitor of await ctx.db.query("monitors").withIndex("by_folderId", (q) => q.eq("folderId", folder._id)).collect()) {
-      await ctx.db.patch(monitor._id, { folderId: undefined });
-    }
-    for (const product of await ctx.db.query("monitorGroups").withIndex("by_folderId", (q) => q.eq("folderId", folder._id)).collect()) {
-      await ctx.db.patch(product._id, { folderId: undefined });
-    }
+  args: { id: v.id("folders"), withContents: v.optional(v.boolean()) },
+  handler: async (ctx, { id, withContents }) => {
+    const userId = await userIdOf(ctx);
+    const folder = await ownedFolder(ctx, userId, id);
+    const { filed, products, monitors } = await folderContents(ctx, folder._id);
     await ctx.db.delete(folder._id);
+    if (!withContents) {
+      for (const monitor of filed) await ctx.db.patch(monitor._id, { folderId: undefined });
+      for (const product of products) await ctx.db.patch(product._id, { folderId: undefined });
+      return;
+    }
+    // Products first, as monitorGroups.remove does, so no listing is put back.
+    for (const product of products) await ctx.db.delete(product._id);
+    await removeMonitorsForUser(ctx, userId, monitors.map((m) => m._id));
+  },
+});
+
+/** Pause or resume everything in a folder. Returns how many monitors changed. */
+export const setPaused = mutation({
+  args: { id: v.id("folders"), paused: v.boolean() },
+  handler: async (ctx, { id, paused }) => {
+    const userId = await userIdOf(ctx);
+    const folder = await ownedFolder(ctx, userId, id);
+    return setMonitorsPausedForUser(ctx, userId, (await folderContents(ctx, folder._id)).monitors, paused);
   },
 });
 

@@ -222,7 +222,6 @@ describe("monitorGroups.listMine", () => {
         cheapest: { price: 27999, currency: "GBP", site: "argos.co.uk" },
         inStock: false,
         lastCheckedAt: undefined,
-        paused: 0,
         errored: 0,
       },
     ]);
@@ -231,7 +230,7 @@ describe("monitorGroups.listMine", () => {
 
   // The card is the live view of a product: a stale search price, or one
   // listing's state hiding another's, would tell the user the wrong thing.
-  it("uses each listing's last read, and counts paused and errored listings", async () => {
+  it("uses each listing's last read, and counts errored listings", async () => {
     const t = harness();
     const { as } = await signUp(t, "a@example.test");
     const { monitorIds } = await as.mutation(api.monitorGroups.create, PRODUCT);
@@ -249,7 +248,6 @@ describe("monitorGroups.listMine", () => {
       cheapest: { price: 25999, currency: "GBP", site: "currys.co.uk" },
       inStock: true,
       lastCheckedAt: 2000,
-      paused: 1,
       errored: 1,
     });
   });
@@ -608,6 +606,42 @@ describe("managing a product", () => {
 
     await as.mutation(api.monitorGroups.setPaused, { id: groupId, paused: false });
     expect((await as.query(api.monitors.list, {})).map((m) => m.status)).toEqual(["active", "active"]);
+  });
+
+  // A rescanning listing pauses when its scan ends, so a second "Pause all"
+  // has nothing left to do.
+  it("treats a listing waiting to pause after its scan as paused", async () => {
+    const t = harness();
+    const { as } = await signUp(t, "a@example.test");
+    const { groupId } = await as.mutation(api.monitorGroups.create, PRODUCT);
+    const [first] = await as.query(api.monitors.list, {});
+    await t.run((ctx) => ctx.db.patch(first!._id, { status: "scanning", scanStartedAt: Date.now() }));
+
+    expect(await as.mutation(api.monitorGroups.setPaused, { id: groupId, paused: true })).toBe(2);
+    expect(await as.mutation(api.monitorGroups.setPaused, { id: groupId, paused: true })).toBe(0);
+  });
+
+  it("mutes and unmutes every monitor in the product, and counts them on the card", async () => {
+    const t = harness();
+    const { as } = await signUp(t, "a@example.test");
+    const other = await signUp(t, "b@example.test");
+    const { groupId } = await as.mutation(api.monitorGroups.create, PRODUCT);
+    await expect(other.as.mutation(api.monitorGroups.setMuted, { id: groupId, muted: true })).rejects.toThrow();
+
+    expect(await as.mutation(api.monitorGroups.setMuted, { id: groupId, muted: true })).toBe(2);
+    expect((await as.query(api.monitors.list, {})).map((m) => m.muted)).toEqual([true, true]);
+
+    expect(await as.mutation(api.monitorGroups.setMuted, { id: groupId, muted: false })).toBe(2);
+    expect((await as.query(api.monitors.list, {})).map((m) => m.muted)).toEqual([false, false]);
+  });
+
+  // Muting one monitor refuses a suspended account, so muting a product must too.
+  it("refuses to mute a product for a suspended account", async () => {
+    const t = harness();
+    const { as, userId } = await signUp(t, "a@example.test");
+    const { groupId } = await as.mutation(api.monitorGroups.create, PRODUCT);
+    await t.run((ctx) => ctx.db.insert("bannedUsers", { userId, email: "a@example.test", bannedBy: "admin", bannedAt: 0 }));
+    await expect(as.mutation(api.monitorGroups.setMuted, { id: groupId, muted: true })).rejects.toThrow(/suspended/);
   });
 
   // Orphaned monitors would keep checking, alerting and using up plan slots

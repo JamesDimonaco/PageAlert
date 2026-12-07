@@ -1,6 +1,7 @@
 "use client";
 
 import { useQuery, useMutation } from "convex/react";
+import { isPausedOrPausing } from "@/convex/shared";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 
@@ -37,7 +38,7 @@ export function useMonitors() {
     if (monitor) {
       return updateMutation({
         id,
-        status: monitor.status === "paused" ? "active" : "paused",
+        status: isPausedOrPausing(monitor, Date.now()) ? "active" : "paused",
       });
     }
   };

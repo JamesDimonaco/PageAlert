@@ -31,7 +31,7 @@ import { createFolderForUser, setMonitorFolder, setProductFolder } from "./folde
 import { addListingsForUser, createProductForUser, setPausedForUser, updateCriteriaForUser } from "./monitorGroups";
 import { findListings } from "./productSearch";
 import { alertOnValidator, checkIntervalValidator } from "./schema";
-import { displayHost, matchKey, previewUserPrefix, wantsProductAlerts } from "./shared";
+import { displayHost, isPausedOrPausing, matchKey, pausePending, previewUserPrefix, wantsProductAlerts } from "./shared";
 
 /**
  * What the MCP route calls, one function per tool step. Each takes the raw API
@@ -436,15 +436,15 @@ export const updateMonitor = mutation({
         retry: false,
       });
     }
-    // The scan saves its status and its reading of the old prompt when it
-    // ends, so a pause or a new prompt now would not take.
-    if ((paused === true || fields.prompt !== undefined) && monitor.status === "scanning") {
+    // The scan saves its reading of the old prompt when it ends, so a new
+    // prompt now would not take. A pause waits for the scan instead.
+    if (fields.prompt !== undefined && monitor.status === "scanning") {
       throw new ConvexError(toolError("The first scan is still running. Try again in a minute."));
     }
-    // Resuming a monitor that is not paused changes nothing.
+    // Resuming a monitor that is not paused, or about to be, changes nothing.
     const status =
       paused === true ? ("paused" as const)
-      : paused === false && monitor.status === "paused" ? ("active" as const)
+      : paused === false && isPausedOrPausing(monitor, Date.now()) ? ("active" as const)
       : undefined;
     await updateMonitorForUser(ctx, userId, monitor._id, { ...fields, status }).catch(asToolError);
     // The web app asks the user to rescan after a new prompt; an agent has no
@@ -478,6 +478,8 @@ export const updateMonitor = mutation({
     const saved = (await ctx.db.get(monitor._id))!;
     const note = cleared
       ? `Cleared its stock and price alerts. ${COMPARISON_PAGE_ALERTS}`
+      : pausePending(saved, Date.now())
+        ? "Its scan is still running. It pauses when the scan ends."
       : wantsProductAlerts(saved.alertOn) && !isProductMonitor(saved)
         ? NOT_A_PRODUCT_NOTE
         : null;

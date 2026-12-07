@@ -38,7 +38,7 @@ import { OutOfStockCallout, showOutOfStock, useFindStores } from "./find-stores"
 import { dropRatio, hasNewMatch, hasRecentPriceDrop, type PriceDrop } from "@/lib/monitor-list";
 import { formatMinorUnits } from "@prowl/shared";
 import { intervalLabel } from "./interval-selector";
-import { isProxyFloored } from "@/convex/shared";
+import { isPausedOrPausing, isProxyFloored, pausePending } from "@/convex/shared";
 
 const isDev = process.env.NODE_ENV === "development";
 
@@ -88,6 +88,7 @@ export function MonitorCard({ monitor, onTogglePause, onDelete, onRescan, onClon
                 </Link>
               </h2>
               <StatusBadge status={monitor.status} />
+              {pausePending(monitor, now) && <PausePendingBadge />}
               {newMatch && <NewMatchBadge />}
               {priceDrop && <PriceDropBadge drop={priceDrop} />}
               {(monitor as any).muted && (
@@ -170,7 +171,7 @@ export function MonitorCard({ monitor, onTogglePause, onDelete, onRescan, onClon
                 Open URL
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => onTogglePause(monitor._id)}>
-                {monitor.status === "paused" ? (
+                {isPausedOrPausing(monitor, now) ? (
                   <><Play className="mr-2 h-4 w-4" /> Resume</>
                 ) : (
                   <><Pause className="mr-2 h-4 w-4" /> Pause</>
@@ -218,6 +219,15 @@ export function MonitorCard({ monitor, onTogglePause, onDelete, onRescan, onClon
       </CardContent>
       {canFindStores && findStores.dialog}
     </Card>
+  );
+}
+
+export function PausePendingBadge() {
+  return (
+    <Badge variant="outline" className="gap-1 bg-amber-500/10 text-warning border-amber-500/20">
+      <Pause className="h-3 w-3" />
+      Pauses after this scan
+    </Badge>
   );
 }
 

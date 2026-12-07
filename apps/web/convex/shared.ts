@@ -17,6 +17,34 @@ export function wantsProductRead(monitor: Pick<Doc<"monitors">, "alertOn" | "sch
 /** After a product's first full read, how soon its first price and stock read runs. */
 export const FIRST_PRODUCT_READ_DELAY_MS = 60_000;
 
+/**
+ * A scan still "scanning" after this is stuck: a real one takes about 6
+ * minutes at most, and nothing moves a stuck one on. Pausing it then is
+ * immediate, as there is no scan left to wait for.
+ */
+export const STUCK_SCAN_MS = 15 * 60_000;
+
+type ScanState = Pick<Doc<"monitors">, "status" | "pauseAfterScan" | "scanStartedAt" | "createdAt">;
+
+/**
+ * Monitors from before scanStartedAt are dated from creation. updatedAt
+ * would move on any edit. At worst a pause then lands at once, as it did
+ * before pauses waited for scans.
+ */
+export function scanStuck(m: ScanState, now: number): boolean {
+  return m.status === "scanning" && now - (m.scanStartedAt ?? m.createdAt) > STUCK_SCAN_MS;
+}
+
+/** Set to pause once its scan ends. A stuck scan never ends, so its pause is not pending. */
+export function pausePending(m: ScanState, now: number): boolean {
+  return m.status === "scanning" && m.pauseAfterScan === true && !scanStuck(m, now);
+}
+
+/** Paused, or about to be. Either way, the next action offered is Resume. */
+export function isPausedOrPausing(m: ScanState, now: number): boolean {
+  return m.status === "paused" || pausePending(m, now);
+}
+
 /** Longest message the feedback dialog accepts. */
 export const FEEDBACK_MAX = 2000;
 

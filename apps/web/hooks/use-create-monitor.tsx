@@ -283,7 +283,7 @@ export function CreateMonitorProvider({ children }: { children: ReactNode }) {
 
         trackScanFailed({ url: data.url, error: msg, durationMs });
 
-        await saveScanError({ id: monitorId, error: msg }).catch(() => {});
+        const endedAs = await saveScanError({ id: monitorId, error: msg }).catch(() => undefined);
 
         if (!alreadyLogged) {
           await createLog({
@@ -297,7 +297,12 @@ export function CreateMonitorProvider({ children }: { children: ReactNode }) {
         }
 
         const isBlocked = msg.includes("blocking") || msg.includes("anti-bot") || msg.includes("CAPTCHA") || msg.includes("blocked");
-        if (isBlocked) {
+        if (isBlocked && endedAs === "paused") {
+          toast("This site blocked our first look", {
+            description: "The monitor is paused, as you asked. When you resume it, we'll try again.",
+            duration: 8000,
+          });
+        } else if (isBlocked) {
           toast("This site blocked our first look", {
             description: `That often clears up, so we'll keep trying for up to ${NEVER_SUCCEEDED_RETRY_DAYS} days and email you if we never get in.`,
             duration: 8000,

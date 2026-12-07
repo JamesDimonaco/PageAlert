@@ -1,6 +1,9 @@
 "use client";
 
 import { use, useEffect, useState } from "react";
+import { pauseToast } from "@/lib/monitor-list";
+import { isPausedOrPausing, pausePending } from "@/convex/shared";
+import { PausePendingBadge } from "@/components/prowl/monitor-card";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
@@ -65,6 +68,12 @@ export default function MonitorDetailPage({
   const { id } = use(params);
   const monitorId = id as Id<"monitors">;
   const monitor = useMonitor(monitorId);
+  // Tells a running scan from a stuck one; a minute is fine enough.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
   const results = useMonitorResults(monitorId);
   const { monitors, togglePause, deleteMonitor, updateMonitor, toggleMute } = useMonitors();
   const { maxMonitors, tier, resolved: tierResolved } = useTier();
@@ -228,6 +237,7 @@ export default function MonitorDetailPage({
           <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
             <h1 className="page-title line-clamp-3">{monitor.name}</h1>
             <StatusBadge status={monitor.status} />
+            {pausePending(monitor, now) && <PausePendingBadge />}
             {m.muted && (
               <Badge variant="outline" className="gap-1 bg-amber-500/10 text-warning border-amber-500/20">
                 <BellOff className="h-3 w-3" />
@@ -320,13 +330,13 @@ export default function MonitorDetailPage({
                 onClick={async () => {
                   try {
                     await togglePause(monitorId);
-                    toast.success(monitor.status === "paused" ? "Monitor resumed" : "Monitor paused");
+                    toast.success(pauseToast(monitor, Date.now()));
                   } catch (err) {
                     toast.error("Failed to update monitor", { description: errorText(err, "Try again.") });
                   }
                 }}
               >
-                {monitor.status === "paused" ? (
+                {isPausedOrPausing(monitor, now) ? (
                   <><Play className="mr-2 h-4 w-4" /> Resume</>
                 ) : (
                   <><Pause className="mr-2 h-4 w-4" /> Pause</>

@@ -1,6 +1,7 @@
 import { expect, test } from "vitest";
 import {
   checkFailureKind,
+  isPausedOrPausing,
   isProxyFloored,
   matchKey,
   NEVER_SUCCEEDED_RETRY_DAYS,
@@ -56,4 +57,25 @@ test("a proxy-only monitor on a faster interval is held at the floor", () => {
   expect(isProxyFloored({ checkInterval: "6h", proxyPreferred: true })).toBe(false);
   expect(isProxyFloored({ checkInterval: "24h", proxyPreferred: true })).toBe(false);
   expect(isProxyFloored({ checkInterval: "15m" })).toBe(false);
+});
+
+// A pause pending on a running scan reads as paused, so the next action is
+// Resume. On a stuck scan it never lands, so it must not read as paused.
+test("a pending pause counts as paused only while its scan can still finish", () => {
+  const now = 100 * 60_000;
+  const scanning = { status: "scanning" as const, pauseAfterScan: true, createdAt: 0 };
+  expect(isPausedOrPausing({ ...scanning, status: "paused" as const }, now)).toBe(true);
+  expect(isPausedOrPausing({ ...scanning, scanStartedAt: now - 14 * 60_000 }, now)).toBe(true);
+  expect(isPausedOrPausing({ ...scanning, scanStartedAt: now - 16 * 60_000 }, now)).toBe(false);
+  expect(isPausedOrPausing({ ...scanning, pauseAfterScan: undefined, scanStartedAt: now }, now)).toBe(false);
+});
+
+// Monitors from before scanStartedAt: any edit moves updatedAt, so the scan
+// is dated by when the monitor was made. At worst a pause lands at once, as
+// it did before pauses waited for scans.
+test("a scan with no start time is dated from the monitor's creation, not its last edit", () => {
+  const now = 100 * 60_000;
+  // Edited just now, made 100 minutes ago.
+  const legacy = { status: "scanning" as const, pauseAfterScan: true, createdAt: 0, updatedAt: now };
+  expect(isPausedOrPausing(legacy, now)).toBe(false);
 });
