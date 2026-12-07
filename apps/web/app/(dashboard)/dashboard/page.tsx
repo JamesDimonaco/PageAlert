@@ -274,7 +274,13 @@ export default function DashboardPage() {
   }, []);
   const [moveTarget, setMoveTarget] = useState<FolderTarget | null>(null);
   const [renameTarget, setRenameTarget] = useState<Doc<"folders"> | null>(null);
-  const [deleteFolderTarget, setDeleteFolderTarget] = useState<Doc<"folders"> | null>(null);
+  // Counted when the dialog opens, so they do not drop to 0 while it deletes.
+  const [deleteFolderTarget, setDeleteFolderTarget] = useState<{
+    folder: Doc<"folders">;
+    filedMonitors: number;
+    products: number;
+    monitorCount: number;
+  } | null>(null);
   const [collapsed, setCollapsed] = useState<Set<Id<"folders">>>(new Set());
   const folders = useQuery(api.folders.list);
   const [deleteProductTarget, setDeleteProductTarget] = useState<ProductSummary | null>(null);
@@ -344,7 +350,7 @@ export default function DashboardPage() {
                   const changed = await setProductPaused({ id: item.product._id, paused });
                   // The same event per monitor as the product page's pause.
                   for (let i = 0; i < changed; i++) (paused ? trackMonitorPaused : trackMonitorResumed)();
-                  toast.success(paused ? "Paused every listing" : "Resumed every listing");
+                  toast.success(`${paused ? "Paused" : "Resumed"} ${changed} listing${changed === 1 ? "" : "s"}`);
                 } catch (err) {
                   toast.error("Failed to update product", { description: errorText(err, "Try again.") });
                 }
@@ -353,7 +359,7 @@ export default function DashboardPage() {
                 try {
                   const changed = await setProductMuted({ id: item.product._id, muted });
                   trackEvent(muted ? "product_muted" : "product_unmuted", { product_id: item.product._id, changed });
-                  toast.success(muted ? "Muted every listing" : "Unmuted every listing");
+                  toast.success(`${muted ? "Muted" : "Unmuted"} ${changed} listing${changed === 1 ? "" : "s"}`);
                 } catch (err) {
                   toast.error("Failed to update product", { description: errorText(err, "Try again.") });
                 }
@@ -615,7 +621,14 @@ export default function DashboardPage() {
                           </DropdownMenuItem>
                         )}
                         <DropdownMenuItem onClick={() => setRenameTarget(folder)}>Rename</DropdownMenuItem>
-                        <DropdownMenuItem className="text-destructive" onClick={() => setDeleteFolderTarget(folder)}>
+                        <DropdownMenuItem className="text-destructive" onClick={() =>
+                            setDeleteFolderTarget({
+                              folder,
+                              filedMonitors: inFolder.filter((m) => m.groupId === undefined).length,
+                              products: (products ?? []).filter((p) => p.folderId === folder._id).length,
+                              monitorCount: inFolder.length,
+                            })
+                          }>
                           Delete folder
                         </DropdownMenuItem>
                       </DropdownMenuContent>
@@ -642,10 +655,10 @@ export default function DashboardPage() {
       <MoveToFolderDialog target={moveTarget} onClose={() => setMoveTarget(null)} />
       <RenameFolderDialog folder={renameTarget} onClose={() => setRenameTarget(null)} />
       <DeleteFolderDialog
-        folder={deleteFolderTarget}
-        filedMonitors={deleteFolderTarget ? folderMonitors(deleteFolderTarget._id).filter((m) => m.groupId === undefined).length : 0}
-        products={deleteFolderTarget ? (products ?? []).filter((p) => p.folderId === deleteFolderTarget._id).length : 0}
-        monitorCount={deleteFolderTarget ? folderMonitors(deleteFolderTarget._id).length : 0}
+        folder={deleteFolderTarget?.folder ?? null}
+        filedMonitors={deleteFolderTarget?.filedMonitors ?? 0}
+        products={deleteFolderTarget?.products ?? 0}
+        monitorCount={deleteFolderTarget?.monitorCount ?? 0}
         onClose={() => setDeleteFolderTarget(null)}
       />
 

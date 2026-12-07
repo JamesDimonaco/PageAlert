@@ -25,7 +25,7 @@ import {
   updateMonitorForUser,
   validateAlertOn,
 } from "./monitors";
-import { displayHost, ERROR_ALERT_COOLDOWN_MS, isPausedOrPausing, validateMonitorUrl, wantsProductAlerts } from "./shared";
+import { displayHost, ERROR_ALERT_COOLDOWN_MS, validateMonitorUrl, wantsProductAlerts } from "./shared";
 import {
   alertOnValidator,
   type AlertOn,
@@ -244,7 +244,7 @@ export async function createProductForUser(
 
 type MonitorProgress = Pick<
   Doc<"monitors">,
-  "status" | "checkCount" | "retryCount" | "lastError" | "lastCheckedAt" | "lastSeen" | "pauseAfterScan" | "scanStartedAt" | "updatedAt"
+  "status" | "checkCount" | "retryCount" | "lastError" | "lastCheckedAt" | "lastSeen" | "pauseAfterScan" | "scanStartedAt" | "createdAt"
 >;
 
 /** A product the signed-in user owns, with the state of each watched listing's monitor. */
@@ -268,7 +268,7 @@ export const get = query({
               lastSeen: monitor.lastSeen,
               pauseAfterScan: monitor.pauseAfterScan,
               scanStartedAt: monitor.scanStartedAt,
-              updatedAt: monitor.updatedAt,
+              createdAt: monitor.createdAt,
             }
           : null;
         return { ...listing, monitor: progress };
@@ -553,12 +553,12 @@ export async function setPausedForUser(ctx: MutationCtx, userId: string, groupId
 export const setMuted = mutation({
   args: { id: v.id("monitorGroups"), muted: v.boolean() },
   handler: async (ctx, { id, muted }) => {
-    const { group } = await ownedGroup(ctx, id);
+    const { userId, group } = await ownedGroup(ctx, id);
     let changed = 0;
     // A listing watched later starts unmuted, like any new monitor.
     for (const m of await groupMonitors(ctx, group._id)) {
       if ((m.muted === true) === muted) continue;
-      await ctx.db.patch(m._id, { muted, updatedAt: Date.now() });
+      await updateMonitorForUser(ctx, userId, m._id, { muted });
       changed++;
     }
     return changed;
@@ -712,8 +712,6 @@ export type ProductSummary = {
   /** True if any listing is in stock, false if every known one is out, null if none is known. */
   inStock: boolean | null;
   lastCheckedAt?: number;
-  paused: number;
-  muted: number;
   errored: number;
 };
 
@@ -775,8 +773,6 @@ export const listMine = query({
           cheapest,
           inStock: stock.length === 0 ? null : stock.includes(true),
           lastCheckedAt: checked.length > 0 ? Math.max(...checked) : undefined,
-          paused: watched.filter(({ monitor }) => isPausedOrPausing(monitor, Date.now())).length,
-          muted: watched.filter(({ monitor }) => monitor.muted === true).length,
           errored: watched.filter(({ monitor }) => monitor.status === "error").length,
         };
       })

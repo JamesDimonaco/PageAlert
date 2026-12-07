@@ -24,11 +24,15 @@ export const FIRST_PRODUCT_READ_DELAY_MS = 60_000;
  */
 export const STUCK_SCAN_MS = 15 * 60_000;
 
-type ScanState = Pick<Doc<"monitors">, "status" | "pauseAfterScan" | "scanStartedAt" | "updatedAt">;
+type ScanState = Pick<Doc<"monitors">, "status" | "pauseAfterScan" | "scanStartedAt" | "createdAt">;
 
-/** Monitors from before scanStartedAt fall back to updatedAt. */
+/**
+ * Monitors from before scanStartedAt are dated from creation. updatedAt
+ * would move on any edit. At worst a pause then lands at once, as it did
+ * before pauses waited for scans.
+ */
 export function scanStuck(m: ScanState, now: number): boolean {
-  return m.status === "scanning" && now - (m.scanStartedAt ?? m.updatedAt) > STUCK_SCAN_MS;
+  return m.status === "scanning" && now - (m.scanStartedAt ?? m.createdAt) > STUCK_SCAN_MS;
 }
 
 /** Set to pause once its scan ends. A stuck scan never ends, so its pause is not pending. */

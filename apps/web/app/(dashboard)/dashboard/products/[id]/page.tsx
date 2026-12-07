@@ -59,8 +59,12 @@ export default function ProductPage({ params }: { params: Promise<{ id: string }
   const findMore = useAction(api.productSearch.findMore);
   const router = useRouter();
   const [finding, setFinding] = useState(false);
-  // Only tells a running scan from a stuck one, so a stale value is fine.
-  const [now] = useState(() => Date.now());
+  // Tells a running scan from a stuck one; a minute is fine enough.
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    const id = setInterval(() => setNow(Date.now()), 60_000);
+    return () => clearInterval(id);
+  }, []);
   // "Find other stores" on a monitor lands here with ?find=1 once it is a
   // product, so the slow search runs where its progress shows. Cleared from
   // the URL first, so a reload does not spend another search.

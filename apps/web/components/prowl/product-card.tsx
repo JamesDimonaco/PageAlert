@@ -20,6 +20,7 @@ import type { ProductSummary } from "@/convex/monitorGroups";
 import { timeAgo } from "@/lib/time";
 import { dropRatio, hasNewMatch, hasRecentPriceDrop } from "@/lib/monitor-list";
 import { NewMatchBadge, PriceDropBadge, PriceDropDetail } from "./monitor-card";
+import { isPausedOrPausing } from "@/convex/shared";
 
 interface ProductCardProps {
   product: ProductSummary;
@@ -34,6 +35,10 @@ interface ProductCardProps {
 export function ProductCard({ product, monitors, onMoveToFolder, onSetPaused, onSetMuted, onDelete, now }: ProductCardProps) {
   const router = useRouter();
   const [open, setOpen] = useState(false);
+  // Counted here rather than in the query: a Convex query's Date.now() does
+  // not move, so a pause waiting on a scan that died would stay counted.
+  const paused = monitors.filter((m) => isPausedOrPausing(m, now)).length;
+  const muted = monitors.filter((m) => m.muted === true).length;
   const detailHref = `/dashboard/products/${product._id}`;
   const { cheapest } = product;
   const cheapestPrice = cheapest && formatMinorUnits(cheapest.price, cheapest.currency);
@@ -64,15 +69,15 @@ export function ProductCard({ product, monitors, onMoveToFolder, onSetPaused, on
               {product.inStock ? "In stock" : "Out of stock"}
             </Badge>
           )}
-          {product.paused > 0 && (
+          {paused > 0 && (
             <Badge variant="outline" className="bg-amber-500/10 text-warning border-amber-500/20">
-              {product.paused} paused
+              {paused} paused
             </Badge>
           )}
-          {product.muted > 0 && (
+          {muted > 0 && (
             <Badge variant="outline" className="gap-1 bg-amber-500/10 text-warning border-amber-500/20">
               <BellOff className="h-3 w-3" />
-              {product.muted} muted
+              {muted} muted
             </Badge>
           )}
           {product.errored > 0 && (
@@ -90,22 +95,22 @@ export function ProductCard({ product, monitors, onMoveToFolder, onSetPaused, on
                   <ArrowRight className="mr-2 h-4 w-4" /> Inspect
                 </DropdownMenuItem>
                 {/* Mixed products offer both, as the product page does. */}
-                {product.paused < product.watching && (
+                {paused < monitors.length && (
                   <DropdownMenuItem onClick={() => onSetPaused(true)}>
                     <Pause className="mr-2 h-4 w-4" /> Pause all
                   </DropdownMenuItem>
                 )}
-                {product.paused > 0 && (
+                {paused > 0 && (
                   <DropdownMenuItem onClick={() => onSetPaused(false)}>
                     <Play className="mr-2 h-4 w-4" /> Resume all
                   </DropdownMenuItem>
                 )}
-                {product.muted < product.watching && (
+                {muted < monitors.length && (
                   <DropdownMenuItem onClick={() => onSetMuted(true)}>
                     <BellOff className="mr-2 h-4 w-4" /> Mute all
                   </DropdownMenuItem>
                 )}
-                {product.muted > 0 && (
+                {muted > 0 && (
                   <DropdownMenuItem onClick={() => onSetMuted(false)}>
                     <Bell className="mr-2 h-4 w-4" /> Unmute all
                   </DropdownMenuItem>

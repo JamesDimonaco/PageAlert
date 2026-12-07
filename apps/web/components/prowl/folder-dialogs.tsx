@@ -226,7 +226,9 @@ export function DeleteFolderDialog({
               <>Delete <strong>&ldquo;{folder?.name}&rdquo;</strong>? It is empty.</>
             ) : (
               <>
-                <strong>&ldquo;{folder?.name}&rdquo;</strong> holds {holds}. Keep {them} on your dashboard, or delete{" "}
+                <strong>&ldquo;{folder?.name}&rdquo;</strong> holds {holds}
+                {monitorCount !== filedMonitors && `, ${monitorCount} monitor${monitorCount === 1 ? "" : "s"} in all`}. Keep{" "}
+                {them} on your dashboard, or delete{" "}
                 {them} and {items === 1 ? "its" : "their"} history too? Deleting cannot be undone.
               </>
             )}

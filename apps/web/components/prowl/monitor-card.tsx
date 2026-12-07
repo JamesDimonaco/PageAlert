@@ -88,12 +88,7 @@ export function MonitorCard({ monitor, onTogglePause, onDelete, onRescan, onClon
                 </Link>
               </h2>
               <StatusBadge status={monitor.status} />
-              {pausePending(monitor, now) && (
-                <Badge variant="outline" className="gap-1 bg-amber-500/10 text-warning border-amber-500/20">
-                  <Pause className="h-3 w-3" />
-                  Pauses after this scan
-                </Badge>
-              )}
+              {pausePending(monitor, now) && <PausePendingBadge />}
               {newMatch && <NewMatchBadge />}
               {priceDrop && <PriceDropBadge drop={priceDrop} />}
               {(monitor as any).muted && (
@@ -224,6 +219,15 @@ export function MonitorCard({ monitor, onTogglePause, onDelete, onRescan, onClon
       </CardContent>
       {canFindStores && findStores.dialog}
     </Card>
+  );
+}
+
+export function PausePendingBadge() {
+  return (
+    <Badge variant="outline" className="gap-1 bg-amber-500/10 text-warning border-amber-500/20">
+      <Pause className="h-3 w-3" />
+      Pauses after this scan
+    </Badge>
   );
 }
 
