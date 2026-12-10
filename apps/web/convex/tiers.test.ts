@@ -26,7 +26,7 @@ beforeEach(() => {
 });
 afterEach(() => vi.useRealTimers());
 
-async function seedMonitor(t: ReturnType<typeof setup>, userId: string, checkInterval: CheckInterval) {
+async function seedMonitor(t: ReturnType<typeof setup>, userId: string, checkInterval: CheckInterval, schema?: string) {
   await t.run((ctx) =>
     ctx.db.insert("monitors", {
       userId,
@@ -35,6 +35,7 @@ async function seedMonitor(t: ReturnType<typeof setup>, userId: string, checkInt
       prompt: "MacBook under £1000",
       status: "active",
       checkInterval,
+      schema,
       matchCount: 0,
       createdAt: NOW,
       updatedAt: NOW,
@@ -42,7 +43,15 @@ async function seedMonitor(t: ReturnType<typeof setup>, userId: string, checkInt
   );
 }
 
+/** Rounds of slowing queued so far. Each is its own transaction, after the tier change. */
+async function slowingRounds(t: ReturnType<typeof setup>) {
+  const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+  return jobs.filter((j) => j.name === "admin:slowMonitors").length;
+}
+
+/** Each monitor's interval, once any slowing queued by a tier change has run. */
 async function intervalsOf(t: ReturnType<typeof setup>, userId: string) {
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
   const monitors = await t.run((ctx) =>
     ctx.db.query("monitors").withIndex("by_userId", (q) => q.eq("userId", userId)).collect(),
   );
@@ -119,9 +128,46 @@ test.each([
   await t.mutation(internal.tiers.update, { userId: "user_1", tier: from, polarSubscriptionId: "sub_1" });
   await seedMonitor(t, "user_1", fast);
   await seedMonitor(t, "user_1", "24h");
-  // What Polar's subscription.revoked, or a plan change, sends.
+  // What Polar's subscription.revoked sends. A plan change in the portal sends
+  // only `updated`, which never lowers a plan, so Max to Pro gets here from a
+  // later grant event for the same subscription.
   await t.mutation(internal.tiers.update, { userId: "user_1", tier: to, polarSubscriptionId: "sub_1" });
   expect(await intervalsOf(t, "user_1")).toEqual([slowed, "24h"]);
+});
+
+// A revoke used to read one row. Slowed inside it, an account with more
+// monitors than one transaction may read would fail the revoke itself. Polar's
+// retries would fail the same way, and the plan would never end.
+test.each([
+  { account: "six heavy monitors", count: 6, schema: "x".repeat(900_000) },
+  { account: "1,001 monitors", count: 1001, schema: undefined },
+])("a plan ending on an account with $account lands at once, and the slowing follows in two rounds", async ({ count, schema }) => {
+  const t = setup();
+  await t.mutation(internal.tiers.update, { userId: "user_1", tier: "max", polarSubscriptionId: "sub_1" });
+  for (let i = 0; i < count; i++) await seedMonitor(t, "user_1", "5m", schema);
+
+  await t.mutation(internal.tiers.update, { userId: "user_1", tier: "free", polarSubscriptionId: "sub_1" });
+
+  expect(await tierOf(t, "user_1")).toMatchObject({ tier: "free" });
+  expect(await slowingRounds(t)).toBe(1);
+  const stillFast = await t.run((ctx) => ctx.db.query("monitors").collect());
+  expect(stillFast.filter((m) => m.checkInterval === "5m")).toHaveLength(count);
+
+  expect(new Set(await intervalsOf(t, "user_1"))).toEqual(new Set(["1h"]));
+  expect(await slowingRounds(t)).toBe(2);
+});
+
+// Polar's events land in any order. A customer who has bought again before a
+// queued round runs must keep the pace they now pay for.
+test("slowing queued by a revoke does not touch a customer who has since bought Max", async () => {
+  const t = setup();
+  await t.mutation(internal.tiers.update, { userId: "user_1", tier: "max", polarSubscriptionId: "sub_1" });
+  await seedMonitor(t, "user_1", "5m");
+  await t.mutation(internal.tiers.update, { userId: "user_1", tier: "free", polarSubscriptionId: "sub_1" });
+  await t.mutation(internal.tiers.update, { userId: "user_1", tier: "max", polarSubscriptionId: "sub_2" });
+
+  expect(await slowingRounds(t)).toBe(1);
+  expect(await intervalsOf(t, "user_1")).toEqual(["5m"]);
 });
 
 // The trial's daily sweep only slows rows whose grant it ends. A subscription

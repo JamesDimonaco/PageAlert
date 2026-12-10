@@ -20,7 +20,7 @@ import {
 } from "./_generated/server";
 import { components, internal } from "./_generated/api";
 import { authComponent } from "./betterAuth/auth";
-import { deleteAllUserData, deleteAuthIdentity } from "./account";
+import { deleteAllUserData, deleteAuthIdentity, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS } from "./account";
 import { APP_URL, HELLO_FROM_EMAIL, RESEND_TIMEOUT, textToHtmlParagraphs } from "./emails";
 import { effectiveTier, TIER_RANK, type Tier } from "./tiers";
 import { clampInterval } from "./monitors";
@@ -272,7 +272,7 @@ export const expireGrants = internalMutation({
  * interval. Limits are checked only when a monitor is written, so a downgrade
  * must do this or the old pace runs on. Returns how many it slowed.
  */
-export async function slowMonitorsTo(ctx: MutationCtx, userId: string, tier: Tier, now: number): Promise<number> {
+async function slowMonitorsTo(ctx: MutationCtx, userId: string, tier: Tier, now: number): Promise<number> {
   const monitors = await ctx.db
     .query("monitors")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
@@ -286,6 +286,36 @@ export async function slowMonitorsTo(ctx: MutationCtx, userId: string, tier: Tie
   }
   return slowed;
 }
+
+/**
+ * slowMonitorsTo for the tier changes Polar drives, queued instead of called.
+ * Run inside the tier change, an account with more monitors than one
+ * transaction may read would fail the change itself: a revoke that cannot
+ * land leaves the plan on for ever, and Polar's retries fail the same way.
+ *
+ * Reads the plan when it runs instead of taking one, so a customer who has
+ * bought again before a round runs keeps the pace they now pay for.
+ */
+export const slowMonitors = internalMutation({
+  args: { userId: v.string(), cursor: v.optional(v.string()) },
+  handler: async (ctx, { userId, cursor }) => {
+    const now = Date.now();
+    const row = await ctx.db
+      .query("userTiers")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .unique();
+    const tier = effectiveTier(row, now);
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("monitors")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .paginate({ numItems: SWEEP_BUDGET_ROWS, cursor: cursor ?? null, maximumBytesRead: SWEEP_BUDGET_BYTES });
+    for (const m of page) {
+      const allowed = clampInterval(m.checkInterval, tier);
+      if (allowed !== m.checkInterval) await ctx.db.patch(m._id, { checkInterval: allowed, updatedAt: now });
+    }
+    if (!isDone) await ctx.scheduler.runAfter(0, internal.admin.slowMonitors, { userId, cursor: continueCursor });
+  },
+});
 
 // ---- One-off: clear the retired priceAlerts field ----
 
