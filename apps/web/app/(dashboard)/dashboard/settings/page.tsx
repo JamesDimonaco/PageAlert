@@ -235,6 +235,11 @@ export default function SettingsPage() {
                       emails we sent you. Signing up again starts from scratch. This cannot be
                       undone.
                     </DialogDescription>
+                    <p className="text-sm font-medium">
+                      If you have a Pro or Max subscription, it is cancelled at once, with no more
+                      charges. Money already paid is not refunded automatically — email us if you
+                      want a refund.
+                    </p>
                   </DialogHeader>
                   <DialogFooter>
                     <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={isDeleting}>

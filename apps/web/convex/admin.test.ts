@@ -269,3 +269,38 @@ describe("admin trial management", () => {
     expect(await intervalsOf(t, user)).toEqual(["1h"]);
   });
 });
+
+describe("admin.deleteUser", () => {
+  // The admin's forced delete shares the user's path, so it must stop the
+  // billing too: deleting a subscriber here used to leave Polar charging them.
+  it("revokes the user's Polar subscription once and deletes the account", async () => {
+    const t = harness();
+    const target = await seedUser(t, "target@example.com");
+    await t.run((ctx) =>
+      ctx.db.insert("userTiers", { userId: target, tier: "max", polarCustomerId: "cus_t", polarSubscriptionId: "sub_t", updatedAt: NOW }),
+    );
+    vi.stubEnv("POLAR_ACCESS_TOKEN", "polar_test");
+    const revokes: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        revokes.push(url);
+        return Response.json({ status: "canceled" });
+      }
+      return Response.json({ items: [{ id: "sub_t" }], pagination: { max_page: 1 } });
+    }));
+    signInAs("admin@example.com");
+
+    vi.useFakeTimers();
+    await t.mutation(api.admin.deleteUser, { userId: target, email: "target@example.com" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+
+    expect(revokes).toEqual(["https://sandbox-api.polar.sh/v1/subscriptions/sub_t"]);
+    const user = await t.query(components.betterAuth.adapter.findOne, {
+      model: "user",
+      where: [{ field: "_id", operator: "eq", value: target }],
+    });
+    expect(user).toBeNull();
+  });
+});

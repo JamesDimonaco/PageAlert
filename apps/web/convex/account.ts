@@ -43,7 +43,7 @@ export async function isBanned(ctx: QueryCtx | MutationCtx, userId: string): Pro
  * nothing, because the layout retries a claim that throws on every render
  * and a dead session would spend its last quarter hour filling the console.
  */
-export async function isLiveAccount(ctx: MutationCtx, userId: string): Promise<boolean> {
+export async function isLiveAccount(ctx: QueryCtx | MutationCtx, userId: string): Promise<boolean> {
   const user = await ctx.runQuery(components.betterAuth.adapter.findOne, {
     model: "user",
     where: [{ field: "_id", operator: "eq", value: userId }],
@@ -136,6 +136,22 @@ export async function deleteAllUserData(
     .withIndex("by_name", (q) => q.gte("name", previewUserPrefix(userId)).lt("name", `${previewUserPrefix(userId)}\uffff`))
     .take(10);
   for (const row of previewCounters) await ctx.db.delete(row._id);
+
+  // Read before the sweep deletes the row. Queued in this transaction, so the
+  // account cannot go without its subscription's revoke going with it. A user
+  // Polar never told us about has no customer id here and costs no API call;
+  // if they are billed anyway, reconcile reports them as "no account".
+  const tierRow = await ctx.db
+    .query("userTiers")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .unique();
+  if (tierRow?.polarCustomerId) {
+    await ctx.scheduler.runAfter(0, internal.tiers.revokeOnDelete, {
+      who: email ?? userId,
+      customerId: tierRow.polarCustomerId,
+    });
+  }
+
   await sweep(ctx, target);
   await ctx.scheduler.runAfter(AUDIT_DELAY_MS, internal.account.auditErasure, target);
 }
