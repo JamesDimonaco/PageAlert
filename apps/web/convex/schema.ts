@@ -332,8 +332,9 @@ export default defineSchema({
     // createdAt is on the user index because the logs page reads a tier-sized
     // window rather than the whole history — see retention.ts in shared.
     .index("by_userId_createdAt", ["userId", "createdAt"])
-    // Account deletion sweeps a monitor's logs by monitor: a scan that ran
-    // anonymously wrote them under an `anon_` id the claim never re-keys.
+    // Deleting a monitor or an account sweeps the monitor's logs by monitor:
+    // a scan that ran anonymously wrote them under an `anon_` id the claim
+    // never re-keyed.
     .index("by_monitorId", ["monitorId"])
     .index("by_createdAt", ["createdAt"])
     .index("by_status", ["status"]),
@@ -542,10 +543,9 @@ export default defineSchema({
     lastSeenAt: v.number(),
     // When we first managed to read a page for this user — the moment a signup
     // became a working product. Stored rather than derived from their monitors
-    // so deleting the monitor cannot make them "activate" a second time, and
-    // so the anonymous-scan funnel (which arrives with checkCount already set)
-    // still counts. Claimed by monitors.claimActivation, from the first scan
-    // or from the scheduler when only a later retry got in.
+    // so deleting the monitor cannot make them "activate" a second time.
+    // Claimed by monitors.claimActivation, from the first scan or from the
+    // scheduler when only a later retry got in.
     activatedAt: v.optional(v.number()),
     // The last visit that came after RETURN_AFTER_MS away. See
     // account.touchLastSeen; the daily pulse counts these.

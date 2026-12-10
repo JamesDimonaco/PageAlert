@@ -40,8 +40,8 @@ export async function isBanned(ctx: QueryCtx | MutationCtx, userId: string): Pro
  *
  * Mutations behind a button call requireLiveAccount and throw. The ones the
  * dashboard fires on its own on every load check this directly and write
- * nothing, because the layout retries a claim that throws on every render
- * and a dead session would spend its last quarter hour filling the console.
+ * nothing, because a throw on every load would have a dead session spend its
+ * last quarter hour filling the console.
  */
 export async function isLiveAccount(ctx: MutationCtx, userId: string): Promise<boolean> {
   const user = await ctx.runQuery(components.betterAuth.adapter.findOne, {
@@ -212,10 +212,8 @@ const sendsTo = (ctx: MutationCtx, email: string) =>
  *
  * Children go first and the monitor last, so a round that runs out midway
  * leaves the monitor in place and the next round finds it again with fewer
- * children. Anonymous monitors are not swept here: signup claims any carrying
- * the account's address and clears anonymousEmail (see anonymous.ts), so one
- * still holding an address belongs to a scan that never became this account,
- * and the daily cron expires it.
+ * children. A monitor left by the removed anonymous try flow is not swept
+ * here: it sits under an `anon_` id, not under this account.
  */
 async function sweepMonitors(ctx: MutationCtx, userId: string, left: Allowance): Promise<void> {
   for await (const monitor of monitorsOf(ctx, userId)) {
@@ -235,8 +233,8 @@ async function sweepMonitors(ctx: MutationCtx, userId: string, left: Allowance):
     if (spent(left)) return;
 
     // By monitor, not by userId: a scan that ran anonymously wrote its logs
-    // under an `anon_` id, and claiming the monitor at signup re-keys the
-    // monitor alone (anonymous.ts). Those logs hold the URL, the prompt and
+    // under an `anon_` id, and claiming the monitor at signup re-keyed the
+    // monitor alone. Those logs hold the URL, the prompt and
     // the raw AI response of every check, and the sweep by userId below
     // cannot see them.
     await drain(
