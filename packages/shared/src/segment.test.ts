@@ -52,6 +52,115 @@ describe("findPrices", () => {
       24.99, 1200, 3.5, 99,
     ]);
   });
+
+  // Every value here is what main read before European formats were added,
+  // taken by running main's parser. A UK or US shop must read exactly as before.
+  it.each([
+    ["£24.99", [24.99]],
+    ["£1,299.00", [1299]],
+    ["£1,299", [1299]],
+    ["£5", [5]],
+    ["£ 5", [5]],
+    ["£0.99", [0.99]],
+    ["£10,000", [10000]],
+    ["£1,234,567.89", [1234567.89]],
+    ["£19.99 inc. VAT", [19.99]],
+    ["Was £49.99 Now £29.99", [49.99, 29.99]],
+    ["RRP £120.00 Save £20.00", [120, 20]],
+    ["£24.99\n", [24.99]],
+    ["Price\n£24.99", [24.99]],
+    ["£\n24.99", [24.99]],
+    ["From £9.99/month", [9.99]],
+    ["£3.50 delivery", [3.5]],
+    ["2 for £10", [10]],
+    ["£12.5", [12.5]],
+    ["£1.5m", [1.5]],
+    ["Only £299!", [299]],
+    ["(£12.99)", [12.99]],
+    ["£99.00 - £149.00", [99, 149]],
+    ["£49.99 £39.99", [49.99, 39.99]],
+    ["Qty 1 £49.99\nQty 2 £19.99", [49.99, 19.99]],
+    ["12 GBP", [12]],
+    ["99.99 GBP", [99.99]],
+    ["1,299 GBP", [1299]],
+    ["1,299.00 gbp", [1299]],
+    ["$5", [5]],
+    ["$49.99", [49.99]],
+    ["$1,299", [1299]],
+    ["$1,299.99", [1299.99]],
+    ["$ 19", [19]],
+    ["$0.99", [0.99]],
+    ["$10,000.00", [10000]],
+    ["US$49.99", [49.99]],
+    ["CA$1,299.00", [1299]],
+    ["A$249", [249]],
+    ["$49.99 USD", [49.99]],
+    ["49.99 USD", [49.99]],
+    ["1,000 USD", [1000]],
+    ["99 AUD", [99]],
+    ["120 CAD", [120]],
+    ["$19.95/mo", [19.95]],
+    ["Save $50 on orders over $200", [50, 200]],
+    ["$1.5k", [1.5]],
+    ["$49.99 - $99.99", [49.99, 99.99]],
+    ["Starting at $9", [9]],
+    ["$12,345,678", [12345678]],
+    ["Was: $129.99\nNow: $99.99", [129.99, 99.99]],
+    ["$3.50 each", [3.5]],
+    ["$100.00 off", [100]],
+    ["$7.5", [7.5]],
+  ] as [string, number[]][])("reads the UK or US price %j as it always did", (text, prices) => {
+    expect(findPrices(text)).toEqual(prices);
+  });
+
+  // The ambiguous ones. One mark followed by exactly three digits groups
+  // thousands whatever the currency: no euro, pound or dollar shop price has
+  // three decimals. One or two digits after it are the decimal part.
+  it.each([
+    ["€1.299", [1299]],
+    ["1.299 €", [1299]],
+    ["€1,299", [1299]],
+    ["£1,299", [1299]],
+    ["$1.299", [1299]],
+    ["1.299,00 €", [1299]],
+    ["1,299.00 €", [1299]],
+    ["1.234.567,89 €", [1234567.89]],
+    ["€1.234.567,89", [1234567.89]],
+    ["€1.000", [1000]],
+    ["€1.00", [1]],
+    ["€1.0", [1]],
+    ["€12,5", [12.5]],
+    ["€12,50", [12.5]],
+    ["0,99 €", [0.99]],
+    ["1299€", [1299]],
+    ["1.299 EUR", [1299]],
+    ["1.299,00 € inkl. MwSt.", [1299]],
+    ["10,00 € - 20,00 €", [10, 20]],
+    ["Statt 59,99 € jetzt 49,99 €", [59.99, 49.99]],
+    ["€ 99,-", [99]],
+    ["99,- €", [99]],
+    ["99.- €", [99]],
+    // A minus sign is not read, as before: a discount line reads as a price.
+    ["-5,00 €", [5]],
+    // Thousands grouped by a space, as French shops write them. A plain space
+    // groups only before a symbol: "£3 250g" is £3, and before a code it may
+    // be a quantity, as in "Qty 1 299,00 EUR".
+    ["1 299,00 €", [1299]],
+    ["1\u00a0299,00 €", [1299]],
+    ["1\u202f299,00 €", [1299]],
+    ["1\u00a0299,00 EUR", [1299]],
+    ["1 299,00 EUR", [299]],
+    ["£3 250g", [3]],
+    // Never part of a longer number: a wrong price is worse than none.
+    ["$1,23,456", []],
+    ["1,23,456 €", []],
+    // Not read, as before: a currency code before the number, Swiss and Indian grouping.
+    ["EUR 1.299", []],
+    ["CHF 1'299.00", []],
+    ["₹1,23,456.00", []],
+  ] as [string, number[]][])("reads %j as %j", (text, prices) => {
+    expect(findPrices(text)).toEqual(prices);
+  });
 });
 
 describe("matchPageSegments", () => {
@@ -82,6 +191,10 @@ describe("matchPageSegments", () => {
   it("reads a page's prices the way round that page writes them", () => {
     expect(findPrices("Qty 1 $49.99\nQty 2 $19.99\nQty 1 $5.00")).toEqual([49.99, 19.99, 5]);
     expect(findPrices("79,99 € 59,99 €\n12,50 €")).toEqual([79.99, 59.99, 12.5]);
+  });
+
+  it("does not read a number on the line above a symbol as its price", () => {
+    expect(findPrices("Maat 16\n€ 12,50\nMaat 14\n€ 9,99\nVerzending 4,95 €")).toEqual([12.5, 9.99]);
   });
 
   it("applies a price limit on a page that writes prices the European way", () => {

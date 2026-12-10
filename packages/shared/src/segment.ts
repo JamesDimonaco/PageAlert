@@ -18,19 +18,34 @@ const LINK_RE = /\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g;
 
 /**
  * A number as a price is written: "1,299.00", "1.299,00", "1\u00a0299,00",
- * "49,99", "5". Thousands may be grouped by a point, a comma or a no-break
- * space, and either a point or a comma may be the decimal mark.
+ * "49,99", "5". Thousands are grouped by `groupMarks`, and either a point or a
+ * comma may be the decimal mark. Never part of a longer number: "1,23,456"
+ * reads nothing rather than 1.23.
  */
-const AMOUNT = String.raw`\d{1,3}(?:[.,\u00a0\u202f]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?`;
-/** One space, never a line break: a price and its symbol share a line. */
-const GAP = String.raw`[^\S\n]?`;
+const amount = (groupMarks: string) =>
+  String.raw`(?<![\d.,])(\d{1,3}(?:[${groupMarks}]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?![.,]?\d)`;
+const CODE = String.raw`(?:USD|GBP|EUR|AUD|CAD)\b`;
+const NO_BREAK_SPACES = String.raw`\u00a0\u202f`;
 
-/** "£24.99", "€ 49,99": the UK, the US, Ireland, the Netherlands. */
-const SYMBOL_FIRST = new RegExp(`[$£€]${GAP}(${AMOUNT})`, "g");
-/** "49,99 €", "1.299,00 €": most of mainland Europe. */
-const SYMBOL_LAST = new RegExp(`(${AMOUNT})${GAP}[$£€]`, "g");
-/** "99 USD", wherever the page is from. */
-const CODE_LAST = new RegExp(`(${AMOUNT})${GAP}(?:USD|GBP|EUR|AUD|CAD)\\b`, "gi");
+/**
+ * "£24.99", "€ 49,99", "99 USD": the UK, the US, Ireland, the Netherlands.
+ * One alternation, so "$49.99 USD" is one price, not two.
+ */
+const SYMBOL_FIRST = new RegExp(
+  String.raw`[$£€]\s?${amount(`.,${NO_BREAK_SPACES}`)}|${amount(`.,${NO_BREAK_SPACES}`)}\s?${CODE}`,
+  "gi"
+);
+/**
+ * "49,99 €", "1 299,00 €", "99,- €": most of mainland Europe. A plain space
+ * groups thousands only before a symbol, where UK and US pages do not write
+ * prices: "£3 250g" is £3, and "1 299,00 EUR" is 299, as "Qty 1 299,00 EUR"
+ * would be. A price and its symbol share a line, or "Maat 16\n€ 12,50"
+ * would read 16.
+ */
+const SYMBOL_LAST = new RegExp(
+  String.raw`${amount(`., ${NO_BREAK_SPACES}`)}(?:[.,]-)?[^\S\n]?[$£€]|${amount(`.,${NO_BREAK_SPACES}`)}\s?${CODE}`,
+  "gi"
+);
 
 /** Stops an index page of thousands of links doing per-segment work forever. */
 const MAX_SEGMENTS = 500;
@@ -60,17 +75,18 @@ interface PriceHit {
 
 /**
  * Three digits after the last separator are a thousands group ("1,299",
- * "1.299"). One or two are the decimal part, whichever mark is used.
+ * "1.299"), whatever the currency: no shop price has three decimals. One or
+ * two are the decimal part, whichever mark is used.
  */
 function parseAmount(raw: string): number {
-  const digits = raw.replace(/[\u00a0\u202f]/g, "");
+  const digits = raw.replace(/[ \u00a0\u202f]/g, "");
   const lastMark = Math.max(digits.lastIndexOf("."), digits.lastIndexOf(","));
   if (lastMark === -1 || digits.length - lastMark - 1 === 3) return parseFloat(digits.replace(/[.,]/g, ""));
   return parseFloat(`${digits.slice(0, lastMark).replace(/[.,]/g, "")}.${digits.slice(lastMark + 1)}`);
 }
 
 function hitsOf(text: string, pattern: RegExp): PriceHit[] {
-  return [...text.matchAll(pattern)].map((m) => ({ value: parseAmount(m[1]!), at: m.index ?? 0 }));
+  return [...text.matchAll(pattern)].map((m) => ({ value: parseAmount((m[1] ?? m[2])!), at: m.index ?? 0 }));
 }
 
 /**
@@ -78,13 +94,13 @@ function hitsOf(text: string, pattern: RegExp): PriceHit[] {
  *
  * A symbol can sit before its number or after it, and "1 $49.99" reads both
  * ways. A page writes its prices one way round, so the page decides: whichever
- * reading finds more prices is the one used for all of it.
+ * reading finds more prices is the one used for all of it. A tie reads
+ * symbol-first, as every page did before.
  */
 function findPriceHits(text: string): PriceHit[] {
   const first = hitsOf(text, SYMBOL_FIRST);
   const last = hitsOf(text, SYMBOL_LAST);
-  const bySymbol = last.length > first.length ? last : first;
-  return [...bySymbol, ...hitsOf(text, CODE_LAST)].sort((a, b) => a.at - b.at);
+  return last.length > first.length ? last : first;
 }
 
 export function findPrices(text: string): number[] {
