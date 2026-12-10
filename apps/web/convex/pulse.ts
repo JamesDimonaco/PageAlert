@@ -64,7 +64,7 @@ export const snapshot = internalQuery({
     let autoPaused = 0;
     let alerted = 0;
     for (const m of monitors) {
-      if (m.isAnonymous) continue; // claimWithEmail leaves these schedulable
+      if (m.isAnonymous) continue; // a legacy anonymous scan, owned by nobody
       if (m.createdAt >= since) monitorsNew++;
       // Deliberately not scrapeLogs.matchCount, which is how many matching
       // items the page held at that check — the same listing counted again on

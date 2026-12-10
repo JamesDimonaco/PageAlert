@@ -17,3 +17,6 @@ dist/
 **/.env.development
 **/.env.production
 **/.env*.local
+
+# Lock file written by `npx convex ai-files install`
+skills-lock.json

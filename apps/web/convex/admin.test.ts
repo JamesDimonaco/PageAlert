@@ -207,6 +207,21 @@ describe("admin trial management", () => {
     expect(await intervalsOf(t, user)).toEqual(["15m"]);
   });
 
+  // A new trial makes the grant live again, so the daily sweep that would have
+  // slowed the lapsed one skips the row.
+  it("a Pro trial granted on a lapsed, unswept Max trial slows monitors Pro cannot run", async () => {
+    const t = harness();
+    const user = await seedUser(t, "trial@example.com");
+    await seedTier(t, user, { tier: "max", grantUntil: NOW - 1, grantSource: "admin" });
+    await setCheckInterval(t, await seedMonitor(t, user, "Fast"), "5m");
+    signInAs("admin@example.com");
+
+    await t.mutation(api.admin.grantTrial, { userIds: [user], tier: "pro", days: 7 });
+
+    expect(await tierOf(t, user)).toMatchObject({ tier: "pro", grantUntil: NOW + 7 * DAY });
+    expect(await intervalsOf(t, user)).toEqual(["15m"]);
+  });
+
   it("rejects an end date in the past or more than 365 days out", async () => {
     const t = harness();
     const user = await seedUser(t, "trial@example.com");

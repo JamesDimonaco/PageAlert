@@ -10,12 +10,8 @@ crons.interval(
   internal.scheduler.runScheduledChecks
 );
 
-// Clean up expired anonymous monitors daily
-crons.interval(
-  "cleanup-anonymous",
-  { hours: 24 },
-  internal.anonymous.cleanupExpired
-);
+// Move scans a closed tab abandoned back onto the schedule
+crons.interval("release-stuck-scans", { minutes: 5 }, internal.scheduler.releaseStuckScans);
 
 // Process pending onboarding emails (welcome sequence). The processor
 // is internally gated by ONBOARDING_EMAILS_ENABLED so this is a no-op

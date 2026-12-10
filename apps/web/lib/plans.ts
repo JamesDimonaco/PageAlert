@@ -1,4 +1,4 @@
-import { HISTORY_WINDOW_DAYS } from "@prowl/shared";
+import { HISTORY_WINDOW_DAYS, type TierName } from "@prowl/shared";
 
 export interface PlanFeature {
   text: string;
@@ -61,7 +61,6 @@ export const PLANS: Plan[] = [
       { text: "Email, push & Telegram" },
       { text: "60 text alerts a month" },
       { text: `${HISTORY_WINDOW_DAYS.pro} days of check history` },
-      { text: "Priority scraping" },
       { text: "AI-powered extraction" },
       { text: "Change detection" },
       { text: "Screenshot diffs", comingSoon: true },
@@ -79,11 +78,9 @@ export const PLANS: Plan[] = [
       { text: "All notification channels" },
       { text: "200 text alerts a month" },
       { text: `${HISTORY_WINDOW_DAYS.max} days of check history` },
-      { text: "Priority scraping" },
       { text: "AI-powered extraction" },
       { text: "Change detection" },
       { text: "Webhook notifications", comingSoon: true },
-      { text: "API access", comingSoon: true },
       { text: "Screenshot diffs", comingSoon: true },
       { text: "Slack integration", comingSoon: true },
     ],
@@ -107,4 +104,16 @@ export function buildOffersJsonLd() {
       ...(plan.period === "once" && { billingDuration: "P30D" }),
     },
   }));
+}
+
+/**
+ * The name shown for a user's plan. A live grant says "trial" unless it is a
+ * bought pass. A grant from before grantSource has none and is an admin trial.
+ */
+export function planLabel(
+  tier: TierName,
+  grant?: { grantUntil: number | null; grantSource: "admin" | "pass" | null }
+): string {
+  const name = PLANS.find((p) => (p.slug ?? "free") === tier)?.name ?? tier;
+  return grant?.grantUntil && grant.grantSource !== "pass" && tier !== "free" ? `${name} trial` : name;
 }

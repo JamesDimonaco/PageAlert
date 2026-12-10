@@ -218,7 +218,6 @@ const FIXTURES: { [T in TableNames]: (refs: Refs) => Row<T> } = {
   }),
   channelRollouts: ({ userId }) => ({ userId, channel: "telegram", at: NOW }),
   reviews: ({ userId }) => ({ userId, displayName: "Sam", quote: "Handy", createdAt: NOW }),
-  anonymousScanCounter: () => ({ date: "2026-09-23", count: 1 }),
   userActivity: ({ userId }) => ({ userId, lastSeenAt: NOW }),
   counters: ({ userId }) => ({ name: `counter-${userId}`, value: 1 }),
   monitorCreations: ({ userId }) => ({ userId, createdAt: NOW }),
@@ -271,7 +270,6 @@ const KEPT: Partial<Record<TableNames, string>> = {
     "opaque Polar order ids; Polar redelivers webhooks for up to a day, and this is what stops a redelivery re-granting the tier",
   adminEmails: "the operator's record of what was sent and to whom",
   counters: "aggregate, holds no personal data",
-  anonymousScanCounter: "aggregate, holds no personal data",
 };
 
 const TABLES = Object.keys(schema.tables) as TableNames[];
@@ -416,7 +414,7 @@ test("the deleted account's email address and watched URL are gone with it", asy
 /**
  * The fixture above tags its emailSends row with a userId, which only the
  * onboarding and inactivity emails actually do. Match, error,
- * monitor-stopped, price, anonymous-scan and bulk all record with userId
+ * monitor-stopped, price and bulk all record with userId
  * undefined, so a by_userId sweep leaves a year of alerts behind with the
  * address still in `to` — and the privacy policy promises otherwise.
  */
@@ -538,8 +536,8 @@ test("the byte budget holds when rows are multi-byte", async () => {
 });
 
 /**
- * An anonymous scan writes its logs under an `anon_` id, and claiming the
- * monitor at signup re-keys the monitor alone. The logs keep the anon id, so
+ * An anonymous scan wrote its logs under an `anon_` id, and claiming the
+ * monitor at signup re-keyed the monitor alone. The logs keep the anon id, so
  * a sweep by userId walks straight past them — leaving the URL, the prompt
  * and the raw AI response of every check the scan ever ran.
  */
@@ -556,7 +554,7 @@ test("logs from a monitor's anonymous life go when the account does", async () =
     for (const userId of [ANON, ANON, LEAVING]) {
       await ctx.db.insert("scrapeLogs", logRow(userId, { monitorId }));
     }
-    // What anonymous.claim does: the monitor is re-keyed, the logs are not.
+    // What the old claim did: the monitor is re-keyed, the logs are not.
     await ctx.db.patch(monitorId, { userId: LEAVING, isAnonymous: undefined });
 
     await deleteAllUserData(ctx, LEAVING, undefined);
@@ -964,40 +962,10 @@ test("a live account is not blocked by the guard", async () => {
 
 /**
  * The writers that fire on their own. The dashboard layout calls
- * claimMyAnonymousMonitors and touchLastSeen on every load, so a dead
- * session's token reaches them without anybody clicking anything. Each has
- * to write nothing, and quietly: the layout retries a claim that throws on
- * every render, so a throw here would be a console full of errors for the
- * rest of the token's life.
+ * touchLastSeen on every load, so a dead session's token reaches it without
+ * anybody clicking anything. It has to write nothing, and quietly: a throw
+ * here would be a console full of errors for the rest of the token's life.
  */
-test("a deleted account's leftover token cannot claim an anonymous monitor", async () => {
-  const t = withAuth();
-  const email = "ghost@example.test";
-  const userId = await seedIdentity(t, email);
-  const as = t.withIdentity({ subject: userId, email });
-  const ANON = "anon_11111111-2222-3333-4444-555555555555";
-
-  const monitorId = await t.run((ctx) =>
-    ctx.db.insert(
-      "monitors",
-      monitorRow(ANON, { isAnonymous: true, anonymousEmail: email, checkInterval: "24h" })
-    )
-  );
-
-  await as.mutation(api.account.deleteAccount, {});
-  await settle(t);
-
-  await expect(
-    as.mutation(api.anonymous.claimMyAnonymousMonitors, { monitorId, anonId: ANON })
-  ).resolves.toEqual({ transferred: 0 });
-
-  await t.run(async (ctx) => {
-    const monitor = await ctx.db.get(monitorId);
-    expect(monitor?.userId).toBe(ANON);
-    expect(monitor?.isAnonymous).toBe(true);
-  });
-});
-
 test("a deleted account's leftover token leaves no activity stamp behind", async () => {
   const t = withAuth();
   const email = "ghost@example.test";
@@ -1043,7 +1011,6 @@ test("a deleted session that keeps navigating does not trip the erasure alarm", 
 
   await as.mutation(api.account.deleteAccount, {});
   await as.mutation(api.account.touchLastSeen, {});
-  await as.mutation(api.anonymous.claimMyAnonymousMonitors, {});
   await as.mutation(api.reviews.dismiss, {});
   await settle(t);
 

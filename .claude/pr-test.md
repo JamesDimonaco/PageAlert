@@ -43,7 +43,7 @@ npx next dev -H 127.0.0.1 -p 3100   # run in the background
 | Code | What it affects | How to test |
 |---|---|---|
 | `app/(dashboard)/dashboard/**` | Dashboard, monitor detail, logs, settings | Browser |
-| `app/try`, `app/page.tsx` | Anonymous try flow, landing page | Browser, logged out |
+| `app/try`, `app/page.tsx` | Example scan page, landing page | Browser, logged out |
 | `app/api/scraper/*`, `lib/scraper-server.ts` | First scan when creating a monitor | Create a monitor in the browser (counts as a scan) |
 | `convex/monitors.ts` | Create, edit, pause, delete monitors | Browser |
 | `convex/scheduler.ts` | Scheduled checks, proxy fallback | `npx convex run scheduler:runScheduledChecks` on dev, then read the monitor's logs |
@@ -56,8 +56,6 @@ npx next dev -H 127.0.0.1 -p 3100   # run in the background
 
 ## Reaching code with no screen
 
-- The try form is hidden on the landing page (PROWL-038 5c), and `/try` has no index page (404).
-  Call `anonymous:createAnonymous` directly; it needs no auth.
 - No screen edits a monitor's URL. Call `monitors:update` as the test user: POST to
   `<NEXT_PUBLIC_CONVEX_URL>/api/mutation` with `Authorization: Bearer <better-auth.convex_jwt>`
   from the cookie jar. The JWT lasts 15 minutes.
