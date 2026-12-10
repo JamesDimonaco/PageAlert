@@ -30,13 +30,17 @@ const POUND_DOLLAR_RE =
 
 /**
  * A number as a euro price is written: "1.299,00", "1,299.00", "49,99", "5".
- * Thousands are grouped by `groupMarks`, and either a point or a comma may be
- * the decimal mark. A fourth digit means the mark was not a thousands mark:
- * "€24.9912 reviews" is 24.99. The cap on groups keeps a page of three-digit
- * numbers linear to read.
+ * Thousands are grouped by one of `groupMarks`, the same one each time, and
+ * a point or a comma may be the decimal mark. A fourth digit, or the grouping
+ * mark again before a digit, means it did not group thousands:
+ * "€24.9912 reviews" and "€24.994.5 out of 5" are both 24.99. The cap on
+ * groups keeps a page of three-digit numbers linear to read.
+ *
+ * `mark` names the capture of the grouping mark. Each copy of the pattern in
+ * one expression needs its own.
  */
-const euroNumber = (groupMarks: string) =>
-  String.raw`(?:\d{1,3}(?:[${groupMarks}]\d{3}){1,4}(?!\d)|\d+)(?:[.,]\d{1,2})?`;
+const euroNumber = (groupMarks: string, mark: string) =>
+  String.raw`(?:\d{1,3}(?<${mark}>[${groupMarks}])\d{3}(?:\k<${mark}>\d{3}){0,3}(?!\d|\k<${mark}>\d)|\d+)(?:[.,]\d{1,2})?`;
 
 /**
  * A euro number that ends at its sign or code, so it cannot start inside a
@@ -44,7 +48,8 @@ const euroNumber = (groupMarks: string) =>
  * thousands too: "1\u00a0299,00 €". After the sign it does not, and a plain
  * space never does: "€ 5\u00a0250 ml" is 5 and "PlayStation 5 549,99 €" is 549,99.
  */
-const EURO_NUMBER_BEFORE = String.raw`(?<![\d.,])(${euroNumber(String.raw`.,\u00a0\u202f`)})`;
+const euroNumberBefore = (name: string) =>
+  String.raw`(?<![\d.,])(?<${name}>${euroNumber(String.raw`.,\u00a0\u202f`, `${name}Mark`)})`;
 
 /**
  * One euro sign with the number before it ("49,99 €", "99,- €": most of
@@ -56,8 +61,9 @@ const EURO_NUMBER_BEFORE = String.raw`(?<![\d.,])(${euroNumber(String.raw`.,\u00
  * number before the next sign: "79,99 € 59,99 €".
  */
 const EURO_RE = new RegExp(
-  String.raw`(?:${EURO_NUMBER_BEFORE}(?:[.,][-–—])?[^\S\n]?)?€(?:(?=(\s?)(${euroNumber(".,")}))|)` +
-    String.raw`|${EURO_NUMBER_BEFORE}\s?EUR\b`,
+  String.raw`(?:${euroNumberBefore("before")}(?:[.,][-–—])?[^\S\n]?)?€` +
+    String.raw`(?:(?=(?<gap>\s?)(?<after>${euroNumber(".,", "afterMark")}))|)` +
+    String.raw`|${euroNumberBefore("coded")}\s?EUR\b`,
   "gi"
 );
 
@@ -93,48 +99,69 @@ interface PriceHit {
 /**
  * The last mark is the decimal mark, unless exactly three digits follow it.
  * Then it groups thousands when the same mark came earlier ("1.234.567"), or
- * when one to three digits with no leading zero come before it ("1,299",
- * "1.299"). So "0,289 €/kWh" is not 289. A euro price of 1 or more with
- * three decimals cannot be told from thousands, and reads as thousands.
+ * when it is not the page's decimal mark and one to three digits with no
+ * leading zero come before it ("1,299", "1.299"). So "0,289 €/kWh" is not
+ * 289, and beside "49,99 €" prices "1,459 €/l" is not 1459. With nothing on
+ * the page to show the decimal mark, a euro price of 1 or more with three
+ * decimals cannot be told from thousands, and reads as thousands.
  */
-function parseEuro(raw: string): number {
+function parseEuro(raw: string, decimalMark: string | undefined): number {
   const digits = raw.replace(/[\u00a0\u202f]/g, "");
   const lastMark = Math.max(digits.lastIndexOf("."), digits.lastIndexOf(","));
   if (lastMark === -1) return Number(digits);
 
+  const mark = digits[lastMark]!;
   const head = digits.slice(0, lastMark);
   const tail = digits.slice(lastMark + 1);
   const groupsThousands =
-    tail.length === 3 && (head.includes(digits[lastMark]!) || /^[1-9]\d{0,2}$/.test(head));
+    tail.length === 3 && (head.includes(mark) || (mark !== decimalMark && /^[1-9]\d{0,2}$/.test(head)));
   return Number(`${head.replace(/[.,]/g, "")}${groupsThousands ? "" : "."}${tail}`);
+}
+
+/**
+ * The mark a page writes its euro decimals with, read from the numbers that
+ * have two decimals. Undefined with none of them, or as many each way.
+ */
+function decimalMarkOf(numbers: string[]): string | undefined {
+  const points = numbers.filter((n) => /\.\d\d$/.test(n)).length;
+  const commas = numbers.filter((n) => /,\d\d$/.test(n)).length;
+  if (points === commas) return undefined;
+  return points > commas ? "." : ",";
 }
 
 /**
  * Euro amounts in page text.
  *
  * Each euro sign is read on its own, so nothing else on the page can change
- * a price that reads one way only. With a number on both sides of the sign,
- * the number on the sign's own line beats one on the next line
- * ("899 €\n3 Bewertungen"), and then the one with two decimals beats the one
- * without ("1.299,00 €24 Bewertungen", "Maat 16 € 12,50"). What is left
+ * which number a sign with one number beside it reads. With a number on both
+ * sides of the sign, the number on the sign's own line beats one on the next
+ * line ("899 €\n3 Bewertungen"), and then the one with two decimals beats the
+ * one without ("1.299,00 €24 Bewertungen", "Maat 16 € 12,50"). What is left
  * ("79,99 € 59,99 €") reads the way round most other signs on the page did.
  * A tie reads sign-first, as every page did before.
  */
 function findEuroHits(text: string): PriceHit[] {
+  const found = [...text.matchAll(EURO_RE)];
+  const decimalMark = decimalMarkOf(
+    found.flatMap((m) => [m.groups!.before, m.groups!.after, m.groups!.coded]).filter((n) => n !== undefined)
+  );
+
   // Keyed by where the number starts, so a number two signs both claim is one price.
   const valueAt = new Map<number, number>();
   const eitherWay: { before: PriceHit; after: PriceHit }[] = [];
   let signLastLead = 0;
 
-  for (const m of text.matchAll(EURO_RE)) {
+  for (const m of found) {
     const at = m.index ?? 0;
-    const [whole, numberBefore, gap = "", numberAfter, coded] = m;
+    const { before: numberBefore, gap = "", after: numberAfter, coded } = m.groups!;
     if (coded) {
-      valueAt.set(at, parseEuro(coded));
+      valueAt.set(at, parseEuro(coded, decimalMark));
       continue;
     }
-    const before = numberBefore ? { at, value: parseEuro(numberBefore) } : null;
-    const after = numberAfter ? { at: at + whole.length + gap.length, value: parseEuro(numberAfter) } : null;
+    const before = numberBefore ? { at, value: parseEuro(numberBefore, decimalMark) } : null;
+    const after = numberAfter
+      ? { at: at + m[0].length + gap.length, value: parseEuro(numberAfter, decimalMark) }
+      : null;
 
     let hit = before ?? after;
     if (before && after && gap !== "\n") {

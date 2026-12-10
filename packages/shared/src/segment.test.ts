@@ -221,11 +221,18 @@ describe("findPrices", () => {
     ["€0.999", [0.999]],
     ["0,289 €/kWh", [0.289]],
     ["0,999 €", [0.999]],
-    // Still ambiguous, and read as thousands: a euro price of 1 or more with
-    // three decimals looks the same as "€1.299" for a laptop.
+    // Ambiguous when nothing else on the page shows which mark is the decimal
+    // mark, and read as thousands: "€1.459" a litre looks the same as
+    // "€1.299" for a laptop.
     ["€1.459", [1459]],
     ["1,459 €/l", [1459]],
     ["€ 2,159", [2159]],
+    ["€24.995 reviews", [24995]],
+    // No one writes thousands and decimals with the same mark, so this is a
+    // price run on into a rating, or a rating run on into a price.
+    ["€24.994.5 out of 5", [24.99]],
+    ["Bewertung 4,549,99 €", []],
+    ["1,234.567.89 €", []],
     // Never the end of a longer number: a wrong price is worse than none.
     ["1,23,456 €", []],
     [`${"9".repeat(400)} €`, []],
@@ -266,6 +273,19 @@ describe("findPrices", () => {
     expect(findPrices("€ 12,50 € 9,99\n€ 5,00")).toEqual([12.5, 9.99, 5]);
     expect(findPrices("€ 5,00\n€ 6,00\n79,99 € 59,99 €")).toEqual([5, 6, 59.99]);
     expect(findPrices("Maat 16 € 12")).toEqual([12]);
+  });
+
+  // A page writes its euro decimals with one mark. Prices with two decimals
+  // show which, and the other mark is then the one that groups thousands.
+  // An Irish "€24.99" run on into "5 reviews" was 24995.
+  it("reads a mark before three digits the way the page's two-decimal euro prices use it", () => {
+    expect(findPrices("€19.99\n€24.995 reviews")).toEqual([19.99, 24.995]);
+    expect(findPrices("€19.99\n€1,299")).toEqual([19.99, 1299]);
+    expect(findPrices("49,99 €\n1,459 €/l")).toEqual([49.99, 1.459]);
+    expect(findPrices("49,99 €\n1.299 €")).toEqual([49.99, 1299]);
+    expect(findPrices("49,99 €\n1.234.567 €")).toEqual([49.99, 1234567]);
+    // As many prices each way says nothing, so it reads as thousands.
+    expect(findPrices("€19.99\n49,99 €\n€1.299\n1,299 €")).toEqual([19.99, 49.99, 1299, 1299]);
   });
 
   // Each price is read from its own sign. Counting hits across the page let
