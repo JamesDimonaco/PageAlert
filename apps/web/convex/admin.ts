@@ -272,7 +272,7 @@ export const expireGrants = internalMutation({
  * interval. Limits are checked only when a monitor is written, so a downgrade
  * must do this or the old pace runs on. Returns how many it slowed.
  */
-async function slowMonitorsTo(ctx: MutationCtx, userId: string, tier: Tier, now: number): Promise<number> {
+export async function slowMonitorsTo(ctx: MutationCtx, userId: string, tier: Tier, now: number): Promise<number> {
   const monitors = await ctx.db
     .query("monitors")
     .withIndex("by_userId", (q) => q.eq("userId", userId))
@@ -748,6 +748,8 @@ async function applyTrial(
           periodEnd: undefined,
           updatedAt: now,
         });
+        // A lapsed higher grant the sweep has not reached: live again, it never will.
+        if (TIER_RANK[tier] < TIER_RANK[existing.tier]) await slowMonitorsTo(ctx, userId, tier, now);
       } else {
         await ctx.db.insert("userTiers", { userId, tier: args.tier, grantUntil, grantSource: "admin" as const, updatedAt: now });
       }
