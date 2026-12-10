@@ -20,6 +20,12 @@ const MAX_CANDIDATES = 100;
 /** Per-entry text handed on for AI scoring — a listing card, not a page. */
 const MAX_SNIPPET_LENGTH = 600;
 const MAX_STRING_ARRAY_ITEMS = 20;
+/**
+ * Longest text sent back for includeText. The caller is a Convex action with
+ * 64 MiB shared by ten checks, and each holds the text several times over
+ * while it passes it on. A longer page is fetched again by /api/extract.
+ */
+const MAX_HANDOFF_TEXT_LENGTH = 250_000;
 
 const quickCheckSchema = z.object({
   url: z.string().url().max(MAX_URL_LENGTH),
@@ -34,12 +40,14 @@ const quickCheckSchema = z.object({
   useProxy: z.boolean().optional(),
   // Set for a single-product monitor that wants stock alerts. See productExcerpt.
   productTitle: z.string().max(500).optional(),
+  // Set when the caller will hand the text straight to /api/extract, so the page is fetched once.
+  includeText: z.boolean().optional(),
 });
 
 export const quickCheckRoutes = new Hono();
 
 quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
-  const { url, matchConditions, timeout, retryAttempt, useProxy, productTitle } = c.req.valid("json");
+  const { url, matchConditions, timeout, retryAttempt, useProxy, productTitle, includeText } = c.req.valid("json");
 
   try {
     const scraped = await scrapeUrl(url, { timeout, retryAttempt, useProxy });
@@ -103,6 +111,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       hasNewMatches: candidates.length > 0,
       totalTextLength: text.length,
       scrapedAt: scraped.scrapedAt,
+      ...(includeText && text.length <= MAX_HANDOFF_TEXT_LENGTH ? { text } : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

@@ -19,9 +19,9 @@ const extractSchema = z.object({
   retryAttempt: z.number().int().min(0).max(10).optional(),
   skipBlockCheck: z.boolean().optional(),
   useProxy: z.boolean().optional(),
-  // Pre-scraped text from the /scrape endpoint — when provided, skip the
-  // Playwright scrape and go straight to AI extraction. Used by the split
-  // scan flow (PROWL-039) for real progress reporting.
+  // Text the caller already scraped, so the page is not fetched again: from
+  // /scrape in the split scan flow (PROWL-039), or from /quick-check with
+  // includeText on the scheduler's drift refresh.
   scrapedText: z.string().max(5 * 1024 * 1024).optional(),
 });
 
