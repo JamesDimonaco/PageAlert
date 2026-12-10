@@ -9,7 +9,7 @@ import { POSTHOG_KEY, onPostHogReady, setAnalyticsOptOut } from "@/lib/posthog";
  * The analytics opt-out, on both the privacy page and Settings.
  *
  * It has to be reachable without an account: capture and session replay start
- * on the landing page and the anonymous /try flow, so the people most likely
+ * on the landing page, so the people most likely
  * to want it off are the ones who cannot reach the dashboard. The privacy
  * page is where the policy explains the thing, and it needs no login.
  *

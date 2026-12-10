@@ -146,6 +146,9 @@ export default defineSchema({
     // would pause the monitor again.
     lastResumedAt: v.optional(v.number()),
     notificationChannels: v.optional(notificationChannelsValidator),
+    // Left from the removed anonymous try flow. Nothing writes them now, but
+    // stored rows may still hold them, and a schema that rejects stored rows
+    // blocks the deploy.
     isAnonymous: v.optional(v.boolean()),
     anonymousEmail: v.optional(v.string()),
     expiresAt: v.optional(v.number()),
@@ -204,9 +207,6 @@ export default defineSchema({
     .index("by_userId_status", ["userId", "status"])
     .index("by_nextCheckAt", ["nextCheckAt"])
     .index("by_status_nextCheckAt", ["status", "nextCheckAt"])
-    .index("by_anonymousEmail", ["anonymousEmail"])
-    .index("by_isAnonymous", ["isAnonymous"])
-    .index("by_isAnonymous_expiresAt", ["isAnonymous", "expiresAt"])
     .index("by_resumeToken", ["resumeToken"])
     .index("by_host_proxyPreferred", ["host", "proxyPreferred"])
     .index("by_folderId", ["folderId"])
@@ -527,11 +527,6 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_userId", ["userId"]),
-
-  anonymousScanCounter: defineTable({
-    date: v.string(), // YYYY-MM-DD
-    count: v.number(),
-  }).index("by_date", ["date"]),
 
   // When each user was last in the app, stamped by the dashboard itself.
   //
