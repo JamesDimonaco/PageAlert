@@ -207,6 +207,21 @@ describe("admin trial management", () => {
     expect(await intervalsOf(t, user)).toEqual(["15m"]);
   });
 
+  // A new trial makes the grant live again, so the daily sweep that would have
+  // slowed the lapsed one skips the row.
+  it("a Pro trial granted on a lapsed, unswept Max trial slows monitors Pro cannot run", async () => {
+    const t = harness();
+    const user = await seedUser(t, "trial@example.com");
+    await seedTier(t, user, { tier: "max", grantUntil: NOW - 1, grantSource: "admin" });
+    await setCheckInterval(t, await seedMonitor(t, user, "Fast"), "5m");
+    signInAs("admin@example.com");
+
+    await t.mutation(api.admin.grantTrial, { userIds: [user], tier: "pro", days: 7 });
+
+    expect(await tierOf(t, user)).toMatchObject({ tier: "pro", grantUntil: NOW + 7 * DAY });
+    expect(await intervalsOf(t, user)).toEqual(["15m"]);
+  });
+
   it("rejects an end date in the past or more than 365 days out", async () => {
     const t = harness();
     const user = await seedUser(t, "trial@example.com");
@@ -252,5 +267,40 @@ describe("admin trial management", () => {
     expect(row?.grantUntil).toBeUndefined();
     expect(row?.grantSource).toBeUndefined();
     expect(await intervalsOf(t, user)).toEqual(["1h"]);
+  });
+});
+
+describe("admin.deleteUser", () => {
+  // The admin's forced delete shares the user's path, so it must stop the
+  // billing too: deleting a subscriber here used to leave Polar charging them.
+  it("revokes the user's Polar subscription once and deletes the account", async () => {
+    const t = harness();
+    const target = await seedUser(t, "target@example.com");
+    await t.run((ctx) =>
+      ctx.db.insert("userTiers", { userId: target, tier: "max", polarCustomerId: "cus_t", polarSubscriptionId: "sub_t", updatedAt: NOW }),
+    );
+    vi.stubEnv("POLAR_ACCESS_TOKEN", "polar_test");
+    const revokes: string[] = [];
+    vi.stubGlobal("fetch", vi.fn(async (url: string, init?: RequestInit) => {
+      if (init?.method === "DELETE") {
+        revokes.push(url);
+        return Response.json({ status: "canceled" });
+      }
+      return Response.json({ items: [{ id: "sub_t", status: "active", customer_id: "cus_t" }], pagination: { max_page: 1 } });
+    }));
+    signInAs("admin@example.com");
+
+    vi.useFakeTimers();
+    await t.mutation(api.admin.deleteUser, { userId: target, email: "target@example.com" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+
+    expect(revokes).toEqual(["https://sandbox-api.polar.sh/v1/subscriptions/sub_t"]);
+    const user = await t.query(components.betterAuth.adapter.findOne, {
+      model: "user",
+      where: [{ field: "_id", operator: "eq", value: target }],
+    });
+    expect(user).toBeNull();
   });
 });

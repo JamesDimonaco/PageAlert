@@ -235,6 +235,14 @@ export default function SettingsPage() {
                       emails we sent you. Signing up again starts from scratch. This cannot be
                       undone.
                     </DialogDescription>
+                    <p className="text-sm font-medium">
+                      If you have a Pro or Max subscription, it is cancelled at once, with no more
+                      charges. Money already paid is not refunded automatically —{" "}
+                      <a href="mailto:dimonaco.james@gmail.com" className="text-primary underline underline-offset-2">
+                        email us
+                      </a>{" "}
+                      to ask for a refund.
+                    </p>
                   </DialogHeader>
                   <DialogFooter>
                     <Button variant="ghost" onClick={() => setDeleteOpen(false)} disabled={isDeleting}>

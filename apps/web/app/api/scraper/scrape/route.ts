@@ -11,7 +11,7 @@ export const maxDuration = 120;
 
 /**
  * Proxy to the scraper's /api/scrape endpoint — scrapes the page with
- * Playwright and returns cleaned HTML/text without running AI extraction.
+ * Playwright and returns its text without running AI extraction.
  *
  * Used by the split scan flow (PROWL-039 Part 1) so the client can show
  * real progress: scrape → extract as two sequential steps.
