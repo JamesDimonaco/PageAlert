@@ -17,33 +17,34 @@ export interface SegmentMatch extends PageSegment {
 const LINK_RE = /\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g;
 
 /**
- * A number as a price is written: "1,299.00", "1.299,00", "1\u00a0299,00",
- * "49,99", "5". Thousands are grouped by `groupMarks`, and either a point or a
- * comma may be the decimal mark. Never part of a longer number: "1,23,456"
- * reads nothing rather than 1.23.
+ * A number as a price is written: "1,299.00", "1.299,00", "49,99", "5".
+ * Thousands are grouped by `groupMarks`, and either a point or a comma may be
+ * the decimal mark. Never part of a longer number: "1,23,456" reads nothing
+ * rather than 1.23. Fifteen digits is the most a number holds exactly, and
+ * the cap on groups keeps a page of three-digit numbers linear to read.
  */
 const amount = (groupMarks: string) =>
-  String.raw`(?<![\d.,])(\d{1,3}(?:[${groupMarks}]\d{3})+(?:[.,]\d{1,2})?|\d+(?:[.,]\d{1,2})?)(?![.,]?\d)`;
-const CODE = String.raw`(?:USD|GBP|EUR|AUD|CAD)\b`;
-const NO_BREAK_SPACES = String.raw`\u00a0\u202f`;
+  String.raw`(?<![\d.,])(?:\d{1,3}(?:[${groupMarks}]\d{3}){1,4}|\d{1,15})(?:[.,]\d+)?(?![.,]?\d)`;
 
 /**
- * "£24.99", "€ 49,99", "99 USD": the UK, the US, Ireland, the Netherlands.
- * One alternation, so "$49.99 USD" is one price, not two.
+ * A no-break space groups thousands where the symbol follows or a code does:
+ * "1\u00a0299,00 €". After a symbol it does not, and a plain space never
+ * does: "£3\u00a0250g" is £3 and "PlayStation 5 549,99 €" is 549,99.
  */
-const SYMBOL_FIRST = new RegExp(
-  String.raw`[$£€]\s?${amount(`.,${NO_BREAK_SPACES}`)}|${amount(`.,${NO_BREAK_SPACES}`)}\s?${CODE}`,
-  "gi"
-);
+const SPACED = amount(String.raw`.,\u00a0\u202f`);
+
 /**
- * "49,99 €", "1 299,00 €", "99,- €": most of mainland Europe. A plain space
- * groups thousands only before a symbol, where UK and US pages do not write
- * prices: "£3 250g" is £3, and "1 299,00 EUR" is 299, as "Qty 1 299,00 EUR"
- * would be. A price and its symbol share a line, or "Maat 16\n€ 12,50"
- * would read 16.
+ * One currency symbol with the number before it ("49,99 €", "99,- €": most of
+ * mainland Europe), the number after it ("£24.99", "€ 49,99": the UK, the US,
+ * Ireland, the Netherlands), or both. Or a number and a currency code.
+ *
+ * A number before the symbol shares its line, or "Maat 16\n€ 12,50" would
+ * read 16. The number after is looked at, not consumed, so it can still be
+ * the number before the next symbol: "79,99 € 59,99 €".
  */
-const SYMBOL_LAST = new RegExp(
-  String.raw`${amount(`., ${NO_BREAK_SPACES}`)}(?:[.,]-)?[^\S\n]?[$£€]|${amount(`.,${NO_BREAK_SPACES}`)}\s?${CODE}`,
+const PRICE_RE = new RegExp(
+  String.raw`(?:(${SPACED})(?:[.,][-–—])?[^\S\n]?)?([$£€])(?:(?=(\s?)(${amount(".,")}))|)` +
+    String.raw`|(${SPACED})\s?(USD|GBP|EUR|AUD|CAD)\b`,
   "gi"
 );
 
@@ -74,33 +75,74 @@ interface PriceHit {
 }
 
 /**
- * Three digits after the last separator are a thousands group ("1,299",
- * "1.299"), whatever the currency: no shop price has three decimals. One or
- * two are the decimal part, whichever mark is used.
+ * The last mark is the decimal mark, unless exactly three digits follow it.
+ * Then it groups thousands when the same mark came earlier ("1.234.567"), or
+ * when one to three digits with no leading zero come before it ("1,299",
+ * "€1.299"). Fuel and unit prices have three decimals, so "0,289" is not 289.
+ *
+ * Pounds and dollars write the decimal mark as a dot, so "£1.459" is a litre
+ * of petrol, not 1459. A euro price of 1 or more with three decimals cannot
+ * be told from thousands, and reads as thousands.
  */
-function parseAmount(raw: string): number {
-  const digits = raw.replace(/[ \u00a0\u202f]/g, "");
+function parseAmount(raw: string, dotIsDecimal: boolean): number {
+  const digits = raw.replace(/[\u00a0\u202f]/g, "");
   const lastMark = Math.max(digits.lastIndexOf("."), digits.lastIndexOf(","));
-  if (lastMark === -1 || digits.length - lastMark - 1 === 3) return parseFloat(digits.replace(/[.,]/g, ""));
-  return parseFloat(`${digits.slice(0, lastMark).replace(/[.,]/g, "")}.${digits.slice(lastMark + 1)}`);
-}
+  if (lastMark === -1) return Number(digits);
 
-function hitsOf(text: string, pattern: RegExp): PriceHit[] {
-  return [...text.matchAll(pattern)].map((m) => ({ value: parseAmount((m[1] ?? m[2])!), at: m.index ?? 0 }));
+  const mark = digits[lastMark]!;
+  const head = digits.slice(0, lastMark);
+  const tail = digits.slice(lastMark + 1);
+  const groupsThousands =
+    tail.length === 3 &&
+    (head.includes(mark) || (/^[1-9]\d{0,2}$/.test(head) && !(mark === "." && dotIsDecimal)));
+  return Number(`${head.replace(/[.,]/g, "")}${groupsThousands ? "" : "."}${tail}`);
 }
 
 /**
  * Currency amounts in page text.
  *
- * A symbol can sit before its number or after it, and "1 $49.99" reads both
- * ways. A page writes its prices one way round, so the page decides: whichever
- * reading finds more prices is the one used for all of it. A tie reads
- * symbol-first, as every page did before.
+ * Each symbol is read on its own, so nothing else on the page can change a
+ * price that reads one way only. A symbol with a number on both sides of it
+ * on one line ("Qty 1 $49.99", "49,99 € 2 Stück") reads the way round most
+ * other symbols on the page did. A tie reads symbol-first, as every page did
+ * before. A number on the next line loses to one on the symbol's own line:
+ * "1.299,00 €\n24 Bewertungen" is 1299.
  */
 function findPriceHits(text: string): PriceHit[] {
-  const first = hitsOf(text, SYMBOL_FIRST);
-  const last = hitsOf(text, SYMBOL_LAST);
-  return last.length > first.length ? last : first;
+  // Keyed by where the number starts, so "$49.99 USD" is one price, not two.
+  const valueAt = new Map<number, number>();
+  const eitherWay: { before: PriceHit; after: PriceHit }[] = [];
+  let symbolLastLead = 0;
+
+  for (const m of text.matchAll(PRICE_RE)) {
+    const at = m.index ?? 0;
+    const [whole, numberBefore, symbol, gap = "", numberAfter, coded, code] = m;
+    if (coded) {
+      valueAt.set(at, parseAmount(coded, code!.toUpperCase() !== "EUR"));
+      continue;
+    }
+    const dotIsDecimal = symbol !== "€";
+    const before = numberBefore ? { at, value: parseAmount(numberBefore, dotIsDecimal) } : null;
+    const after = numberAfter
+      ? { at: at + whole.length + gap.length, value: parseAmount(numberAfter, dotIsDecimal) }
+      : null;
+
+    if (before && after && gap !== "\n") {
+      eitherWay.push({ before, after });
+    } else if (before) {
+      valueAt.set(before.at, before.value);
+      symbolLastLead++;
+    } else if (after) {
+      valueAt.set(after.at, after.value);
+      symbolLastLead--;
+    }
+  }
+
+  for (const { before, after } of eitherWay) {
+    const hit = symbolLastLead > 0 ? before : after;
+    valueAt.set(hit.at, hit.value);
+  }
+  return [...valueAt].sort(([a], [b]) => a - b).map(([at, value]) => ({ at, value }));
 }
 
 export function findPrices(text: string): number[] {

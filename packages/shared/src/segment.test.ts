@@ -109,19 +109,60 @@ describe("findPrices", () => {
     ["$3.50 each", [3.5]],
     ["$100.00 off", [100]],
     ["$7.5", [7.5]],
+    ["£1.250m", [1.25]],
+    ["£3\u00a0250g", [3]],
+    ["$1\u00a0500 off", [1]],
+    ["$ 49.99 USD", [49.99]],
+    ["iPhone 15 $799.00 USD", [799]],
+    ["Pack of 3 $12.00 USD", [12]],
+    ["Qty 1 $49.99 USD\nQty 2 $19.99 USD", [49.99, 19.99]],
   ] as [string, number[]][])("reads the UK or US price %j as it always did", (text, prices) => {
     expect(findPrices(text)).toEqual(prices);
   });
 
+  // Fuel, energy and unit prices have three decimals or more. Pounds and
+  // dollars write the decimal mark as a dot, so one dot is never a thousands
+  // mark there: "£1.459 per litre" read as 1459 is a thousand times out.
+  it.each([
+    ["£1.459 per litre", [1.459]],
+    ["$3.459/gal", [3.459]],
+    ["$1.299", [1.299]],
+    ["£10.999", [10.999]],
+    ["1.299 USD", [1.299]],
+    ["$12.3456", [12.3456]],
+    ["$1,234.5678", [1234.5678]],
+    ["$64,231.123", [64231.123]],
+    ["$12345.678", [12345.678]],
+    // A second mark settles it: these dots group thousands.
+    ["$1.234.567", [1234567]],
+    ["$1.299,00", [1299]],
+    // Nothing groups thousands under a leading zero, in any currency.
+    ["$0.125 each", [0.125]],
+    ["£0.245 per kWh", [0.245]],
+    ["$0.005", [0.005]],
+    ["€0,125", [0.125]],
+    ["€0.999", [0.999]],
+    ["0,289 €/kWh", [0.289]],
+    ["0,999 €", [0.999]],
+    // Nor after four digits or more.
+    ["12345,678 €", [12345.678]],
+    // Still ambiguous, and read as thousands: a euro price of 1 or more with
+    // three decimals looks the same as "€1.299" for a laptop.
+    ["€1.459", [1459]],
+    ["1,459 €/l", [1459]],
+    ["€ 2,159", [2159]],
+  ] as [string, number[]][])("reads the decimals of %j as %j", (text, prices) => {
+    expect(findPrices(text)).toEqual(prices);
+  });
+
   // The ambiguous ones. One mark followed by exactly three digits groups
-  // thousands whatever the currency: no euro, pound or dollar shop price has
-  // three decimals. One or two digits after it are the decimal part.
+  // thousands, except a dot after a pound or dollar amount. Any other count of
+  // digits after the last mark is the decimal part.
   it.each([
     ["€1.299", [1299]],
     ["1.299 €", [1299]],
     ["€1,299", [1299]],
     ["£1,299", [1299]],
-    ["$1.299", [1299]],
     ["1.299,00 €", [1299]],
     ["1,299.00 €", [1299]],
     ["1.234.567,89 €", [1234567.89]],
@@ -134,18 +175,25 @@ describe("findPrices", () => {
     ["0,99 €", [0.99]],
     ["1299€", [1299]],
     ["1.299 EUR", [1299]],
+    ["1.299 eur", [1299]],
     ["1.299,00 € inkl. MwSt.", [1299]],
     ["10,00 € - 20,00 €", [10, 20]],
     ["Statt 59,99 € jetzt 49,99 €", [59.99, 49.99]],
     ["€ 99,-", [99]],
     ["99,- €", [99]],
     ["99.- €", [99]],
+    ["99,– €", [99]],
+    ["1.299,— €", [1299]],
+    ["€ 99,–", [99]],
     // A minus sign is not read, as before: a discount line reads as a price.
     ["-5,00 €", [5]],
-    // Thousands grouped by a space, as French shops write them. A plain space
-    // groups only before a symbol: "£3 250g" is £3, and before a code it may
-    // be a quantity, as in "Qty 1 299,00 EUR".
-    ["1 299,00 €", [1299]],
+    // Thousands grouped by a no-break space, as French shops write them. A
+    // plain space never groups: it is far more often the end of a title.
+    ["1 299,00 €", [299]],
+    ["PlayStation 5 549,99 €", [549.99]],
+    ["iPhone 15 799,00 €", [799]],
+    ["Galaxy S24 899 €", [899]],
+    ["Menge 2 499,00 €", [499]],
     ["1\u00a0299,00 €", [1299]],
     ["1\u202f299,00 €", [1299]],
     ["1\u00a0299,00 EUR", [1299]],
@@ -154,6 +202,8 @@ describe("findPrices", () => {
     // Never part of a longer number: a wrong price is worse than none.
     ["$1,23,456", []],
     ["1,23,456 €", []],
+    [`${"9".repeat(400)} €`, []],
+    [`$${"9".repeat(400)}`, []],
     // Not read, as before: a currency code before the number, Swiss and Indian grouping.
     ["EUR 1.299", []],
     ["CHF 1'299.00", []],
@@ -187,14 +237,57 @@ describe("matchPageSegments", () => {
   });
 
   // "Qty 1 $49.99" must not read the quantity as a price because a $ follows
-  // it. A page writes its prices one way round, so the page decides.
-  it("reads a page's prices the way round that page writes them", () => {
+  // it. A symbol with a number on both sides reads the way round the rest of
+  // the page writes its prices, and symbol-first when the page does not say.
+  it("reads a symbol between two numbers the way round that page writes its prices", () => {
     expect(findPrices("Qty 1 $49.99\nQty 2 $19.99\nQty 1 $5.00")).toEqual([49.99, 19.99, 5]);
     expect(findPrices("79,99 € 59,99 €\n12,50 €")).toEqual([79.99, 59.99, 12.5]);
+    expect(findPrices("49,99 € 2 Stück\n19,99 €\n5,00 €")).toEqual([49.99, 19.99, 5]);
+    expect(findPrices("Qty 1 $49.99\n$5.00 shipping\n$7.00 tax\nTop 10 $ deals")).toEqual([49.99, 5, 7, 10]);
   });
 
   it("does not read a number on the line above a symbol as its price", () => {
-    expect(findPrices("Maat 16\n€ 12,50\nMaat 14\n€ 9,99\nVerzending 4,95 €")).toEqual([12.5, 9.99]);
+    expect(findPrices("Maat 16\n€ 12,50\nMaat 14\n€ 9,99\nVerzending 4,95 €")).toEqual([12.5, 9.99, 4.95]);
+  });
+
+  // A review count or a warranty line under the price starts with a number.
+  // Read symbol-first, a €1.299 laptop was a 24 euro one.
+  it("does not read a number on the line below a price as the price", () => {
+    expect(findPrices("1.299,00 €\n24 Bewertungen")).toEqual([1299]);
+    expect(findPrices("1.299,00 €\n3 Jahre Garantie\n49,99 €\n12 Bewertungen")).toEqual([1299, 49.99]);
+  });
+
+  // Each price is read from its own symbol. Counting hits across the page let
+  // one banner, or one item with no review count, change every other price.
+  it("reads a price the same whatever else is on the page", () => {
+    const item = "49,99 €\n12 Bewertungen";
+    expect(findPrices(item)).toEqual([49.99]);
+    expect(findPrices(`${item}\n19,99 €\nNeu`)).toEqual([49.99, 19.99]);
+    expect(findPrices(`Gratis Versand ab €50\n${item}`)).toEqual([50, 49.99]);
+  });
+
+  // A run of three-digit numbers took minutes: every one started a thousands
+  // group that ran to the end of the page.
+  it("reads a page of three-digit numbers in linear time", () => {
+    const page = "123\u00a0".repeat(32_000);
+    const started = performance.now();
+    expect(findPrices(page)).toEqual([]);
+    expect(findPrices(page.replaceAll("\u00a0", " "))).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(1000);
+  });
+
+  it("applies a price limit when a review count follows each price", () => {
+    const page = [
+      "[Laptop Pro 16](https://shop.test/laptop)",
+      "1.299,00 €",
+      "24 Bewertungen",
+      "[Laptop sleeve](https://shop.test/sleeve)",
+      "49,99 €",
+      "3 Bewertungen",
+    ].join("\n");
+    expect(
+      matchPageSegments(page, { mustInclude: ["laptop"], priceMax: 100 }).map((m) => [m.title, m.pricesInRange])
+    ).toEqual([["Laptop sleeve", [49.99]]]);
   });
 
   it("applies a price limit on a page that writes prices the European way", () => {
