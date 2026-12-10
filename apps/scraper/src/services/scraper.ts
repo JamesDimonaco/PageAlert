@@ -251,7 +251,7 @@ export async function scrapeUrl(
         } catch (error) {
           const drop = connectionDropReason(error);
           if (!drop) throw error;
-          return { url, html: "", text: "", title: "", scrapedAt: new Date().toISOString(), blocked: true, blockReason: drop };
+          return { url, text: "", title: "", scrapedAt: new Date().toISOString(), blocked: true, blockReason: drop };
         }
 
         // Wait for the body to have meaningful content
@@ -282,7 +282,6 @@ export async function scrapeUrl(
         ? { blocked: false as const }
         : blockedByStatus(documentStatus) ?? await detectAntiBot(page);
 
-      const html = await getCleanHtml(page);
       const text = await getTextWithLinks(page);
 
       // The route handler above never sees a redirect's later hops: the
@@ -295,14 +294,13 @@ export async function scrapeUrl(
       }
 
       // Enforce max response size
-      if (html.length > MAX_RESPONSE_SIZE || text.length > MAX_RESPONSE_SIZE) {
+      if (text.length > MAX_RESPONSE_SIZE) {
         throw new Error("Page content exceeds maximum allowed size");
       }
 
       return {
         url,
-        html: html.slice(0, MAX_RESPONSE_SIZE),
-        text: text.slice(0, MAX_RESPONSE_SIZE),
+        text,
         title,
         scrapedAt: new Date().toISOString(),
         ...(botCheck.blocked ? { blocked: true, blockReason: botCheck.reason } : {}),
@@ -314,34 +312,6 @@ export async function scrapeUrl(
   } finally {
     activeContexts--;
   }
-}
-
-async function getCleanHtml(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    // Remove scripts, styles, nav, footer, ads
-    const selectorsToRemove = [
-      "script",
-      "style",
-      "noscript",
-      "nav",
-      "footer",
-      "header",
-      "iframe",
-      '[role="navigation"]',
-      '[role="banner"]',
-      '[role="contentinfo"]',
-      ".cookie-banner",
-      ".ad",
-      ".advertisement",
-    ];
-
-    const clone = document.body.cloneNode(true) as HTMLElement;
-    selectorsToRemove.forEach((selector) => {
-      clone.querySelectorAll(selector).forEach((el) => el.remove());
-    });
-
-    return clone.innerHTML;
-  });
 }
 
 /** Extract text but convert <a> tags to [text](href) format so AI can extract URLs */
