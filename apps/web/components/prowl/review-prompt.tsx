@@ -15,6 +15,7 @@ const MAX_QUOTE_LENGTH = 200;
 
 export function ReviewPrompt() {
   const shouldPrompt = useQuery(api.reviews.shouldPrompt);
+  const myReview = useQuery(api.reviews.mine);
   const submitReview = useMutation(api.reviews.submit);
   const dismissReview = useMutation(api.reviews.dismiss);
 
@@ -34,6 +35,22 @@ export function ReviewPrompt() {
     }
   }, [shouldPrompt]);
 
+  if (myReview?.status === "pending") {
+    return (
+      <Card className="ring-primary/20 bg-primary/5">
+        <CardContent>
+          <div className="flex items-start gap-3">
+            <MessageSquare className="h-5 w-5 text-primary mt-0.5 shrink-0" />
+            <div>
+              <p className="text-sm font-semibold">Thanks! Your review is waiting for approval.</p>
+              <p className="text-sm text-muted-foreground mt-0.5">&ldquo;{myReview.quote}&rdquo;</p>
+            </div>
+          </div>
+        </CardContent>
+      </Card>
+    );
+  }
+
   if (!shouldPrompt || dismissed) return null;
 
   async function handleSubmit() {
@@ -44,7 +61,7 @@ export function ReviewPrompt() {
         role: role || undefined,
         quote,
       });
-      toast.success("Thank you for your review!");
+      toast.success("Thank you! Your review will appear once it is approved.");
       trackEvent("review_submitted");
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Failed to submit review";

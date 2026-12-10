@@ -525,6 +525,9 @@ export default defineSchema({
     role: v.optional(v.string()),
     quote: v.string(),
     createdAt: v.number(),
+    // Absent on reviews from before approval existed, which were all shown.
+    // Only "pending" and "rejected" keep a review off the homepage.
+    status: v.optional(v.union(v.literal("pending"), v.literal("approved"), v.literal("rejected"))),
   })
     .index("by_userId", ["userId"]),
 
