@@ -2,7 +2,8 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { PAGE_NOT_FOUND } from "@prowl/shared";
-import { FALLBACK_PROVIDER_ERROR, scrapeUrl } from "../services/scraper.js";
+import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/scraper.js";
+import { SERVICE_FAULT_MESSAGE } from "./quick-check.js";
 import { extractWithAI, scoreCandidates } from "../services/extractor.js";
 import { judgeMatches } from "../services/judge-matches.js";
 import { MAX_URL_LENGTH } from "../utils/url-validation.js";
@@ -19,9 +20,9 @@ const extractSchema = z.object({
   retryAttempt: z.number().int().min(0).max(10).optional(),
   skipBlockCheck: z.boolean().optional(),
   useProxy: z.boolean().optional(),
-  // Pre-scraped text from the /scrape endpoint — when provided, skip the
-  // Playwright scrape and go straight to AI extraction. Used by the split
-  // scan flow (PROWL-039) for real progress reporting.
+  // Text the caller already scraped, so the page is not fetched again: from
+  // /scrape in the split scan flow (PROWL-039), or from /quick-check with
+  // includeText on the scheduler's drift refresh.
   scrapedText: z.string().max(5 * 1024 * 1024).optional(),
 });
 
@@ -77,6 +78,10 @@ extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
     const message = error instanceof Error ? error.message : String(error);
     const safeUrl = (() => { try { return new URL(url).hostname; } catch { return "[invalid]"; } })();
     console.error(`[extract] Failed for ${safeUrl}:`, message);
+
+    if (error instanceof ServiceFault) {
+      return c.json({ error: "extract_failed", message: SERVICE_FAULT_MESSAGE, fault: "service" }, 503);
+    }
 
     // Categorise the error for the client without leaking internals
     let clientMessage = "Extraction failed";

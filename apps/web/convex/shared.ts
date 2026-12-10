@@ -19,8 +19,8 @@ export const FIRST_PRODUCT_READ_DELAY_MS = 60_000;
 
 /**
  * A scan still "scanning" after this is stuck: a real one takes about 6
- * minutes at most, and nothing moves a stuck one on. Pausing it then is
- * immediate, as there is no scan left to wait for.
+ * minutes at most. Pausing it then is immediate, as there is no scan left to
+ * wait for, and scheduler.releaseStuckScans hands it back to the scheduler.
  */
 export const STUCK_SCAN_MS = 15 * 60_000;
 
@@ -224,15 +224,27 @@ export const SCRAPER_UNREACHABLE = "Scraper unreachable";
  * answers for it while it restarts, in HTML or in JSON of its own.
  */
 export function scraperFailure(status: number, body: string, label: string): string {
-  let parsed: { error?: unknown; message?: unknown } | null = null;
+  let parsed: { error?: unknown; message?: unknown; fault?: unknown } | null = null;
   try {
     parsed = JSON.parse(body);
   } catch {
     // Not JSON: handled below.
   }
   if (status >= 502 && status <= 504 && typeof parsed?.error !== "string") return `${SCRAPER_UNREACHABLE} (${status})`;
+  if (parsed?.fault === "service") return `${SCRAPER_FAULT} (${status}): ${typeof parsed.message === "string" ? parsed.message : ""}`;
   if (typeof parsed?.message === "string" && parsed.message) return parsed.message;
   return parsed === null && body ? `${label} (${status}): ${body.slice(0, 200)}` : `${label} (${status})`;
+}
+
+/**
+ * Start of the error for a check the scraper failed on its own side, such as
+ * a browser that will not launch. Scrapers from before `fault` send none, and
+ * their faults read as the page's.
+ */
+export const SCRAPER_FAULT = "Scraper fault";
+
+export function isScraperFault(message: string): boolean {
+  return message.startsWith(SCRAPER_FAULT);
 }
 
 /** A check that never reached our scraper: the platform answered for it, or the connection failed. */

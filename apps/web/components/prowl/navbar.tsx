@@ -21,6 +21,7 @@ import { Avatar, AvatarFallback, AvatarImage } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { useAuth } from "@/hooks/use-auth";
 import { useTier } from "@/hooks/use-tier";
+import { planLabel } from "@/lib/plans";
 import Link from "next/link";
 import { useRouter, usePathname } from "next/navigation";
 import { useCreateMonitor } from "@/hooks/use-create-monitor";
@@ -38,7 +39,7 @@ export function Navbar() {
   const pathname = usePathname();
   const { open: openCreate } = useCreateMonitor();
   const { user, signOut } = useAuth();
-  const { tier, grantUntil } = useTier();
+  const { tier, grantUntil, grantSource } = useTier();
   const isAdmin = useQuery(api.admin.isAdmin) === true;
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const { theme, setTheme } = useTheme();
@@ -86,11 +87,11 @@ export function Navbar() {
           <Badge className={`text-xs px-1.5 py-0 hidden sm:inline-flex ${
             tier === "max"
               ? "bg-amber-500/10 text-warning border-amber-500/20"
-              : tier === "pro"
+              : tier !== "free"
                 ? "bg-primary/10 text-primary border-primary/20"
                 : "bg-muted text-muted-foreground border-border/50"
           }`}>
-            {tier === "max" ? "Max" : tier === "pro" ? "Pro" : "Free"}{grantUntil && tier !== "free" ? " trial" : ""}
+            {planLabel(tier, { grantUntil, grantSource })}
           </Badge>
 
           <NotificationBell />
@@ -115,7 +116,7 @@ export function Navbar() {
                           ? "bg-amber-500/10 text-warning border-amber-500/20"
                           : "bg-primary/10 text-primary border-primary/20"
                       }`}>
-                        {tier === "max" ? "Max" : "Pro"}
+                        {planLabel(tier)}
                       </Badge>
                     )}
                   </div>

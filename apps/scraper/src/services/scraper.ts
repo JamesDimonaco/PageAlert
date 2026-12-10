@@ -43,6 +43,12 @@ async function acquireContextSlot(): Promise<void> {
   activeContexts++;
 }
 
+/**
+ * A failure of the scraper itself, not of the page it was asked for. The web
+ * app puts such a check off instead of counting it against the monitor.
+ */
+export class ServiceFault extends Error {}
+
 /** Maximum response body size (5MB) to prevent memory exhaustion */
 const MAX_RESPONSE_SIZE = 5 * 1024 * 1024;
 
@@ -182,6 +188,15 @@ export async function scrapeUrl(
   const retry = options?.retryAttempt ?? 0;
   const useProxy = options?.useProxy ?? false;
 
+  const browser = () =>
+    getBrowser().catch((error: unknown) => {
+      throw new ServiceFault(error instanceof Error ? error.message : String(error));
+    });
+
+  // The fallback fetch is paid for, and the page it returns still needs a
+  // browser. One that will not launch fails the check before the money goes.
+  if (useProxy) await browser();
+
   // Fetched before taking a browser slot: the wait is pure HTTP
   const unblockedHtml = useProxy ? await fetchViaUnblocker(url) : null;
 
@@ -189,7 +204,7 @@ export async function scrapeUrl(
   await acquireContextSlot();
 
   try {
-    const b = await getBrowser();
+    const b = await browser();
 
     // Service workers are blocked because their requests never reach the
     // route handler below, so one could call addresses it would refuse.
@@ -251,7 +266,7 @@ export async function scrapeUrl(
         } catch (error) {
           const drop = connectionDropReason(error);
           if (!drop) throw error;
-          return { url, html: "", text: "", title: "", scrapedAt: new Date().toISOString(), blocked: true, blockReason: drop };
+          return { url, text: "", title: "", scrapedAt: new Date().toISOString(), blocked: true, blockReason: drop };
         }
 
         // Wait for the body to have meaningful content
@@ -282,7 +297,6 @@ export async function scrapeUrl(
         ? { blocked: false as const }
         : blockedByStatus(documentStatus) ?? await detectAntiBot(page);
 
-      const html = await getCleanHtml(page);
       const text = await getTextWithLinks(page);
 
       // The route handler above never sees a redirect's later hops: the
@@ -295,14 +309,13 @@ export async function scrapeUrl(
       }
 
       // Enforce max response size
-      if (html.length > MAX_RESPONSE_SIZE || text.length > MAX_RESPONSE_SIZE) {
+      if (text.length > MAX_RESPONSE_SIZE) {
         throw new Error("Page content exceeds maximum allowed size");
       }
 
       return {
         url,
-        html: html.slice(0, MAX_RESPONSE_SIZE),
-        text: text.slice(0, MAX_RESPONSE_SIZE),
+        text,
         title,
         scrapedAt: new Date().toISOString(),
         ...(botCheck.blocked ? { blocked: true, blockReason: botCheck.reason } : {}),
@@ -314,34 +327,6 @@ export async function scrapeUrl(
   } finally {
     activeContexts--;
   }
-}
-
-async function getCleanHtml(page: Page): Promise<string> {
-  return page.evaluate(() => {
-    // Remove scripts, styles, nav, footer, ads
-    const selectorsToRemove = [
-      "script",
-      "style",
-      "noscript",
-      "nav",
-      "footer",
-      "header",
-      "iframe",
-      '[role="navigation"]',
-      '[role="banner"]',
-      '[role="contentinfo"]',
-      ".cookie-banner",
-      ".ad",
-      ".advertisement",
-    ];
-
-    const clone = document.body.cloneNode(true) as HTMLElement;
-    selectorsToRemove.forEach((selector) => {
-      clone.querySelectorAll(selector).forEach((el) => el.remove());
-    });
-
-    return clone.innerHTML;
-  });
 }
 
 /** Extract text but convert <a> tags to [text](href) format so AI can extract URLs */

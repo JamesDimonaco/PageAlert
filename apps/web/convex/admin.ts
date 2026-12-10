@@ -20,7 +20,7 @@ import {
 } from "./_generated/server";
 import { components, internal } from "./_generated/api";
 import { authComponent } from "./betterAuth/auth";
-import { deleteAllUserData, deleteAuthIdentity } from "./account";
+import { deleteAllUserData, deleteAuthIdentity, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS } from "./account";
 import { APP_URL, HELLO_FROM_EMAIL, RESEND_TIMEOUT, textToHtmlParagraphs } from "./emails";
 import { effectiveTier, TIER_RANK, type Tier } from "./tiers";
 import { clampInterval } from "./monitors";
@@ -165,6 +165,22 @@ export async function reserveFallback(ctx: MutationCtx, escalation: boolean): Pr
 }
 
 /**
+ * Hands back a reservation for a check that made no fallback call: the
+ * scraper faulted before it fetched anything.
+ */
+export const releaseFallbackCall = internalMutation({
+  args: { escalation: v.boolean() },
+  handler: async (ctx, { escalation }) => {
+    const now = new Date().toISOString();
+    const names = [`fallback:calls:${now.slice(0, 7)}`, ...(escalation ? [`fallback:escalations:${now.slice(0, 13)}`] : [])];
+    for (const name of names) {
+      const row = await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", name)).unique();
+      if (row && row.value > 0) await ctx.db.patch(row._id, { value: row.value - 1 });
+    }
+  },
+});
+
+/**
  * True once the scraper has failed two consecutive health polls. One blip must
  * not disable proxy escalation fleet-wide, and recordScraperHealth sets
  * DOWN_SINCE on the very first failure.
@@ -286,6 +302,36 @@ async function slowMonitorsTo(ctx: MutationCtx, userId: string, tier: Tier, now:
   }
   return slowed;
 }
+
+/**
+ * slowMonitorsTo for the tier changes Polar drives, queued instead of called.
+ * Run inside the tier change, an account with more monitors than one
+ * transaction may read would fail the change itself: a revoke that cannot
+ * land leaves the plan on for ever, and Polar's retries fail the same way.
+ *
+ * Reads the plan when it runs instead of taking one, so a customer who has
+ * bought again before a round runs keeps the pace they now pay for.
+ */
+export const slowMonitors = internalMutation({
+  args: { userId: v.string(), cursor: v.optional(v.string()) },
+  handler: async (ctx, { userId, cursor }) => {
+    const now = Date.now();
+    const row = await ctx.db
+      .query("userTiers")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .unique();
+    const tier = effectiveTier(row, now);
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("monitors")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .paginate({ numItems: SWEEP_BUDGET_ROWS, cursor: cursor ?? null, maximumBytesRead: SWEEP_BUDGET_BYTES });
+    for (const m of page) {
+      const allowed = clampInterval(m.checkInterval, tier);
+      if (allowed !== m.checkInterval) await ctx.db.patch(m._id, { checkInterval: allowed, updatedAt: now });
+    }
+    if (!isDone) await ctx.scheduler.runAfter(0, internal.admin.slowMonitors, { userId, cursor: continueCursor });
+  },
+});
 
 // ---- One-off: clear the retired priceAlerts field ----
 
@@ -748,6 +794,8 @@ async function applyTrial(
           periodEnd: undefined,
           updatedAt: now,
         });
+        // A lapsed higher grant the sweep has not reached: live again, it never will.
+        if (TIER_RANK[tier] < TIER_RANK[existing.tier]) await slowMonitorsTo(ctx, userId, tier, now);
       } else {
         await ctx.db.insert("userTiers", { userId, tier: args.tier, grantUntil, grantSource: "admin" as const, updatedAt: now });
       }

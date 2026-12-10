@@ -10,6 +10,9 @@ crons.interval(
   internal.scheduler.runScheduledChecks
 );
 
+// Move scans a closed tab abandoned back onto the schedule
+crons.interval("release-stuck-scans", { minutes: 5 }, internal.scheduler.releaseStuckScans);
+
 // Clean up expired anonymous monitors daily
 crons.interval(
   "cleanup-anonymous",

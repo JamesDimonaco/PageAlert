@@ -724,6 +724,60 @@ test("a full read drops a sold-out entry it reads as back in stock", async () =>
   expect(await fullReadAfterQuickChecks([{ title: "Kingston", url: "https://shop.test/kingston", inStock: true }])).toEqual([]);
 });
 
+/**
+ * The scraper calls one check makes, against a quick check that sends `text`
+ * back, or no text like a scraper from before. The drift refresh is due
+ * unless `lastAiExtractAt` says the AI has just read the page.
+ */
+async function checkCalls(text?: string, lastAiExtractAt = 0) {
+  vi.stubEnv("SCRAPER_URL", "https://scraper.test");
+  vi.stubEnv("SCRAPER_API_KEY", "key");
+  const calls: { path: string; body: Record<string, unknown> }[] = [];
+  vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
+    const path = new URL(url).pathname;
+    calls.push({ path, body: JSON.parse(String(init.body)) as Record<string, unknown> });
+    if (path === "/api/quick-check") return Response.json({ accessible: true, contentHash: "page-2", candidates: [], totalEntries: 1, ...(text === undefined ? {} : { text }) });
+    if (path === "/api/extract") return Response.json({ schema: { items: [], matchConditions: {} }, matches: [], totalItems: 0, contentHash: "page-2" });
+    return new Response("not mocked", { status: 500 });
+  });
+  const t = convexTest(schema, modules);
+  t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
+  await t.run((ctx) =>
+    ctx.db.insert("monitors", {
+      userId: "user_1", name: "RAM", url: "https://shop.test/ram", prompt: "16GB RAM", status: "active", checkInterval: "1h",
+      schema: { items: [], matchConditions: {} }, matchCount: 0, checkCount: 5, contentFingerprint: "page-1",
+      lastAiExtractAt, nextCheckAt: 0, createdAt: Date.now(), updatedAt: Date.now(),
+    })
+  );
+  await t.action(internal.scheduler.runScheduledChecks, {});
+  return calls;
+}
+
+// The quick check has just fetched the page. Fetching it again for the AI
+// read cost a second Scrapfly call on a proxy monitor, with one counted.
+test("a drift refresh hands the quick check's text to the AI read instead of fetching the page again", async () => {
+  const calls = await checkCalls("Kingston FURY 16GB £199");
+  expect(calls.map((c) => c.path)).toEqual(["/api/quick-check", "/api/extract"]);
+  expect(calls[0]?.body.includeText).toBe(true);
+  expect(calls[1]?.body.scrapedText).toBe("Kingston FURY 16GB £199");
+});
+
+// The scraper and Convex deploy in no fixed order. A scraper that sends no
+// text back must still get a full read, which then fetches the page itself.
+test("a drift refresh against a scraper that sends no text still runs the AI read", async () => {
+  const calls = await checkCalls();
+  expect(calls.map((c) => c.path)).toEqual(["/api/quick-check", "/api/extract"]);
+  expect(calls[1]?.body).not.toHaveProperty("scrapedText");
+});
+
+// Only the drift refresh reads the text. Asked for on every check, each one
+// would pull the whole page into the Convex action for nothing.
+test("a check with no drift refresh due does not ask for the page text", async () => {
+  const calls = await checkCalls(undefined, Date.now());
+  expect(calls.map((c) => c.path)).toEqual(["/api/quick-check"]);
+  expect(calls[0]?.body).not.toHaveProperty("includeText");
+});
+
 // The stock alert already reports a product page's restock. A recheck would
 // send a second alert for the same event.
 test("a product page with a stock alert gets no sold-out rechecks", async () => {
@@ -1485,7 +1539,16 @@ async function checkAgainst(reply: () => Promise<Response>, extra: Partial<Doc<"
   await t.action(internal.scheduler.runScheduledChecks, {});
   const monitor = await t.run((ctx) => ctx.db.get(id));
   const logs = await t.run((ctx) => ctx.db.query("scrapeLogs").collect());
-  return { monitor: monitor!, logs };
+  return { t, id, monitor: monitor!, logs };
+}
+
+/** Telegram messages queued for the operator that match `saying`. */
+async function operatorAlerts(t: ReturnType<typeof convexTest>, saying: RegExp): Promise<string[]> {
+  const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+  return jobs
+    .filter((job) => job.name === "admin:notify")
+    .map((job) => (job.args as [{ text: string }])[0].text)
+    .filter((text) => saying.test(text));
 }
 
 // A redeploy or a Railway outage makes every due check fail at once. Counted
@@ -1596,3 +1659,181 @@ describe("lastPriceDrop records the latest accepted fall", () => {
     expect(await drop(t, id)).toBeUndefined();
   });
 });
+
+/** Checks the monitor again, as the next run of the scheduler would. */
+async function checkAgain(t: ReturnType<typeof convexTest>, id: Doc<"monitors">["_id"]) {
+  await t.run((ctx) => ctx.db.patch(id, { nextCheckAt: 0 }));
+  await t.action(internal.scheduler.runScheduledChecks, {});
+  return (await t.run((ctx) => ctx.db.get(id)))!;
+}
+
+const errorNotices = (t: ReturnType<typeof convexTest>) =>
+  t.run(async (ctx) => (await ctx.db.query("notifications").collect()).filter((n) => n.title.endsWith("Error")));
+
+// Prod, 5/9/2026: a deps bump left the scraper with no browser. It answered
+// every check with a 500 of its own, each monitor counted three failures in
+// ten minutes, and each owner would have had an error email for our fault.
+describe("a fault the scraper reports as its own", () => {
+  const serviceFault = async () =>
+    Response.json(
+      { error: "check_failed", message: "The checker had a fault of its own. Try again in a few minutes.", fault: "service" },
+      { status: 503 }
+    );
+
+  test("is put off without limit, not counted, and alerts no owner", async () => {
+    const { t, monitor, logs } = await checkAgainst(serviceFault, { deferredChecks: 6 });
+    expect(monitor.status).toBe("active");
+    expect(monitor.retryCount).toBe(2);
+    expect(monitor.lastError).toBeUndefined();
+    expect(monitor.deferredChecks).toBe(6);
+    const wait = monitor.nextCheckAt! - Date.now();
+    expect(wait).toBeGreaterThan(4 * 60_000);
+    expect(wait).toBeLessThanOrEqual(5 * 60_000);
+    expect(logs).toEqual([]);
+    expect(await errorNotices(t)).toEqual([]);
+  });
+
+  test("tells the operator once an hour", async () => {
+    const { t, id } = await checkAgainst(serviceFault);
+    await checkAgain(t, id);
+    expect(await operatorAlerts(t, /fault of its own/)).toHaveLength(1);
+    await t.run(async (ctx) => {
+      const slot = await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", "admin:scraper-fault")).unique();
+      await ctx.db.patch(slot!._id, { value: Date.now() - 60 * 60_000 });
+    });
+    await checkAgain(t, id);
+    expect(await operatorAlerts(t, /fault of its own/)).toHaveLength(2);
+  });
+
+  // A faulted check runs again every 5 minutes for as long as the fault
+  // lasts, and the scraper makes no proxy call on one. Left counted, one
+  // night's fault would spend the month's proxy budget on nothing.
+  test.each([
+    ["a routine proxy check", { proxyPreferred: true, checkCount: 1 }, false],
+    ["an escalation", { lastError: "Site is blocking automated access: captcha" }, true],
+  ])("hands back the proxy call it reserved for %s", async (_name, extra, escalation) => {
+    const { t } = await checkAgainst(serviceFault, extra);
+    const now = new Date().toISOString();
+    const counter = (name: string) =>
+      t.run(async (ctx) => (await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", name)).unique())?.value ?? null);
+    expect(await counter(`fallback:calls:${now.slice(0, 7)}`)).toBe(0);
+    expect(await counter(`fallback:escalations:${now.slice(0, 13)}`)).toBe(escalation ? 0 : null);
+  });
+
+  // The third attempt on a paid plan is a full read through /api/extract.
+  test("is put off on the full read too", async () => {
+    const paths: string[] = [];
+    const { t, monitor } = await checkAfter(
+      (t) => t.run(async (ctx) => void (await ctx.db.insert("userTiers", { userId: "user_1", tier: "pro", updatedAt: Date.now() }))),
+      async (url: string) => {
+        paths.push(new URL(url).pathname);
+        return Response.json({ error: "extract_failed", message: "x", fault: "service" }, { status: 503 });
+      }
+    );
+    expect(paths).toEqual(["/api/extract"]);
+    expect(monitor.retryCount).toBe(2);
+    expect(await errorNotices(t)).toEqual([]);
+  });
+});
+
+// The fault is the page's: the owner must still hear about it.
+test("a page that fails three times running still alerts its owner, once", async () => {
+  const unreachable = async () =>
+    Response.json({ error: "check_failed", message: "Could not reach the page. The URL may be invalid or the site may be down." }, { status: 500 });
+  const { t, id } = await checkAgainst(unreachable, { retryCount: 0 });
+  expect(await errorNotices(t)).toHaveLength(0);
+  await checkAgain(t, id);
+  expect(await errorNotices(t)).toHaveLength(0);
+  const third = await checkAgain(t, id);
+  expect(third.status).toBe("error");
+  expect(await errorNotices(t)).toHaveLength(1);
+});
+
+/** One monitor a failure away from "error", checked once after `seed` runs. */
+async function checkAfter(seed: (t: ReturnType<typeof convexTest>) => Promise<void>, reply: (url: string) => Promise<Response>) {
+  vi.stubEnv("SCRAPER_URL", "https://scraper.test");
+  vi.stubEnv("SCRAPER_API_KEY", "key");
+  vi.stubGlobal("fetch", reply);
+  const t = convexTest(schema, modules);
+  t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
+  await seed(t);
+  const id = await t.run((ctx) =>
+    ctx.db.insert("monitors", {
+      userId: "user_1", name: "GPU", url: "https://shop.test/gpu", prompt: "in stock", status: "active", checkInterval: "1h",
+      schema: { items: [], matchConditions: {} }, matchCount: 0, checkCount: 5, retryCount: 2,
+      lastAiExtractAt: Date.now(), nextCheckAt: 0, createdAt: Date.now(), updatedAt: Date.now(),
+    })
+  );
+  await t.action(internal.scheduler.runScheduledChecks, {});
+  return { t, id, monitor: (await t.run((ctx) => ctx.db.get(id)))! };
+}
+
+/** `count` active monitors due, the oldest `lateMs` overdue. */
+async function seedBacklog(count: number, lateMs: number) {
+  const t = convexTest(schema, modules);
+  t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
+  await t.run(async (ctx) => {
+    for (let i = 0; i < count; i++) {
+      await ctx.db.insert("monitors", {
+        userId: `user_${i}`, name: `M${i}`, url: `https://site${i}.test/`, prompt: "x", status: "active", checkInterval: "5m",
+        schema: { items: [], matchConditions: {} }, matchCount: 0, checkCount: 5, lastAiExtractAt: Date.now(),
+        nextCheckAt: Date.now() - lateMs + i * 1_000, createdAt: Date.now(), updatedAt: Date.now(),
+      });
+    }
+  });
+  return t;
+}
+
+// The scheduler sends 10 checks a minute. One busy minute is normal; a queue
+// that stays longer than that makes every user's checks late, silently.
+describe("a scheduler that cannot keep up", () => {
+  test("tells the operator once the oldest due check is 15 minutes late", async () => {
+    const t = await seedBacklog(11, 15 * 60_000);
+    const alert = await t.mutation(internal.scheduler.claimDispatchLateAlert, {});
+    expect(alert).toMatchObject({ due: 11 });
+    expect(alert!.lateMs).toBeGreaterThanOrEqual(15 * 60_000);
+  });
+
+  test("says nothing while it is under 15 minutes late", async () => {
+    const t = await seedBacklog(11, 15 * 60_000 - 5_000);
+    expect(await t.mutation(internal.scheduler.claimDispatchLateAlert, {})).toBeNull();
+  });
+
+  test("says it at most once every 6 hours", async () => {
+    const t = await seedBacklog(11, 20 * 60_000);
+    expect(await t.mutation(internal.scheduler.claimDispatchLateAlert, {})).not.toBeNull();
+    expect(await t.mutation(internal.scheduler.claimDispatchLateAlert, {})).toBeNull();
+    await t.run(async (ctx) => {
+      const slot = await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", "admin:dispatch-late")).unique();
+      await ctx.db.patch(slot!._id, { value: Date.now() - 6 * 60 * 60_000 + 60_000 });
+    });
+    expect(await t.mutation(internal.scheduler.claimDispatchLateAlert, {})).toBeNull();
+    await t.run(async (ctx) => {
+      const slot = await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", "admin:dispatch-late")).unique();
+      await ctx.db.patch(slot!._id, { value: Date.now() - 6 * 60 * 60_000 });
+    });
+    expect(await t.mutation(internal.scheduler.claimDispatchLateAlert, {})).not.toBeNull();
+  });
+
+  // Counting reads whole monitor documents, in a mutation the scheduler
+  // runs before it sends any check. A read over Convex's limit would stop
+  // every check for as long as the backlog lasted.
+  test("counts no more than 100 due monitors", async () => {
+    vi.stubEnv("SCRAPER_URL", "https://scraper.test");
+    vi.stubEnv("SCRAPER_API_KEY", "key");
+    vi.stubGlobal("fetch", async () => Response.json({ accessible: true, contentHash: "page", candidates: [], totalEntries: 3 }));
+    const t = await seedBacklog(101, 20 * 60_000);
+    await t.action(internal.scheduler.runScheduledChecks, {});
+    expect(await operatorAlerts(t, /^PageAlert: checks are running late\. 100\+ monitors are due/)).toHaveLength(1);
+  });
+
+  test("a run that fills every slot sends the backlog and how late it is", async () => {
+    vi.stubEnv("SCRAPER_URL", "https://scraper.test");
+    vi.stubEnv("SCRAPER_API_KEY", "key");
+    vi.stubGlobal("fetch", async () => Response.json({ accessible: true, contentHash: "page", candidates: [], totalEntries: 3 }));
+    const t = await seedBacklog(12, 20 * 60_000);
+    await t.action(internal.scheduler.runScheduledChecks, {});
+    expect(await operatorAlerts(t, /12 monitors are due.*20 minutes/)).toHaveLength(1);
+  });
+});
+
