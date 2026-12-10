@@ -1,5 +1,7 @@
 import { resolve4, resolve6 } from "dns/promises";
+import { ConvexError } from "convex/values";
 import type { ExtractedItem, ExtractionSchema } from "@prowl/shared";
+import type { ScanSpend } from "@/convex/tiers";
 
 /** Server-side calls to the scraper, for routes that scan without a browser in the loop. */
 
@@ -93,6 +95,25 @@ export async function urlRejection(url: string): Promise<string | null> {
     return "Invalid URL";
   }
   return null;
+}
+
+/**
+ * What to answer when a scan may not start, or null when it may. `spend`
+ * takes the scan from the caller's daily scans. Run it after every check that
+ * would refuse the request anyway, and before the scraper is called. Anything
+ * short of a yes refuses, so a scan never runs unpaid.
+ */
+export async function scanRefusal(spend: () => Promise<ScanSpend>): Promise<Response | null> {
+  try {
+    const result = await spend();
+    if (result.success) return null;
+    const { error, remaining, limit } = result;
+    return Response.json({ error, remaining, limit }, { status: 429 });
+  } catch (e) {
+    // A ConvexError carries a reason for the user: the account is suspended or deleted.
+    if (e instanceof ConvexError) return Response.json({ error: String(e.data) }, { status: 403 });
+    return Response.json({ error: "Could not check today's scans. Try again shortly." }, { status: 503 });
+  }
 }
 
 /** Scrape and extract in one scraper call. Run urlRejection first. */

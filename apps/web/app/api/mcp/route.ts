@@ -24,8 +24,9 @@ import { logger } from "@/lib/server-logger";
 export const maxDuration = 120;
 /**
  * create_monitor has already inserted the monitor when the scan starts, and a
- * function killed at maxDuration would leave it in "scanning", which the
- * scheduler never picks up. This leaves room for the saves either side.
+ * function killed at maxDuration would leave it in "scanning" with no check
+ * until scheduler.releaseStuckScans takes it back after STUCK_SCAN_MS. This
+ * leaves room for the saves either side.
  */
 const FIRST_SCAN_TIMEOUT_MS = 80_000;
 /** preview_page's direct read and proxy read together, inside maxDuration. */
@@ -120,6 +121,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
       title: "Preview a page",
       description:
         "Read a page once and show what PageAlert would match on it for this prompt. Saves nothing. " +
+        "Counts as one of the user's daily scans, as a rescan in the web app does. " +
         "Use it to check a page is readable and the prompt picks out the right items before creating a monitor. " +
         "product is the page's own product on a product page, else null. Prices are in minor units of currency; " +
         "priceText is a price as the page wrote it, when it could not be read. " +
@@ -130,6 +132,11 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
     async (args) => {
       const rejection = await urlRejection(args.url);
       if (rejection) return fail(invalidUrl(rejection));
+      try {
+        await convex.mutation(api.mcp.consumeScan, { apiKey });
+      } catch (e) {
+        return fail(convexFailure(e));
+      }
       const deadline = Date.now() + PREVIEW_BUDGET_MS;
       // A proxy-first site's direct read comes back empty, often without an
       // error, so it goes straight to the proxy.
@@ -178,7 +185,8 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
       description:
         "Start watching a page. PageAlert checks it on a schedule and alerts the user by their usual channels " +
         "(email, Telegram, push) when something matching the prompt appears. Runs the first scan " +
-        "before returning, which takes up to a minute. The user's plan limits how many monitors they can " +
+        "before returning, which takes up to a minute and counts as one of the user's daily scans. " +
+        "The user's plan limits how many monitors they can " +
         "have and how often they are checked; a faster interval than the plan allows is lowered to the fastest it does.",
       inputSchema: z.object({
         url,
@@ -231,7 +239,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         });
         return ok({ monitorId, dashboardUrl, status: "active", firstScan: summary, ...(note ? { note } : {}) });
       } catch (e) {
-        // Get it out of "scanning", where nothing would ever check it again.
+        // Get it out of "scanning" now, not when the stuck-scan release runs.
         await convex
           .mutation(api.mcp.saveScanError, { apiKey, id: monitorId, error: "Saving the first scan failed" })
           .catch(() => {});

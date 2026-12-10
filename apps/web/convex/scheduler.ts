@@ -40,6 +40,7 @@ import {
   PROXY_REPROBE_EVERY,
   wantsProductRead,
   FIRST_PRODUCT_READ_DELAY_MS,
+  scanStuck,
 } from "./shared";
 
 /** The fields both check paths agree on. Everything item-shaped in here satisfies it. */
@@ -208,6 +209,45 @@ export const getMonitorsDue = internalQuery({
     const activeSlots = MAX_CONCURRENT_CHECKS - Math.min(recovering.length, 1);
     const picked = active.slice(0, activeSlots);
     return [...picked, ...recovering.slice(0, MAX_CONCURRENT_CHECKS - picked.length)];
+  },
+});
+
+/**
+ * Stuck scans released per run. Each is due at once and sorts ahead of every
+ * check that falls due later, so a backlog takes at most 4 of the
+ * scheduler's 10 checks a minute.
+ */
+const MAX_RELEASES_PER_RUN = 20;
+
+/**
+ * Hand scans the browser abandoned back to the scheduler. A scan runs in the
+ * user's tab, and getMonitorsDue never picks "scanning", so a closed tab
+ * left the monitor unchecked for good. Ends the scan as saveScanResult
+ * would: paused if the user asked, otherwise due now. A scan inside
+ * STUCK_SCAN_MS may still be running in a tab, so it is left to finish.
+ */
+export const releaseStuckScans = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const scanning = await ctx.db.query("monitors").withIndex("by_status", (q) => q.eq("status", "scanning")).take(200);
+    // Legacy anonymous scans have no due time and must not gain one.
+    const stuck = scanning.filter((m) => !m.isAnonymous && scanStuck(m, now)).slice(0, MAX_RELEASES_PER_RUN);
+    for (const m of stuck) {
+      if (m.pauseAfterScan) {
+        await ctx.db.patch(m._id, { status: "paused", pauseAfterScan: undefined, updatedAt: now });
+        continue;
+      }
+      await ctx.db.patch(m._id, {
+        status: "active",
+        nextCheckAt: now,
+        updatedAt: now,
+        // No due time means the Retry was on a parked monitor. Same reasoning
+        // as the resume in monitors.ts: with its spent budget, the next
+        // failure re-parks it and sends another "checks stopped" email.
+        ...(m.nextCheckAt === undefined ? { retryCount: 0, proxyBlockCount: 0 } : {}),
+      });
+    }
   },
 });
 
@@ -1091,7 +1131,8 @@ async function runQuickCheck(
 
   // A stale schema may describe another page (the URL was edited), so its
   // product title cannot be trusted until the drift refresh below re-reads it.
-  const readsProduct = wantsProductRead(monitor) && !shouldEscalateToAI(monitor);
+  const driftDue = shouldEscalateToAI(monitor);
+  const readsProduct = wantsProductRead(monitor) && !driftDue;
 
   const matchConditions = monitor.schema?.matchConditions ?? {};
 
@@ -1107,6 +1148,7 @@ async function runQuickCheck(
       ...(retryAttempt > 0 ? { retryAttempt } : {}),
       ...(useProxy ? { useProxy: true } : {}),
       ...(readsProduct ? { productTitle: productTitle(monitor) } : {}),
+      ...(driftDue ? { includeText: true } : {}),
     }),
     signal: AbortSignal.timeout(90_000),
   });
@@ -1159,13 +1201,17 @@ async function runQuickCheck(
 
   // Content changed (or no fingerprint stored yet). The AI only re-reads the
   // page on the drift refresh — see shouldEscalateToAI.
-  if (shouldEscalateToAI(monitor)) {
+  if (driftDue) {
     console.log(`[scheduler] Quick check ${monitor._id}: schema is stale, running AI drift re-extract`);
     return runFullExtract(ctx, monitor, scraperUrl, scraperKey, retryAttempt, {
       // Page was fetched and accessible moments ago — skip the redundant pre-check
       skipQuickCheck: true,
       useProxy,
       contentHash,
+      // Same scrape the extract would make. The scraper sends none for a
+      // very long page, or if it predates includeText, and the extract then
+      // fetches the page itself.
+      ...(typeof result.text === "string" ? { scrapedText: result.text } : {}),
     });
   }
 
@@ -1449,6 +1495,8 @@ async function runFullExtract(
     useProxy?: boolean;
     /** Fingerprint already computed by the caller's quick-check */
     contentHash?: string;
+    /** Page text the caller's quick-check fetched, so the extract skips its own fetch */
+    scrapedText?: string;
   } = {}
 ): Promise<CheckOutcome> {
   const { skipQuickCheck = false, skipBlockCheck = false, useProxy = false } = opts;
@@ -1509,6 +1557,7 @@ async function runFullExtract(
       ...(retryAttempt > 0 ? { retryAttempt } : {}),
       ...(skipBlockCheck ? { skipBlockCheck: true } : {}),
       ...(useProxy ? { useProxy: true } : {}),
+      ...(opts.scrapedText !== undefined ? { scrapedText: opts.scrapedText } : {}),
     }),
     signal: AbortSignal.timeout(120_000),
   });

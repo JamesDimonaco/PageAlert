@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_PRODUCT_READ_DELAY_MS, isPausedOrPausing, scanStuck } from "./shared";
 import { currencyExponent, itemIdentity, RESUME_TOKEN_TTL_MS, stockNotShownNote, type ExtractedItem, type MatchConditions } from "@prowl/shared";
-import { effectiveTier, type Tier } from "./tiers";
+import { effectiveTier, spendScan, type ScanSpend, type Tier } from "./tiers";
 import { drain, isBanned, requireLiveAccount, spent, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS, type Allowance } from "./account";
 import { reserveFallback, scraperDown } from "./admin";
 import { deliverAlert } from "./alerts";
@@ -446,7 +446,9 @@ export async function claimActivation(
 
 /**
  * Mark a scan as failed. Returns the status it left the monitor in, so the
- * browser does not promise retries for a monitor the user paused.
+ * browser does not promise retries for a monitor the user paused. Like a
+ * result, it saves only while "scanning": a tab that reports late, after
+ * scheduler.releaseStuckScans took the monitor back, must not fail it.
  */
 export async function saveScanErrorForUser(
   ctx: MutationCtx,
@@ -456,15 +458,15 @@ export async function saveScanErrorForUser(
   const monitor = await ctx.db.get(id);
   if (!monitor || monitor.userId !== userId) throw new Error("Monitor not found");
 
-  if (monitor.status !== "scanning" && monitor.status !== "active") return monitor.status;
+  if (monitor.status !== "scanning") return monitor.status;
 
   const isBlocked = isBlockedError(error);
   const now = Date.now();
   // Paused, it keeps the retry state below, so a resume picks up from there.
-  const pause = monitor.status === "scanning" && monitor.pauseAfterScan === true;
+  const pause = monitor.pauseAfterScan === true;
   const pausedFields = pause ? { status: "paused" as const, pauseAfterScan: undefined } : {};
 
-  if (isBlocked && monitor.status === "scanning") {
+  if (isBlocked) {
     // Blocked on initial scan — schedule retries with proxy instead of instant death.
     // Start at retryCount 1 so the scheduler uses proxy on the first retry
     // (retryCount 0 = no proxy = would fail the same way)
@@ -584,6 +586,21 @@ const updateFields = {
 export const update = mutation({
   args: { id: v.id("monitors"), ...updateFields },
   handler: async (ctx, { id, ...fields }) => updateMonitorForUser(ctx, await getAuthUserId(ctx), id, fields),
+});
+
+/**
+ * Start a manual rescan: spend one of today's scans and mark the monitor
+ * "scanning" together, so a refused rescan leaves the monitor as it was. The
+ * extract route calls this before it calls the scraper.
+ */
+export const startRescan = mutation({
+  args: { id: v.id("monitors") },
+  handler: async (ctx, { id }): Promise<ScanSpend> => {
+    const userId = await getAuthUserId(ctx);
+    const spend = await spendScan(ctx, userId);
+    if (spend.success) await updateMonitorForUser(ctx, userId, id, { status: "scanning" });
+    return spend;
+  },
 });
 
 /**

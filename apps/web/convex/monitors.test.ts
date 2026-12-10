@@ -2,9 +2,10 @@
 import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 import schema from "./schema";
-import { api, components } from "./_generated/api";
+import { api, components, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
-import { MAX_RETRIES } from "./shared";
+import crons from "./crons";
+import { MAX_NEVER_SUCCEEDED_RETRIES, MAX_PROXY_BLOCKS, MAX_RETRIES } from "./shared";
 
 const modules = import.meta.glob("./**/*.*s");
 const betterAuthModules = import.meta.glob("./betterAuth/**/*.*s");
@@ -208,6 +209,108 @@ test("a pause waiting on a scan that died lands on the next pause", async () => 
   expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("paused");
 });
 
+// Retry runs the scan in the browser. Closing the laptop mid-scan used to
+// leave the monitor in "scanning" for good: never checked, no alerts, and
+// "First scan running" on its page. A scan still inside the bound may be live
+// in a tab, so the scheduler must not run it a second time.
+test("a scan stuck for over 15 minutes goes back to the scheduler, and one inside that is left alone", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const running = await owner.mutation(api.monitors.create, { ...MONITOR, name: "Running" });
+  const stuck = await owner.mutation(api.monitors.create, { ...MONITOR, name: "Stuck" });
+  const pausing = await owner.mutation(api.monitors.create, { ...MONITOR, name: "Pausing" });
+  await owner.mutation(api.monitors.update, { id: pausing, status: "paused" });
+  const anonymous = await t.run((ctx) =>
+    ctx.db.insert("monitors", {
+      ...MONITOR, userId: "anon_1", isAnonymous: true, status: "scanning", matchCount: 0, createdAt: 0, updatedAt: 0,
+    })
+  );
+  await t.run(async (ctx) => {
+    await ctx.db.patch(running, { scanStartedAt: Date.now() - 14 * 60_000 });
+    // A Retry on a parked monitor: it has no due time to fall back on.
+    await ctx.db.patch(stuck, { scanStartedAt: Date.now() - 16 * 60_000, nextCheckAt: undefined });
+    await ctx.db.patch(pausing, { scanStartedAt: Date.now() - 16 * 60_000 });
+  });
+
+  await t.mutation(internal.scheduler.releaseStuckScans, {});
+
+  const due = await t.query(internal.scheduler.getMonitorsDue, {});
+  expect(due.map((m) => m._id)).toEqual([stuck]);
+  expect(due[0]).toMatchObject({ status: "active" });
+  const [stillRunning, paused, anon] = await t.run((ctx) => Promise.all([running, pausing, anonymous].map((id) => ctx.db.get(id))));
+  expect(stillRunning?.status).toBe("scanning");
+  expect(paused?.status).toBe("paused");
+  expect(paused?.pauseAfterScan).toBeUndefined();
+  expect(anon?.status).toBe("scanning");
+});
+
+// A laptop that wakes with the tab still open reports the scan it lost as
+// failed. By then the scheduler has the monitor, and that report would put a
+// working monitor in the error lane for six hours.
+test("a late error from an abandoned scan leaves the released monitor alone", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run((ctx) => ctx.db.patch(id, { scanStartedAt: Date.now() - 16 * 60_000 }));
+  await t.mutation(internal.scheduler.releaseStuckScans, {});
+
+  expect(await owner.mutation(api.monitors.saveScanError, { id, error: "Failed to fetch" })).toBe("active");
+  const monitor = await t.run((ctx) => ctx.db.get(id));
+  expect(monitor).toMatchObject({ status: "active", retryCount: 0 });
+  expect(monitor?.lastError).toBeUndefined();
+});
+
+// A parked monitor has spent its retry budget. Released with it, the first
+// failed check parks it again and sends a second "checks stopped" email.
+test("a stuck Retry on a parked monitor comes back with a fresh retry budget", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const parked = await owner.mutation(api.monitors.create, { ...MONITOR, name: "Parked" });
+  const failing = await owner.mutation(api.monitors.create, { ...MONITOR, name: "Failing" });
+  await t.run(async (ctx) => {
+    const stuck = { scanStartedAt: Date.now() - 16 * 60_000, retryCount: MAX_NEVER_SUCCEEDED_RETRIES, proxyBlockCount: MAX_PROXY_BLOCKS };
+    await ctx.db.patch(parked, { ...stuck, nextCheckAt: undefined });
+    // Still on the recovery lane when Retry was pressed: its count stands.
+    await ctx.db.patch(failing, stuck);
+  });
+
+  await t.mutation(internal.scheduler.releaseStuckScans, {});
+
+  expect(await t.run((ctx) => ctx.db.get(parked))).toMatchObject({ status: "active", retryCount: 0, proxyBlockCount: 0 });
+  expect((await t.run((ctx) => ctx.db.get(failing)))?.retryCount).toBe(MAX_NEVER_SUCCEEDED_RETRIES);
+  const failed = { monitorId: parked, hasNewMatches: false, matchCount: 0, totalItems: 0, matches: [], error: "Something broke" };
+  expect(await t.mutation(internal.scheduler.recordCheckResult, failed)).toMatchObject({ parked: false });
+});
+
+// Every release is due at once and sorts ahead of each check that falls due
+// later. The scheduler runs 10 checks a minute, so a backlog released in one
+// go would hold up everyone's checks, and email its owners in one burst.
+test("a backlog of stuck scans is released 20 a run, oldest first", async () => {
+  const t = setup();
+  const ids = await t.run(async (ctx) => {
+    const made = [];
+    for (let i = 0; i < 21; i++) {
+      made.push(
+        await ctx.db.insert("monitors", {
+          ...MONITOR, userId: "user_1", status: "scanning", scanStartedAt: 0, matchCount: 0, createdAt: 0, updatedAt: 0,
+        })
+      );
+    }
+    return made;
+  });
+  const statuses = () => t.run((ctx) => Promise.all(ids.map(async (id) => (await ctx.db.get(id))?.status)));
+
+  await t.mutation(internal.scheduler.releaseStuckScans, {});
+  expect(await statuses()).toEqual([...Array(20).fill("active"), "scanning"]);
+
+  await t.mutation(internal.scheduler.releaseStuckScans, {});
+  expect(await statuses()).toEqual(Array(21).fill("active"));
+});
+
+test("stuck scans are released every 5 minutes", () => {
+  expect(crons.crons["release-stuck-scans"]?.schedule).toMatchObject({ type: "interval", minutes: 5 });
+});
+
 test("a rescan dates its own scan", async () => {
   const t = setup();
   const owner = await seedUser(t, "a@example.com");
@@ -215,4 +318,101 @@ test("a rescan dates its own scan", async () => {
   await t.run((ctx) => ctx.db.patch(id, { status: "paused", scanStartedAt: 0 }));
   await owner.mutation(api.monitors.update, { id, status: "scanning" });
   expect((await t.run((ctx) => ctx.db.get(id)))?.scanStartedAt).toBeGreaterThan(Date.now() - 60_000);
+});
+
+// The monitor count is the main thing each plan sells, and the top of what a
+// user can cost us in checks. Paused monitors count.
+test.each([
+  ["free", 3],
+  ["sprint", 10],
+  ["pro", 25],
+  ["max", 9999],
+] as const)("the %s plan holds %i monitors and refuses the next", async (tier, cap) => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const first = await owner.mutation(api.monitors.create, MONITOR);
+  // Seeded straight in, under the 5-hour creation limit, to one short of the cap.
+  await t.run(async (ctx) => {
+    const { _id, _creationTime, ...monitor } = (await ctx.db.get(first))!;
+    void _id;
+    void _creationTime;
+    await ctx.db.insert("userTiers", { userId: monitor.userId, tier, updatedAt: Date.now() });
+    for (let i = 2; i < cap; i++) await ctx.db.insert("monitors", { ...monitor, status: "paused" });
+  });
+
+  await owner.mutation(api.monitors.create, MONITOR);
+  await expect(owner.mutation(api.monitors.create, MONITOR)).rejects.toThrow(
+    `Your ${tier} plan allows ${cap} monitors. Upgrade for more.`,
+  );
+  expect(await t.run((ctx) => ctx.db.query("monitors").collect())).toHaveLength(cap);
+});
+
+// Monitor ids reach the browser, so the id alone must never be enough to
+// change, silence or delete someone else's monitor.
+test("only its owner can edit, mute, blacklist or delete a monitor", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const stranger = await seedUser(t, "b@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  const before = await t.run((ctx) => ctx.db.get(id));
+
+  for (const [caller, refusal] of [[stranger, /Monitor not found/], [t, /Not authenticated/]] as const) {
+    await expect(caller.mutation(api.monitors.update, { id, name: "Taken", status: "paused" })).rejects.toThrow(refusal);
+    await expect(caller.mutation(api.monitors.toggleMute, { id })).rejects.toThrow(refusal);
+    await expect(caller.mutation(api.monitors.updateBlacklist, { id, blacklistedItems: ["Milford"] })).rejects.toThrow(refusal);
+    await expect(caller.mutation(api.monitors.remove, { id })).rejects.toThrow(refusal);
+  }
+
+  expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
+});
+
+async function scansUsedBy(t: ReturnType<typeof setup>) {
+  const rows = await t.run((ctx) => ctx.db.query("userTiers").collect());
+  return rows.reduce((sum, row) => sum + (row.dailyScans ?? 0), 0);
+}
+
+// The scan is spent and the monitor marked scanning in one step, on the
+// server. Marked first by the browser, a refused rescan would leave the
+// monitor "scanning" with nothing running until the stuck-scan release.
+test("a manual rescan spends one scan and marks the monitor scanning", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run((ctx) => ctx.db.patch(id, { status: "active" }));
+
+  expect(await owner.mutation(api.monitors.startRescan, { id })).toMatchObject({ success: true, remaining: 9, limit: 10 });
+
+  expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("scanning");
+  expect(await scansUsedBy(t)).toBe(1);
+});
+
+test("a rescan refused for the day's budget leaves the monitor as it was", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run(async (ctx) => {
+    const monitor = (await ctx.db.get(id))!;
+    await ctx.db.patch(id, { status: "error", lastError: "Timed out" });
+    await ctx.db.insert("userTiers", {
+      userId: monitor.userId, tier: "free", dailyScans: 10, dailyScansDate: new Date().toISOString().slice(0, 10), updatedAt: Date.now(),
+    });
+  });
+  const before = await t.run((ctx) => ctx.db.get(id));
+
+  expect(await owner.mutation(api.monitors.startRescan, { id })).toMatchObject({ success: false, remaining: 0, limit: 10 });
+
+  expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
+});
+
+test("a rescan of someone else's monitor is refused and spends nothing", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const stranger = await seedUser(t, "b@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  const before = await t.run((ctx) => ctx.db.get(id));
+
+  await expect(stranger.mutation(api.monitors.startRescan, { id })).rejects.toThrow(/Monitor not found/);
+
+  expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
+  expect(await scansUsedBy(t)).toBe(0);
 });

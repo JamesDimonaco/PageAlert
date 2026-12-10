@@ -75,18 +75,16 @@ export default function MonitorDetailPage({
     return () => clearInterval(id);
   }, []);
   const results = useMonitorResults(monitorId);
-  const { monitors, togglePause, deleteMonitor, updateMonitor, toggleMute } = useMonitors();
+  const { monitors, togglePause, deleteMonitor, toggleMute } = useMonitors();
   const { maxMonitors, tier, resolved: tierResolved } = useTier();
   // Set by the create sheet when a first scan lands here. Read once, then
   // cleared from the URL, so a reload or bookmark doesn't show the offer again.
   const searchParams = useSearchParams();
   const [justCreated] = useState(() => searchParams.get("new") === "1");
   const atLimit = monitors.length >= maxMonitors;
-  const scanBudget = useQuery(api.tiers.canScan);
   const scores = useQuery(api.monitors.latestScores, { monitorId }) ?? {};
   const findStores = useFindStores(monitorId, monitor?.url ?? "", "detail");
   const product = useQuery(api.monitorGroups.get, monitor?.groupId ? { id: monitor.groupId } : "skip");
-  const consumeScan = useMutation(api.tiers.consumeScan);
   const saveScanResult = useMutation(api.monitors.saveScanResult);
   const saveScanError = useMutation(api.monitors.saveScanError);
   const createLog = useMutation(api.logs.create);
@@ -119,33 +117,22 @@ export default function MonitorDetailPage({
   async function handleRescan(id: Id<"monitors">) {
     if (!monitor) return;
 
-    // Atomically consume a scan from the daily budget
-    try {
-      const result = await consumeScan();
-      if (!result.success) {
-        trackEvent("scan_budget_exceeded", { limit: result.limit });
-        toast.error("No manual rescans left today", {
-          description: `Your plan has ${result.limit} a day. They reset at midnight UTC. Automatic checks keep running.`,
-        });
-        return;
-      }
-    } catch (e) {
-      captureException(e, { context: "consumeScan" });
-      toast.error("Failed to check scan budget");
-      return;
-    }
-
     const startTime = Date.now();
 
     try {
-      await updateMonitor(id, { status: "scanning" as "active" });
+      // The route spends one of today's scans and marks the monitor scanning.
       const res = await fetch("/api/scraper/extract", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: monitor.url, prompt: monitor.prompt, name: monitor.name }),
+        body: JSON.stringify({ url: monitor.url, prompt: monitor.prompt, name: monitor.name, monitorId: id }),
       });
       const json = await res.json();
       const durationMs = Date.now() - startTime;
+      if (res.status === 429) {
+        trackEvent("scan_budget_exceeded", { limit: json.limit });
+        toast.error("Rescan not started", { description: json.error });
+        return;
+      }
       if (!res.ok) throw new Error(json.message || json.error || "Failed");
       if (!json.schema || typeof json.schema !== "object") throw new Error("Invalid response from scraper");
       const matchCount = Array.isArray(json.matches) ? json.matches.length : 0;

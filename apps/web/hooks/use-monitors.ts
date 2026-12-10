@@ -20,17 +20,6 @@ export function useMonitors() {
     checkInterval: "5m" | "15m" | "30m" | "1h" | "6h" | "24h";
   }) => createMutation(data);
 
-  const updateMonitor = (
-    id: Id<"monitors">,
-    data: {
-      name?: string;
-      url?: string;
-      prompt?: string;
-      status?: "scanning" | "active" | "paused" | "error";
-      checkInterval?: "5m" | "15m" | "30m" | "1h" | "6h" | "24h";
-    }
-  ) => updateMutation({ id, ...data });
-
   const deleteMonitor = (id: Id<"monitors">) => removeMutation({ id });
 
   const togglePause = (id: Id<"monitors">) => {
@@ -45,7 +34,7 @@ export function useMonitors() {
 
   const toggleMute = (id: Id<"monitors">) => toggleMuteMutation({ id });
 
-  return { monitors, createMonitor, updateMonitor, deleteMonitor, togglePause, toggleMute };
+  return { monitors, createMonitor, deleteMonitor, togglePause, toggleMute };
 }
 
 export function useMonitor(id: Id<"monitors"> | null | undefined) {

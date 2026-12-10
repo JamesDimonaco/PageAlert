@@ -1,4 +1,4 @@
-import { v } from "convex/values";
+import { ConvexError, v, type Infer } from "convex/values";
 import {
   internalAction,
   internalMutation,
@@ -7,9 +7,10 @@ import {
   query,
   type ActionCtx,
   type MutationCtx,
+  type QueryCtx,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { requireLiveAccount } from "./account";
+import { isBanned, requireLiveAccount } from "./account";
 import {
   cancellationAction,
   isStaleSubscriptionEvent,
@@ -154,6 +155,10 @@ export const grantPass = internalMutation({
 
     if (existing) {
       await ctx.db.patch(existing._id, patch);
+      // A lapsed higher grant the sweep has not reached: live again, it never will.
+      if (TIER_RANK[tier] < TIER_RANK[existing.tier]) {
+        await ctx.scheduler.runAfter(0, internal.admin.slowMonitors, { userId: args.userId });
+      }
     } else {
       await ctx.db.insert("userTiers", { userId: args.userId, ...patch });
     }
@@ -322,8 +327,9 @@ export const update = internalMutation({
       const sameSubscription =
         args.polarSubscriptionId != null && args.polarSubscriptionId === existing.polarSubscriptionId;
       const keepCancellation = sameSubscription && args.tier === existing.tier;
+      const tier = keepGrant ? existing.tier : args.tier;
       const patch: Record<string, unknown> = {
-        tier: keepGrant ? existing.tier : args.tier,
+        tier,
         ...(keepCancellation ? {} : { cancelledAt: undefined, periodEnd: undefined }),
         grantUntil: keepGrant ? existing.grantUntil : undefined,
         grantSource: keepGrant ? existing.grantSource : undefined,
@@ -340,6 +346,12 @@ export const update = internalMutation({
         patch.subscriptionModifiedAt = undefined;
       }
       await ctx.db.patch(existing._id, patch);
+      // Against the stored tier, not the effective one: a lapsed grant the
+      // daily sweep has not reached still has its fast monitors, and this
+      // write clears the grantUntil the sweep finds it by.
+      if (TIER_RANK[tier] < TIER_RANK[existing.tier]) {
+        await ctx.scheduler.runAfter(0, internal.admin.slowMonitors, { userId: args.userId });
+      }
       const liveGrant = !!existing.grantUntil && existing.grantUntil > Date.now();
       await announce(ctx, args.userId, {
         before: effectiveTier(existing, Date.now()),
@@ -492,72 +504,124 @@ export const clearCancellation = internalMutation({
   },
 });
 
-const DAILY_SCAN_LIMITS: Record<Tier, number> = { free: 10, sprint: 40, pro: 100, max: 1000 };
+export const DAILY_SCAN_LIMITS: Record<Tier, number> = { free: 10, sprint: 40, pro: 100, max: 1000 };
 
-/** Check whether the current user can perform a manual scan */
+/**
+ * Scans one account may start in a clock minute. The daily budget caps what
+ * an account can cost; this caps how fast, and how much of the scraper one
+ * account can hold at once.
+ */
+export const SCAN_BURST_LIMIT = 10;
+
+/** How long a paid scrape covers the extract of its text. The scrape itself may take two minutes. */
+export const SCRAPE_COVER_MS = 5 * 60_000;
+
+/**
+ * What a scan is spent on when it is not one whole scan. A first scan in the
+ * browser is two requests: "scrape" fetches the page and pays for the scan,
+ * and "extractScraped" reads the text the browser sends back.
+ */
+export const scanStepValidator = v.union(v.literal("scrape"), v.literal("extractScraped"));
+
+export type ScanSpend =
+  | { success: true; remaining: number; limit: number }
+  | { success: false; remaining: number; limit: number; error: string };
+
+/** What is left of a user's scans for the UTC day. Spends nothing. */
+async function scansLeft(ctx: QueryCtx, userId: string) {
+  const record = await ctx.db
+    .query("userTiers")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .unique();
+  const limit = DAILY_SCAN_LIMITS[effectiveTier(record)];
+  const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD UTC
+  const used = record?.dailyScansDate === today ? (record.dailyScans ?? 0) : 0;
+  return { canScan: used < limit, remaining: Math.max(0, limit - used), limit };
+}
+
+/** Whether the signed-in user has a scan left today. */
 export const canScan = query({
   args: {},
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return { canScan: false, remaining: 0, limit: 0 };
-    const userId = identity.subject;
-
-    const record = await ctx.db
-      .query("userTiers")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .unique();
-
-    const tier = effectiveTier(record);
-    const limit = DAILY_SCAN_LIMITS[tier];
-
-    const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD UTC
-    const used = record?.dailyScansDate === today ? (record?.dailyScans ?? 0) : 0;
-
-    return { canScan: used < limit, remaining: Math.max(0, limit - used), limit };
+    return scansLeft(ctx, identity.subject);
   },
 });
 
-/** Atomically check budget and consume a scan. Returns { success, remaining, limit }. */
+/**
+ * Spend one of a user's scans for today, or say why not. Every scrape and
+ * model call a person or their agent starts goes through here first: the
+ * scheduler's own checks do not. Nothing is given back if the scan then
+ * fails. The web routes run on the user's own session, so a refund they
+ * could call is one the user could call too.
+ */
+export async function spendScan(ctx: MutationCtx, userId: string, step?: Infer<typeof scanStepValidator>): Promise<ScanSpend> {
+  if (await isBanned(ctx, userId)) throw new ConvexError("This account has been suspended.");
+  await requireLiveAccount(ctx, userId);
+
+  const record = await ctx.db
+    .query("userTiers")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .unique();
+  const limit = DAILY_SCAN_LIMITS[effectiveTier(record)];
+  const now = Date.now();
+  const today = new Date(now).toISOString().slice(0, 10);
+  const used = record?.dailyScansDate === today ? (record.dailyScans ?? 0) : 0;
+  const remaining = Math.max(0, limit - used);
+
+  // The scrape that fetched this text paid for the scan. Cleared as it is
+  // used, so one scrape covers one extract.
+  if (step === "extractScraped" && record?.scrapePaidAt !== undefined && now - record.scrapePaidAt < SCRAPE_COVER_MS) {
+    await ctx.db.patch(record._id, { scrapePaidAt: undefined });
+    return { success: true, remaining, limit };
+  }
+
+  if (used >= limit) {
+    const error = `You have used all ${limit} of today's scans. Try again after midnight UTC. Automatic checks keep running.`;
+    return { success: false, remaining: 0, limit, error };
+  }
+  const minute = Math.floor(now / 60_000);
+  const startedThisMinute = record?.scanMinute === minute ? (record.scanMinuteCount ?? 0) : 0;
+  if (startedThisMinute >= SCAN_BURST_LIMIT) {
+    return { success: false, remaining, limit, error: `Scan limit reached: ${SCAN_BURST_LIMIT} a minute. Try again in a minute.` };
+  }
+
+  const counts = {
+    dailyScans: used + 1,
+    dailyScansDate: today,
+    scanMinute: minute,
+    scanMinuteCount: startedThisMinute + 1,
+    ...(step === "scrape" ? { scrapePaidAt: now } : {}),
+  };
+  if (record) await ctx.db.patch(record._id, counts);
+  else await ctx.db.insert("userTiers", { userId, tier: "free", ...counts, updatedAt: now });
+  return { success: true, remaining: remaining - 1, limit };
+}
+
+/** spendScan for the signed-in user. The scraper routes call it before they call the scraper. */
+export const startScan = mutation({
+  args: { step: v.optional(scanStepValidator) },
+  handler: async (ctx, { step }): Promise<ScanSpend> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Not authenticated");
+    return spendScan(ctx, identity.subject, step);
+  },
+});
+
+/**
+ * Tabs loaded before the scraper routes spent the scan call this, then the
+ * extract route. It spends nothing, so their rescans cost one scan and not
+ * two, and it still tells them when none are left. Delete it once those tabs
+ * are gone.
+ */
 export const consumeScan = mutation({
   args: {},
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
-    const userId = identity.subject;
-    await requireLiveAccount(ctx, userId);
-
-    const record = await ctx.db
-      .query("userTiers")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .unique();
-
-    const tier = effectiveTier(record);
-    const limit = DAILY_SCAN_LIMITS[tier];
-    const today = new Date().toISOString().slice(0, 10);
-
-    if (record) {
-      const isToday = record.dailyScansDate === today;
-      const used = isToday ? (record.dailyScans ?? 0) : 0;
-      if (used >= limit) {
-        return { success: false, remaining: 0, limit };
-      }
-      await ctx.db.patch(record._id, {
-        dailyScans: used + 1,
-        dailyScansDate: today,
-      } as any);
-      return { success: true, remaining: Math.max(0, limit - used - 1), limit };
-    } else {
-      // No tier record — create one (free tier, first scan)
-      if (1 > limit) return { success: false, remaining: 0, limit }; // shouldn't happen, free limit is 10
-      await ctx.db.insert("userTiers", {
-        userId,
-        tier: "free",
-        dailyScans: 1,
-        dailyScansDate: today,
-        updatedAt: Date.now(),
-      } as any);
-      return { success: true, remaining: limit - 1, limit };
-    }
+    const { canScan: success, remaining, limit } = await scansLeft(ctx, identity.subject);
+    return { success, remaining, limit };
   },
 });
 
@@ -662,8 +726,8 @@ export const cachedStateFor = internalQuery({
  * Every row that names a Polar subscription, so reconcile can spot the ones
  * Polar no longer bills.
  *
- * A full scan. userTiers has only by_userId, and consumeScan writes a row for
- * every free user who scans, so this grows with signups rather than customers
+ * A full scan. userTiers has only by_userId, and spendScan writes a row for
+ * every user who scans, so this grows with signups rather than customers
  * — Convex caps one query at 16,384 documents. The cap below turns outgrowing
  * that into a reported partial pass instead of a throw that would take the
  * whole reconcile down with it.

@@ -1108,7 +1108,7 @@ test("a deleted account cannot consume a scan into a new tier row", async () => 
   await as.mutation(api.account.deleteAccount, {});
   await settle(t);
 
-  await expect(as.mutation(api.tiers.consumeScan, {})).rejects.toThrow(/no longer exists/i);
+  await expect(as.mutation(api.tiers.startScan, {})).rejects.toThrow(/no longer exists/i);
 
   await t.run(async (ctx) => {
     expect(await ctx.db.query("userTiers").collect()).toHaveLength(0);
