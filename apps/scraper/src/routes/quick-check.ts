@@ -34,12 +34,14 @@ const quickCheckSchema = z.object({
   useProxy: z.boolean().optional(),
   // Set for a single-product monitor that wants stock alerts. See productExcerpt.
   productTitle: z.string().max(500).optional(),
+  // Set when the caller will hand the text straight to /api/extract, so the page is fetched once.
+  includeText: z.boolean().optional(),
 });
 
 export const quickCheckRoutes = new Hono();
 
 quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
-  const { url, matchConditions, timeout, retryAttempt, useProxy, productTitle } = c.req.valid("json");
+  const { url, matchConditions, timeout, retryAttempt, useProxy, productTitle, includeText } = c.req.valid("json");
 
   try {
     const scraped = await scrapeUrl(url, { timeout, retryAttempt, useProxy });
@@ -103,6 +105,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       hasNewMatches: candidates.length > 0,
       totalTextLength: text.length,
       scrapedAt: scraped.scrapedAt,
+      ...(includeText ? { text } : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
