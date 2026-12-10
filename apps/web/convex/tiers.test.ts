@@ -6,6 +6,7 @@ import type { CheckInterval } from "./schema";
 import { api, components, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
 import { SPRINT_DAYS } from "./betterAuth/auth";
+import { DAILY_SCAN_LIMITS, SCAN_BURST_LIMIT, SCRAPE_COVER_MS } from "./tiers";
 
 const modules = import.meta.glob("./**/*.*s");
 const betterAuthModules = import.meta.glob("./betterAuth/**/*.*s");
@@ -406,7 +407,7 @@ test("a pass bought after the last one ran out starts today", async () => {
   expect(await tierOf(t, "user_1")).toMatchObject({ tier: "sprint", grantUntil: NOW + 70 * DAY });
 });
 
-// ---- Manual scans ----
+// ---- Scans ----
 
 const TODAY = new Date(NOW).toISOString().slice(0, 10);
 
@@ -417,21 +418,27 @@ async function seedUser(t: ReturnType<typeof setup>) {
   return { userId: user._id, as: t.withIdentity({ subject: user._id }) };
 }
 
-// Every manual scan is a paid scrape. These are the daily budgets the plans are sold with.
+// Every scan is a paid scrape and model call. These are the daily budgets the plans are sold with.
 test.each([
   ["free", 10],
   ["sprint", 40],
   ["pro", 100],
   ["max", 1000],
-] as const)("the %s plan allows %i manual scans a day and refuses the next", async (tier, limit) => {
+] as const)("the %s plan allows %i scans a day and refuses the next", async (tier, limit) => {
   const t = setup();
   const { userId, as } = await seedUser(t);
   await t.run((ctx) =>
     ctx.db.insert("userTiers", { userId, tier, dailyScans: limit - 1, dailyScansDate: TODAY, updatedAt: NOW }),
   );
 
+  expect(DAILY_SCAN_LIMITS[tier]).toBe(limit);
   expect(await as.mutation(api.tiers.consumeScan, {})).toEqual({ success: true, remaining: 0, limit });
-  expect(await as.mutation(api.tiers.consumeScan, {})).toEqual({ success: false, remaining: 0, limit });
+  expect(await as.mutation(api.tiers.consumeScan, {})).toEqual({
+    success: false,
+    remaining: 0,
+    limit,
+    error: `You have used all ${limit} of today's scans. Try again after midnight UTC. Automatic checks keep running.`,
+  });
   expect((await tierOf(t, userId))?.dailyScans).toBe(limit);
 });
 
@@ -459,5 +466,139 @@ test("a lapsed grant gets the free scan budget", async () => {
     }),
   );
 
-  expect(await as.mutation(api.tiers.consumeScan, {})).toEqual({ success: false, remaining: 0, limit: 10 });
+  expect(await as.mutation(api.tiers.consumeScan, {})).toMatchObject({ success: false, remaining: 0, limit: 10 });
+});
+
+const MINUTE = 60_000;
+
+async function scansUsed(t: ReturnType<typeof setup>, userId: string) {
+  const row = await tierOf(t, userId);
+  return row?.dailyScansDate === TODAY ? (row.dailyScans ?? 0) : 0;
+}
+
+// The count starts with no row at all, which is every new signup.
+test("a free user's 11th scan of the day is refused", async () => {
+  const t = setup();
+  const { userId, as } = await seedUser(t);
+
+  for (let scan = 1; scan <= DAILY_SCAN_LIMITS.free; scan++) {
+    expect(await as.mutation(api.tiers.consumeScan, {})).toMatchObject({ success: true, remaining: 10 - scan });
+    vi.setSystemTime(Date.now() + MINUTE);
+  }
+
+  expect(await as.mutation(api.tiers.consumeScan, {})).toMatchObject({ success: false, remaining: 0 });
+  expect(await scansUsed(t, userId)).toBe(10);
+  expect(await as.query(api.tiers.canScan, {})).toEqual({ canScan: false, remaining: 0, limit: 10 });
+});
+
+// Both requests read "one left". Only one may take it.
+test("two scans started at once on the last scan of the day cannot both pass", async () => {
+  const t = setup();
+  const { userId, as } = await seedUser(t);
+  await t.run((ctx) => ctx.db.insert("userTiers", { userId, tier: "free", dailyScans: 9, dailyScansDate: TODAY, updatedAt: NOW }));
+
+  const results = await Promise.all([as.mutation(api.tiers.consumeScan, {}), as.mutation(api.tiers.consumeScan, {})]);
+
+  expect(results.map((r) => r.success).sort()).toEqual([false, true]);
+  expect(await scansUsed(t, userId)).toBe(10);
+});
+
+// A suspended account must cost nothing, and its count must not move.
+test("a banned user is refused a scan and nothing is spent", async () => {
+  const t = setup();
+  const { userId, as } = await seedUser(t);
+  await t.run((ctx) => ctx.db.insert("bannedUsers", { userId, email: "a@example.com", bannedBy: "admin@example.com", bannedAt: NOW }));
+
+  for (const step of [undefined, "scrape", "extractScraped"] as const) {
+    await expect(as.mutation(api.tiers.consumeScan, { step })).rejects.toThrow(/suspended/);
+  }
+  expect(await tierOf(t, userId)).toBeNull();
+});
+
+// The first scan is two requests: fetch the page, then read its text.
+test("a first scan's scrape and the extract of its text cost one scan between them", async () => {
+  const t = setup();
+  const { userId, as } = await seedUser(t);
+
+  expect(await as.mutation(api.tiers.consumeScan, { step: "scrape" })).toMatchObject({ success: true, remaining: 9 });
+  expect(await as.mutation(api.tiers.consumeScan, { step: "extractScraped" })).toMatchObject({ success: true, remaining: 9 });
+
+  expect(await scansUsed(t, userId)).toBe(1);
+});
+
+// Text the caller supplies skips the scrape and goes straight to the model,
+// so with no paid scrape behind it, it is a scan like any other.
+test("text sent with no scrape behind it is charged, and refused once the budget is spent", async () => {
+  const t = setup();
+  const { userId, as } = await seedUser(t);
+  await t.run((ctx) => ctx.db.insert("userTiers", { userId, tier: "free", dailyScans: 9, dailyScansDate: TODAY, updatedAt: NOW }));
+
+  expect(await as.mutation(api.tiers.consumeScan, { step: "extractScraped" })).toMatchObject({ success: true, remaining: 0 });
+  expect(await as.mutation(api.tiers.consumeScan, { step: "extractScraped" })).toMatchObject({ success: false });
+  expect(await scansUsed(t, userId)).toBe(10);
+});
+
+test("one scrape covers one extract, not every extract after it", async () => {
+  const t = setup();
+  const { userId, as } = await seedUser(t);
+
+  await as.mutation(api.tiers.consumeScan, { step: "scrape" });
+  await as.mutation(api.tiers.consumeScan, { step: "extractScraped" });
+  await as.mutation(api.tiers.consumeScan, { step: "extractScraped" });
+
+  expect(await scansUsed(t, userId)).toBe(2);
+});
+
+test("a scrape covers the extract of its text for five minutes", async () => {
+  const t = setup();
+  const { userId, as } = await seedUser(t);
+
+  await as.mutation(api.tiers.consumeScan, { step: "scrape" });
+  vi.setSystemTime(NOW + SCRAPE_COVER_MS - 1);
+  await as.mutation(api.tiers.consumeScan, { step: "extractScraped" });
+  expect(await scansUsed(t, userId)).toBe(1);
+
+  await as.mutation(api.tiers.consumeScan, { step: "scrape" });
+  vi.setSystemTime(Date.now() + SCRAPE_COVER_MS);
+  await as.mutation(api.tiers.consumeScan, { step: "extractScraped" });
+  expect(await scansUsed(t, userId)).toBe(3);
+  expect(SCRAPE_COVER_MS).toBe(5 * MINUTE);
+});
+
+// A first scan started on the day's last scan, or the minute's, must still finish.
+test("the extract a scrape paid for passes with the day's budget and the minute's both spent", async () => {
+  const t = setup();
+  const { userId, as } = await seedUser(t);
+  await t.run((ctx) => ctx.db.insert("userTiers", { userId, tier: "free", dailyScans: 0, dailyScansDate: TODAY, updatedAt: NOW }));
+
+  for (let i = 0; i < SCAN_BURST_LIMIT - 1; i++) await as.mutation(api.tiers.consumeScan, {});
+  expect(await as.mutation(api.tiers.consumeScan, { step: "scrape" })).toMatchObject({ success: true, remaining: 0 });
+  expect(await as.mutation(api.tiers.consumeScan, {})).toMatchObject({ success: false });
+
+  expect(await as.mutation(api.tiers.consumeScan, { step: "extractScraped" })).toMatchObject({ success: true, remaining: 0 });
+  expect(await scansUsed(t, userId)).toBe(10);
+});
+
+// Max has 1,000 scans a day. Without this they could all start in one minute.
+test("one account can start 10 scans in a minute, and the 11th waits for the next", async () => {
+  const t = setup();
+  const { userId, as } = await seedUser(t);
+  await t.run((ctx) => ctx.db.insert("userTiers", { userId, tier: "max", updatedAt: NOW }));
+  // The top of a minute, so the whole minute is ahead.
+  const minuteStart = Math.ceil(NOW / MINUTE) * MINUTE;
+  vi.setSystemTime(minuteStart);
+
+  for (let i = 0; i < 10; i++) expect((await as.mutation(api.tiers.consumeScan, {})).success).toBe(true);
+  vi.setSystemTime(minuteStart + MINUTE - 1);
+  expect(await as.mutation(api.tiers.consumeScan, {})).toEqual({
+    success: false,
+    remaining: 990,
+    limit: 1000,
+    error: "Scan limit reached: 10 a minute. Try again in a minute.",
+  });
+  expect(await scansUsed(t, userId)).toBe(10);
+  expect(SCAN_BURST_LIMIT).toBe(10);
+
+  vi.setSystemTime(minuteStart + MINUTE);
+  expect(await as.mutation(api.tiers.consumeScan, {})).toMatchObject({ success: true, remaining: 989 });
 });

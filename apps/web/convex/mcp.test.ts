@@ -1396,3 +1396,79 @@ test("update_product removes a listing named twice once, and keeps the rest of t
   expect(saved).toMatchObject({ checkInterval: "6h", listings: [{ monitorId: monitorIds[0] }] });
   expect(await t.run((ctx) => ctx.db.get(monitorIds[1]!))).toBeNull();
 });
+
+async function scansUsed(t: T, userId: string) {
+  const row = await t.run((ctx) => ctx.db.query("userTiers").withIndex("by_userId", (q) => q.eq("userId", userId)).unique());
+  return row?.dailyScans ?? 0;
+}
+
+// A preview is a scrape and a model call, the same as a rescan in the web app.
+test("a preview and a rescan in the web app spend the same daily scans", async () => {
+  const t = setup();
+  const { userId, asUser, key } = await seedUser(t, "a@example.com");
+
+  await t.mutation(api.mcp.consumeScan, { apiKey: key });
+  expect(await asUser.mutation(api.tiers.consumeScan, {})).toMatchObject({ success: true, remaining: 8, limit: 10 });
+  expect(await scansUsed(t, userId)).toBe(2);
+});
+
+test("a preview with the day's scans spent is refused, with when to try again", async () => {
+  const t = setup();
+  const { userId, key } = await seedUser(t, "a@example.com");
+  await t.run((ctx) =>
+    ctx.db.insert("userTiers", { userId, tier: "free", dailyScans: 10, dailyScansDate: new Date(NOW).toISOString().slice(0, 10), updatedAt: NOW })
+  );
+
+  expect(await toolErrorOf(t.mutation(api.mcp.consumeScan, { apiKey: key }))).toEqual({
+    code: "limit_reached",
+    message: "You have used all 10 of today's scans. Try again after midnight UTC. Automatic checks keep running.",
+    retry: true,
+  });
+  expect(await scansUsed(t, userId)).toBe(10);
+});
+
+test("the 11th preview started in a minute is refused, and says to retry", async () => {
+  const t = setup();
+  const { userId, key } = await seedUser(t, "a@example.com");
+  await t.run((ctx) => ctx.db.insert("userTiers", { userId, tier: "max", updatedAt: NOW }));
+  vi.setSystemTime(Math.ceil(NOW / MINUTE) * MINUTE);
+
+  for (let i = 0; i < 10; i++) await t.mutation(api.mcp.consumeScan, { apiKey: key });
+
+  expect(await toolErrorOf(t.mutation(api.mcp.consumeScan, { apiKey: key }))).toEqual({
+    code: "limit_reached",
+    message: "Scan limit reached: 10 a minute. Try again in a minute.",
+    retry: true,
+  });
+});
+
+// create_monitor runs the first scan on the server, so the scan is spent with
+// the monitor: a refusal must not leave a monitor nobody scans.
+test("create_monitor spends one scan, and creates nothing once the day's scans are spent", async () => {
+  const t = setup();
+  const { userId, key } = await seedUser(t, "a@example.com");
+
+  await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR });
+  expect(await scansUsed(t, userId)).toBe(1);
+
+  await t.run(async (ctx) => {
+    const row = await ctx.db.query("userTiers").withIndex("by_userId", (q) => q.eq("userId", userId)).unique();
+    await ctx.db.patch(row!._id, { dailyScans: 10 });
+  });
+  expect(await toolErrorOf(t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR }))).toMatchObject({
+    code: "limit_reached",
+    message: expect.stringMatching(/^You have used all 10 of today's scans/),
+    retry: true,
+  });
+  expect(await t.query(api.mcp.listMonitors, { apiKey: key })).toHaveLength(1);
+  expect(await t.run((ctx) => ctx.db.query("monitorCreations").collect())).toHaveLength(1);
+});
+
+test("a banned user's key spends no scan", async () => {
+  const t = setup();
+  const { userId, key } = await seedUser(t, "a@example.com");
+  await t.run((ctx) => ctx.db.insert("bannedUsers", { userId, email: "a@example.com", bannedBy: "admin@example.com", bannedAt: NOW }));
+
+  expect(await errorOf(t.mutation(api.mcp.consumeScan, { apiKey: key }))).toBe("Invalid API key");
+  expect(await scansUsed(t, userId)).toBe(0);
+});

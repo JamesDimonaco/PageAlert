@@ -1,6 +1,10 @@
 import { NextResponse } from "next/server";
 import { after } from "next/server";
-import { getUserId, isAuthenticated } from "@/lib/auth-server";
+import { fetchMutation } from "convex/nextjs";
+import { api } from "@/convex/_generated/api";
+import type { Id } from "@/convex/_generated/dataModel";
+import { getToken, getUserId, isAuthenticated } from "@/lib/auth-server";
+import { scanRefusal } from "@/lib/scraper-server";
 import { logger } from "@/lib/server-logger";
 
 export const maxDuration = 120;
@@ -30,13 +34,13 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { url: string; prompt: string; name?: string; scrapedText?: string };
+  let body: { url: string; prompt: string; name?: string; scrapedText?: string; monitorId?: Id<"monitors"> };
   try {
     const parsed: unknown = await request.json();
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
       return NextResponse.json({ error: "Invalid JSON: expected an object" }, { status: 400 });
     }
-    body = parsed as { url: string; prompt: string; name?: string; scrapedText?: string };
+    body = parsed as typeof body;
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
@@ -49,6 +53,20 @@ export async function POST(request: Request) {
   }
 
   const domain = (() => { try { return new URL(body.url).hostname; } catch { return body.url; } })();
+
+  // A rescan names its monitor and is marked scanning with the spend. Text
+  // sent with the request is covered by the scrape that fetched it, if one did.
+  const token = await getToken();
+  const refusal = await scanRefusal(() =>
+    body.monitorId
+      ? fetchMutation(api.monitors.startRescan, { id: body.monitorId }, { token })
+      : fetchMutation(api.tiers.consumeScan, body.scrapedText ? { step: "extractScraped" as const } : {}, { token })
+  );
+  if (refusal) {
+    logger.warn("extract: scan refused", { url: domain, status: refusal.status });
+    after(() => logger.flush());
+    return refusal;
+  }
 
   try {
     logger.info("extract: started", { url: domain, prompt_length: body.prompt.length });

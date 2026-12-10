@@ -419,6 +419,11 @@ export default defineSchema({
     subscriptionModifiedAt: v.optional(v.number()),
     dailyScans: v.optional(v.number()),
     dailyScansDate: v.optional(v.string()),
+    // Scans started in one clock minute, stamped like the day. See tiers.spendScan.
+    scanMinute: v.optional(v.number()), // minutes since the epoch
+    scanMinuteCount: v.optional(v.number()),
+    // When a first scan's scrape was paid for, until the extract of its text uses it.
+    scrapePaidAt: v.optional(v.number()),
     // SMS allowance, counted the same way as dailyScans: the period is stamped
     // alongside the count, so a stale stamp reads as zero and no cron has to
     // reset anything. Both windows are enforced — the month is the budget, the

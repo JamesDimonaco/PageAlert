@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_PRODUCT_READ_DELAY_MS, isPausedOrPausing, scanStuck } from "./shared";
 import { currencyExponent, itemIdentity, RESUME_TOKEN_TTL_MS, stockNotShownNote, type ExtractedItem, type MatchConditions } from "@prowl/shared";
-import { effectiveTier, type Tier } from "./tiers";
+import { effectiveTier, spendScan, type ScanSpend, type Tier } from "./tiers";
 import { drain, isBanned, requireLiveAccount, spent, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS, type Allowance } from "./account";
 import { reserveFallback, scraperDown } from "./admin";
 import { deliverAlert } from "./alerts";
@@ -586,6 +586,21 @@ const updateFields = {
 export const update = mutation({
   args: { id: v.id("monitors"), ...updateFields },
   handler: async (ctx, { id, ...fields }) => updateMonitorForUser(ctx, await getAuthUserId(ctx), id, fields),
+});
+
+/**
+ * Start a manual rescan: spend one of today's scans and mark the monitor
+ * "scanning" together, so a refused rescan leaves the monitor as it was. The
+ * extract route calls this before it calls the scraper.
+ */
+export const startRescan = mutation({
+  args: { id: v.id("monitors") },
+  handler: async (ctx, { id }): Promise<ScanSpend> => {
+    const userId = await getAuthUserId(ctx);
+    const spend = await spendScan(ctx, userId);
+    if (spend.success) await updateMonitorForUser(ctx, userId, id, { status: "scanning" });
+    return spend;
+  },
 });
 
 /**

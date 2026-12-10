@@ -4,6 +4,7 @@ import { fetchMutation } from "convex/nextjs";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { getToken, isAuthenticated } from "@/lib/auth-server";
+import { scanRefusal } from "@/lib/scraper-server";
 import { logger } from "@/lib/server-logger";
 
 // Room for a direct attempt and, if the site blocks it, one through the proxy.
@@ -55,12 +56,20 @@ export async function POST(request: Request) {
 
   const domain = (() => { try { return new URL(body.url).hostname; } catch { return body.url; } })();
 
+  // The scrape pays for the scan, and so for the extract of the text it returns.
+  const token = await getToken();
+  const refusal = await scanRefusal(() => fetchMutation(api.tiers.consumeScan, { step: "scrape" }, { token }));
+  if (refusal) {
+    logger.warn("scrape: scan refused", { url: domain, status: refusal.status });
+    after(() => logger.flush());
+    return refusal;
+  }
+
   try {
     logger.info("scrape: started", { url: domain });
 
     // A site another live monitor already needs the proxy for: the direct
     // attempt would only make the user wait for a block.
-    const token = body.monitorId ? await getToken() : undefined;
     if (body.monitorId && token) {
       const proxied = await scrapeThroughProxy(scraperUrl, scraperKey, token, body.monitorId, true);
       if (proxied) {
