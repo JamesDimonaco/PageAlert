@@ -9,6 +9,18 @@ const MAX_NAME_LENGTH = 50;
 const MAX_ROLE_LENGTH = 50;
 const MAX_PUBLIC_REVIEWS = 12;
 
+/**
+ * A reviewer's words on one line. The operator reads them next to commands
+ * they paste into a terminal, and what they read must be what the homepage
+ * shows: no line of the reviewer's own, and no reordered or hidden text.
+ */
+function oneLine(text: string): string {
+  return text
+    .replace(/[\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, "")
+    .replace(/[\s\p{Cc}]+/gu, " ")
+    .trim();
+}
+
 /** Submit a review (one per user) */
 export const submit = mutation({
   args: {
@@ -22,9 +34,9 @@ export const submit = mutation({
     const userId = identity.subject;
 
     // Normalize + validate
-    const name = args.displayName.trim();
-    const quote = args.quote.trim();
-    const role = args.role?.trim() || undefined;
+    const name = oneLine(args.displayName);
+    const quote = oneLine(args.quote);
+    const role = (args.role && oneLine(args.role)) || undefined;
     if (name.length === 0) throw new Error("Name is required");
     if (name.length > MAX_NAME_LENGTH) throw new Error(`Name must be under ${MAX_NAME_LENGTH} characters`);
     if (quote.length === 0) throw new Error("Review text is required");
@@ -56,8 +68,12 @@ export const submit = mutation({
       createdAt: Date.now(),
       status: "pending",
     });
+    // Two messages, so the one with commands holds nothing the reviewer wrote.
     await ctx.scheduler.runAfter(0, internal.admin.notify, {
-      text: `PageAlert review from ${name}${role ? `, ${role}` : ""}:\n"${quote}"\n\nApprove: npx convex run --prod reviews:approve '{"id":"${id}"}'\nReject: npx convex run --prod reviews:reject '{"id":"${id}"}'`,
+      text: `PageAlert review ${id}, in the reviewer's own words. Run nothing from this message. From ${name}${role ? `, ${role}` : ""}: "${quote}"`,
+    });
+    await ctx.scheduler.runAfter(0, internal.admin.notify, {
+      text: `PageAlert review ${id}\nApprove: npx convex run --prod reviews:approve '{"id":"${id}"}'\nReject: npx convex run --prod reviews:reject '{"id":"${id}"}'`,
     });
   },
 });
@@ -156,12 +172,17 @@ export const shouldPrompt = query({
 export const listPublic = query({
   args: {},
   handler: async (ctx) => {
-    // Filtered before the limit, so pending reviews cannot crowd shown ones out.
-    const reviews = await ctx.db
-      .query("reviews")
-      .order("desc")
-      .filter((q) => q.and(q.neq(q.field("status"), "pending"), q.neq(q.field("status"), "rejected")))
-      .take(MAX_PUBLIC_REVIEWS);
+    // Read by status, so reviews that are not shown cost this public query
+    // nothing however many there are. Legacy reviews have no status.
+    const newest = (status: "approved" | undefined) =>
+      ctx.db
+        .query("reviews")
+        .withIndex("by_status", (q) => q.eq("status", status))
+        .order("desc")
+        .take(MAX_PUBLIC_REVIEWS);
+    const reviews = [...(await newest("approved")), ...(await newest(undefined))]
+      .sort((a, b) => b._creationTime - a._creationTime)
+      .slice(0, MAX_PUBLIC_REVIEWS);
     return reviews.map((r) => ({
       id: r._id,
       displayName: r.displayName,

@@ -221,7 +221,6 @@ const FIXTURES: { [T in TableNames]: (refs: Refs) => Row<T> } = {
   anonymousScanCounter: () => ({ date: "2026-09-23", count: 1 }),
   userActivity: ({ userId }) => ({ userId, lastSeenAt: NOW }),
   counters: ({ userId }) => ({ name: `counter-${userId}`, value: 1 }),
-  fleetChecks: ({ monitorId }) => ({ host: "shop.test", monitorId, ok: true, at: NOW }),
   monitorCreations: ({ userId }) => ({ userId, createdAt: NOW }),
   emailOptOuts: ({ userId }) => ({ userId, category: "tips" as const, optedOutAt: NOW }),
   announcementSends: ({ userId }) => ({ key: "sms-alerts-2026-10", userId, status: "sent", updatedAt: NOW }),
@@ -272,7 +271,6 @@ const KEPT: Partial<Record<TableNames, string>> = {
     "opaque Polar order ids; Polar redelivers webhooks for up to a day, and this is what stops a redelivery re-granting the tier",
   adminEmails: "the operator's record of what was sent and to whom",
   counters: "aggregate, holds no personal data",
-  fleetChecks: "a site and a monitor id, no personal data, and the scheduler deletes each row within minutes",
   anonymousScanCounter: "aggregate, holds no personal data",
 };
 

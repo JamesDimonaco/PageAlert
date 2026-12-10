@@ -188,6 +188,15 @@ export async function scrapeUrl(
   const retry = options?.retryAttempt ?? 0;
   const useProxy = options?.useProxy ?? false;
 
+  const browser = () =>
+    getBrowser().catch((error: unknown) => {
+      throw new ServiceFault(error instanceof Error ? error.message : String(error));
+    });
+
+  // The fallback fetch is paid for, and the page it returns still needs a
+  // browser. One that will not launch fails the check before the money goes.
+  if (useProxy) await browser();
+
   // Fetched before taking a browser slot: the wait is pure HTTP
   const unblockedHtml = useProxy ? await fetchViaUnblocker(url) : null;
 
@@ -195,9 +204,7 @@ export async function scrapeUrl(
   await acquireContextSlot();
 
   try {
-    const b = await getBrowser().catch((error: unknown) => {
-      throw new ServiceFault(error instanceof Error ? error.message : String(error));
-    });
+    const b = await browser();
 
     // Service workers are blocked because their requests never reach the
     // route handler below, so one could call addresses it would refuse.

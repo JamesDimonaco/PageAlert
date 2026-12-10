@@ -60,8 +60,11 @@ export function slowLoadMessage(useProxy: boolean | undefined): string {
     : "Page took too long to load. The site may be slow or blocking automated access.";
 }
 
-/** For a check that failed on our side. The web app reads `fault`, not this. */
-export const SERVICE_FAULT_MESSAGE = "The checker had a fault of its own. Will retry automatically.";
+/**
+ * For a check that failed on our side. Shown as is on a scan the user
+ * started. The scheduler reads `fault`, not this.
+ */
+export const SERVICE_FAULT_MESSAGE = "The checker had a fault of its own. Try again in a few minutes.";
 
 export const quickCheckRoutes = new Hono();
 

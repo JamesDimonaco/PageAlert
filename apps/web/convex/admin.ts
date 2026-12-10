@@ -165,6 +165,22 @@ export async function reserveFallback(ctx: MutationCtx, escalation: boolean): Pr
 }
 
 /**
+ * Hands back a reservation for a check that made no fallback call: the
+ * scraper faulted before it fetched anything.
+ */
+export const releaseFallbackCall = internalMutation({
+  args: { escalation: v.boolean() },
+  handler: async (ctx, { escalation }) => {
+    const now = new Date().toISOString();
+    const names = [`fallback:calls:${now.slice(0, 7)}`, ...(escalation ? [`fallback:escalations:${now.slice(0, 13)}`] : [])];
+    for (const name of names) {
+      const row = await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", name)).unique();
+      if (row && row.value > 0) await ctx.db.patch(row._id, { value: row.value - 1 });
+    }
+  },
+});
+
+/**
  * True once the scraper has failed two consecutive health polls. One blip must
  * not disable proxy escalation fleet-wide, and recordScraperHealth sets
  * DOWN_SINCE on the very first failure.

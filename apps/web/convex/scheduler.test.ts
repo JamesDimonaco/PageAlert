@@ -1676,7 +1676,7 @@ const errorNotices = (t: ReturnType<typeof convexTest>) =>
 describe("a fault the scraper reports as its own", () => {
   const serviceFault = async () =>
     Response.json(
-      { error: "check_failed", message: "The checker had a fault of its own. Will retry automatically.", fault: "service" },
+      { error: "check_failed", message: "The checker had a fault of its own. Try again in a few minutes.", fault: "service" },
       { status: 503 }
     );
 
@@ -1703,6 +1703,21 @@ describe("a fault the scraper reports as its own", () => {
     });
     await checkAgain(t, id);
     expect(await operatorAlerts(t, /fault of its own/)).toHaveLength(2);
+  });
+
+  // A faulted check runs again every 5 minutes for as long as the fault
+  // lasts, and the scraper makes no proxy call on one. Left counted, one
+  // night's fault would spend the month's proxy budget on nothing.
+  test.each([
+    ["a routine proxy check", { proxyPreferred: true, checkCount: 1 }, false],
+    ["an escalation", { lastError: "Site is blocking automated access: captcha" }, true],
+  ])("hands back the proxy call it reserved for %s", async (_name, extra, escalation) => {
+    const { t } = await checkAgainst(serviceFault, extra);
+    const now = new Date().toISOString();
+    const counter = (name: string) =>
+      t.run(async (ctx) => (await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", name)).unique())?.value ?? null);
+    expect(await counter(`fallback:calls:${now.slice(0, 7)}`)).toBe(0);
+    expect(await counter(`fallback:escalations:${now.slice(0, 13)}`)).toBe(escalation ? 0 : null);
   });
 
   // The third attempt on a paid plan is a full read through /api/extract.
@@ -1734,38 +1749,8 @@ test("a page that fails three times running still alerts its owner, once", async
   expect(await errorNotices(t)).toHaveLength(1);
 });
 
-/** A paused monitor per site, each its own owner's, so the scheduler leaves them be. */
-async function fleetMonitors(t: ReturnType<typeof convexTest>, total: number) {
-  return t.run(async (ctx) => {
-    const ids = [];
-    for (let i = 0; i < total; i++) {
-      ids.push(
-        await ctx.db.insert("monitors", {
-          userId: `user_site${i}`, name: `S${i}`, url: `https://site${i}.test/`, prompt: "x", status: "paused", checkInterval: "1h",
-          matchCount: 0, createdAt: Date.now(), updatedAt: Date.now(),
-        })
-      );
-    }
-    return ids;
-  });
-}
-
-/** Past checks across the fleet, `failing` of `total` sites and owners failed, `ageMs` ago. */
-async function seedFleet(t: ReturnType<typeof convexTest>, failing: number, total: number, ageMs = 60_000) {
-  const ids = await fleetMonitors(t, total);
-  await t.run(async (ctx) => {
-    for (let i = 0; i < total; i++) {
-      await ctx.db.insert("fleetChecks", { host: `site${i}.test`, monitorId: ids[i]!, ok: i >= failing, at: Date.now() - ageMs });
-    }
-  });
-  return ids;
-}
-
-// What a scraper from before `fault` sends when its browser will not launch.
-const oldShapeFault = async () => Response.json({ error: "check_failed", message: "Check failed — please try again later." }, { status: 500 });
-
 /** One monitor a failure away from "error", checked once after `seed` runs. */
-async function checkAfter(seed: (t: ReturnType<typeof convexTest>) => Promise<void>, reply: (url: string) => Promise<Response> = oldShapeFault) {
+async function checkAfter(seed: (t: ReturnType<typeof convexTest>) => Promise<void>, reply: (url: string) => Promise<Response>) {
   vi.stubEnv("SCRAPER_URL", "https://scraper.test");
   vi.stubEnv("SCRAPER_API_KEY", "key");
   vi.stubGlobal("fetch", reply);
@@ -1782,79 +1767,6 @@ async function checkAfter(seed: (t: ReturnType<typeof convexTest>) => Promise<vo
   await t.action(internal.scheduler.runScheduledChecks, {});
   return { t, id, monitor: (await t.run((ctx) => ctx.db.get(id)))! };
 }
-
-// A scraper deployed before `fault` existed, or a fault it cannot see
-// (its own network, a starved CPU), fails every page at once with the
-// page's own kind of error. Only the spread across sites and owners shows
-// whose fault it is.
-describe("a fleet-wide failure", () => {
-  test("holds the failure: not counted, no owner alert, one operator alert", async () => {
-    const { t, monitor } = await checkAfter(async (t) => void await seedFleet(t, 10, 10));
-    expect(monitor.status).toBe("active");
-    expect(monitor.retryCount).toBe(2);
-    expect(monitor.lastError).toBeUndefined();
-    expect(monitor.deferredChecks).toBeUndefined();
-    expect(monitor.nextCheckAt! - Date.now()).toBeGreaterThan(4 * 60_000);
-    expect(await errorNotices(t)).toEqual([]);
-    expect(await operatorAlerts(t, /10 of 10 sites/)).toHaveLength(1);
-  });
-
-  test("does not hold one below the threshold", async () => {
-    const { t, monitor } = await checkAfter(async (t) => void await seedFleet(t, 7, 10));
-    expect(monitor.status).toBe("error");
-    expect(await errorNotices(t)).toHaveLength(1);
-    expect(await operatorAlerts(t, /sites/)).toEqual([]);
-  });
-
-  // Owners are read off the monitors, so this is the lookup working.
-  test("does not hold when every failing site is one user's", async () => {
-    const { monitor } = await checkAfter(async (t) => {
-      const ids = await seedFleet(t, 10, 10);
-      await t.run(async (ctx) => {
-        for (const id of ids) await ctx.db.patch(id, { userId: "user_big" });
-      });
-    });
-    expect(monitor.status).toBe("error");
-  });
-
-  test("forgets checks older than 5 minutes", async () => {
-    const { monitor } = await checkAfter(async (t) => void await seedFleet(t, 10, 10, 5 * 60_000 + 1_000));
-    expect(monitor.status).toBe("error");
-  });
-
-  test("sends one operator alert an hour while it lasts", async () => {
-    const { t, id } = await checkAfter(async (t) => void await seedFleet(t, 10, 10));
-    await checkAgain(t, id);
-    expect(await operatorAlerts(t, /sites/)).toHaveLength(1);
-  });
-
-  // A held failure must not be lost if the page really is dead: once the
-  // fleet works again, counting carries on from where it stopped.
-  test("releases when checks pass again, and counting resumes where it was", async () => {
-    let sites: Awaited<ReturnType<typeof seedFleet>> = [];
-    const { t, id } = await checkAfter(async (t) => void (sites = await seedFleet(t, 10, 10)));
-    await t.run(async (ctx) => {
-      for (let i = 0; i < 3; i++) await ctx.db.insert("fleetChecks", { host: `site${i}.test`, monitorId: sites[i]!, ok: true, at: Date.now() });
-    });
-    const after = await checkAgain(t, id);
-    expect(after.retryCount).toBe(3);
-    expect(after.status).toBe("error");
-    expect(await errorNotices(t)).toHaveLength(1);
-  });
-
-  // Mostly dead pages, retried every 6 hours: on a quiet night they alone
-  // would read as the whole fleet failing.
-  test("leaves the recovery lane's checks out", async () => {
-    const { t } = await checkAgainst(oldShapeFault, { status: "error", retryCount: 3 });
-    expect(await t.run((ctx) => ctx.db.query("fleetChecks").collect())).toEqual([]);
-  });
-
-  test("each check is kept for the next run's judgement, and old ones are dropped", async () => {
-    const { t, id } = await checkAfter(async (t) => void (await seedFleet(t, 0, 1, 5 * 60_000 + 1_000)));
-    const rows = await t.run((ctx) => ctx.db.query("fleetChecks").collect());
-    expect(rows).toEqual([expect.objectContaining({ host: "shop.test", monitorId: id, ok: false })]);
-  });
-});
 
 /** `count` active monitors due, the oldest `lateMs` overdue. */
 async function seedBacklog(count: number, lateMs: number) {
@@ -1901,6 +1813,18 @@ describe("a scheduler that cannot keep up", () => {
       await ctx.db.patch(slot!._id, { value: Date.now() - 6 * 60 * 60_000 });
     });
     expect(await t.mutation(internal.scheduler.claimDispatchLateAlert, {})).not.toBeNull();
+  });
+
+  // Counting reads whole monitor documents, in a mutation the scheduler
+  // runs before it sends any check. A read over Convex's limit would stop
+  // every check for as long as the backlog lasted.
+  test("counts no more than 100 due monitors", async () => {
+    vi.stubEnv("SCRAPER_URL", "https://scraper.test");
+    vi.stubEnv("SCRAPER_API_KEY", "key");
+    vi.stubGlobal("fetch", async () => Response.json({ accessible: true, contentHash: "page", candidates: [], totalEntries: 3 }));
+    const t = await seedBacklog(101, 20 * 60_000);
+    await t.action(internal.scheduler.runScheduledChecks, {});
+    expect(await operatorAlerts(t, /^PageAlert: checks are running late\. 100\+ monitors are due/)).toHaveLength(1);
   });
 
   test("a run that fills every slot sends the backlog and how late it is", async () => {

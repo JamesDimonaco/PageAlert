@@ -529,7 +529,8 @@ export default defineSchema({
     // Only "pending" and "rejected" keep a review off the homepage.
     status: v.optional(v.union(v.literal("pending"), v.literal("approved"), v.literal("rejected"))),
   })
-    .index("by_userId", ["userId"]),
+    .index("by_userId", ["userId"])
+    .index("by_status", ["status"]),
 
   anonymousScanCounter: defineTable({
     date: v.string(), // YYYY-MM-DD
@@ -574,15 +575,6 @@ export default defineSchema({
     .index("by_lastReturnAt", ["lastReturnAt"]),
 
   // Lightweight counter for public monitor count (avoids reading all monitors)
-  // Recent scheduled checks, kept for FLEET_WINDOW_MS, for the fleet hold.
-  // The monitor, not its owner, so no personal data outlives an account here.
-  fleetChecks: defineTable({
-    host: v.string(),
-    monitorId: v.id("monitors"),
-    ok: v.boolean(),
-    at: v.number(),
-  }).index("by_at", ["at"]),
-
   counters: defineTable({
     name: v.string(),
     value: v.number(),

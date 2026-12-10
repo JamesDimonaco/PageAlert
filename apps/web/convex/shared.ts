@@ -270,45 +270,6 @@ export const SCRAPER_UNREACHABLE_RETRY_MS = 5 * 60_000;
  */
 export const MAX_DEFERRED_CHECKS = 6;
 
-/**
- * A fleet hold: while most recent checks fail across most sites and most
- * owners, the fault is ours, not the pages'. Failures are then put off, not
- * counted, and no owner is alerted.
- *
- * Judged per site and per owner, each by its latest check, so one user's
- * monitors on one dead site count once, and so do many users on one site.
- * Both shares must pass: one user with many dead sites fails most sites but
- * one owner. The window and minimum sample suit about 10 checks a minute:
- * 5 minutes holds about 50 checks, and the hold trips about 4 minutes into
- * an outage, before any monitor's third failure at 10 minutes.
- */
-export const FLEET_WINDOW_MS = 5 * 60_000;
-export const FLEET_MIN_HOSTS = 8;
-export const FLEET_MIN_OWNERS = 5;
-export const FLEET_FAILING_SHARE = 0.8;
-export const FLEET_ALERT_COOLDOWN_MS = 60 * 60_000;
-
-/** Checks oldest first. */
-export function fleetHold(checks: { host: string; userId: string; ok: boolean }[]) {
-  const hostOk = new Map<string, boolean>();
-  const ownerOk = new Map<string, boolean>();
-  for (const check of checks) {
-    hostOk.set(check.host, check.ok);
-    ownerOk.set(check.userId, check.ok);
-  }
-  const failing = (latest: Map<string, boolean>) => [...latest.values()].filter((ok) => !ok).length;
-  const hosts = hostOk.size;
-  const owners = ownerOk.size;
-  const failingHosts = failing(hostOk);
-  const failingOwners = failing(ownerOk);
-  const held =
-    hosts >= FLEET_MIN_HOSTS &&
-    owners >= FLEET_MIN_OWNERS &&
-    failingHosts / hosts >= FLEET_FAILING_SHARE &&
-    failingOwners / owners >= FLEET_FAILING_SHARE;
-  return { held, hosts, failingHosts, owners, failingOwners };
-}
-
 export type CheckFailureKind = "proxy_provider" | "ai_billing" | "timeout" | "blocked" | "page_gone" | "other";
 
 /** What a failed check ran into, for the check_failed event. */
