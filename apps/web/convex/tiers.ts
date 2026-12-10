@@ -7,6 +7,7 @@ import {
   query,
   type ActionCtx,
   type MutationCtx,
+  type QueryCtx,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { isBanned, requireLiveAccount } from "./account";
@@ -526,26 +527,25 @@ export type ScanSpend =
   | { success: true; remaining: number; limit: number }
   | { success: false; remaining: number; limit: number; error: string };
 
-/** Check whether the current user can perform a manual scan */
+/** What is left of a user's scans for the UTC day. Spends nothing. */
+async function scansLeft(ctx: QueryCtx, userId: string) {
+  const record = await ctx.db
+    .query("userTiers")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .unique();
+  const limit = DAILY_SCAN_LIMITS[effectiveTier(record)];
+  const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD UTC
+  const used = record?.dailyScansDate === today ? (record.dailyScans ?? 0) : 0;
+  return { canScan: used < limit, remaining: Math.max(0, limit - used), limit };
+}
+
+/** Whether the signed-in user has a scan left today. */
 export const canScan = query({
   args: {},
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return { canScan: false, remaining: 0, limit: 0 };
-    const userId = identity.subject;
-
-    const record = await ctx.db
-      .query("userTiers")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .unique();
-
-    const tier = effectiveTier(record);
-    const limit = DAILY_SCAN_LIMITS[tier];
-
-    const today = new Date().toISOString().slice(0, 10); // YYYY-MM-DD UTC
-    const used = record?.dailyScansDate === today ? (record?.dailyScans ?? 0) : 0;
-
-    return { canScan: used < limit, remaining: Math.max(0, limit - used), limit };
+    return scansLeft(ctx, identity.subject);
   },
 });
 
@@ -600,12 +600,28 @@ export async function spendScan(ctx: MutationCtx, userId: string, step?: Infer<t
 }
 
 /** spendScan for the signed-in user. The scraper routes call it before they call the scraper. */
-export const consumeScan = mutation({
+export const startScan = mutation({
   args: { step: v.optional(scanStepValidator) },
   handler: async (ctx, { step }): Promise<ScanSpend> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) throw new Error("Not authenticated");
     return spendScan(ctx, identity.subject, step);
+  },
+});
+
+/**
+ * Tabs loaded before the scraper routes spent the scan call this, then the
+ * extract route. It spends nothing, so their rescans cost one scan and not
+ * two, and it still tells them when none are left. Delete it once those tabs
+ * are gone.
+ */
+export const consumeScan = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) throw new Error("Not authenticated");
+    const { canScan: success, remaining, limit } = await scansLeft(ctx, identity.subject);
+    return { success, remaining, limit };
   },
 });
 
@@ -710,8 +726,8 @@ export const cachedStateFor = internalQuery({
  * Every row that names a Polar subscription, so reconcile can spot the ones
  * Polar no longer bills.
  *
- * A full scan. userTiers has only by_userId, and consumeScan writes a row for
- * every free user who scans, so this grows with signups rather than customers
+ * A full scan. userTiers has only by_userId, and spendScan writes a row for
+ * every user who scans, so this grows with signups rather than customers
  * — Convex caps one query at 16,384 documents. The cap below turns outgrowing
  * that into a reported partial pass instead of a throw that would take the
  * whole reconcile down with it.

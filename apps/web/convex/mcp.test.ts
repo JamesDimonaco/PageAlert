@@ -1408,7 +1408,7 @@ test("a preview and a rescan in the web app spend the same daily scans", async (
   const { userId, asUser, key } = await seedUser(t, "a@example.com");
 
   await t.mutation(api.mcp.consumeScan, { apiKey: key });
-  expect(await asUser.mutation(api.tiers.consumeScan, {})).toMatchObject({ success: true, remaining: 8, limit: 10 });
+  expect(await asUser.mutation(api.tiers.startScan, {})).toMatchObject({ success: true, remaining: 8, limit: 10 });
   expect(await scansUsed(t, userId)).toBe(2);
 });
 

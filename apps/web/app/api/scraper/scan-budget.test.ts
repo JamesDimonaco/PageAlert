@@ -214,3 +214,37 @@ test("a rescan is marked scanning by the server, and a refused one leaves the mo
   expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("active");
   expect(scraper).toHaveBeenCalledTimes(1);
 });
+
+// The dashboard reads a 429 from this route as "refused, nothing started" and
+// leaves the monitor alone. The scraper answers 429 too, when it is busy or
+// the model is rate limited, and by then the monitor is marked scanning.
+test("a scan the scraper turns away as busy is answered as a failed scan, not a refused one", async () => {
+  const { t, as } = await signIn();
+  const id: Id<"monitors"> = await as.mutation(api.monitors.create, { ...PAGE, name: "Milford", checkInterval: "24h" });
+  await t.run((ctx) => ctx.db.patch(id, { status: "active" }));
+  const busy = { error: "extract_failed", message: "Too many concurrent scraping requests. Please try again later." };
+
+  scraper.mockResolvedValueOnce(Response.json(busy, { status: 429 }));
+  const failed = await post(extract, { ...PAGE, monitorId: id });
+
+  expect(failed.status).toBe(503);
+  expect(await failed.json()).toEqual(busy);
+  expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("scanning");
+
+  scraper.mockResolvedValueOnce(new Response("Too Many Requests", { status: 429 }));
+  expect((await post(extract, { ...PAGE, monitorId: id })).status).toBe(503);
+});
+
+// A tab loaded before the routes spent the scan still asks for one itself,
+// then calls the extract route with no monitor named. Charged at both, each
+// rescan would cost two, and the day's last would fail the monitor.
+test("a rescan from a tab loaded before the routes spent the scan costs one, the day's last included", async () => {
+  const { as, scansUsed } = await signIn(9);
+
+  expect(await as.mutation(api.tiers.consumeScan, {})).toEqual({ success: true, remaining: 1, limit: 10 });
+  expect((await post(extract, PAGE)).status).toBe(200);
+  expect(await scansUsed()).toBe(10);
+
+  expect(await as.mutation(api.tiers.consumeScan, {})).toEqual({ success: false, remaining: 0, limit: 10 });
+  expect(scraper).toHaveBeenCalledTimes(1);
+});

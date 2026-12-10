@@ -58,7 +58,7 @@ export async function POST(request: Request) {
 
   // The scrape pays for the scan, and so for the extract of the text it returns.
   const token = await getToken();
-  const refusal = await scanRefusal(() => fetchMutation(api.tiers.consumeScan, { step: "scrape" }, { token }));
+  const refusal = await scanRefusal(() => fetchMutation(api.tiers.startScan, { step: "scrape" }, { token }));
   if (refusal) {
     logger.warn("scrape: scan refused", { url: domain, status: refusal.status });
     after(() => logger.flush());

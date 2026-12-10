@@ -9,6 +9,11 @@ import { logger } from "@/lib/server-logger";
 
 export const maxDuration = 120;
 
+// A 429 from this route says the scan was refused before it started, and the
+// dashboard leaves the monitor alone. The scraper's own 429 (busy, or the
+// model rate limited) is a scan that started and failed.
+const failedStatus = (status: number) => (status === 429 ? 503 : status);
+
 export async function POST(request: Request) {
   const startTime = Date.now();
 
@@ -60,7 +65,7 @@ export async function POST(request: Request) {
   const refusal = await scanRefusal(() =>
     body.monitorId
       ? fetchMutation(api.monitors.startRescan, { id: body.monitorId }, { token })
-      : fetchMutation(api.tiers.consumeScan, body.scrapedText ? { step: "extractScraped" as const } : {}, { token })
+      : fetchMutation(api.tiers.startScan, body.scrapedText ? { step: "extractScraped" as const } : {}, { token })
   );
   if (refusal) {
     logger.warn("extract: scan refused", { url: domain, status: refusal.status });
@@ -94,7 +99,7 @@ export async function POST(request: Request) {
     } catch {
       logger.error("extract: invalid JSON from scraper", { url: domain, status: res.status });
       after(() => logger.flush());
-      return NextResponse.json({ error: text }, { status: res.status });
+      return NextResponse.json({ error: text }, { status: failedStatus(res.status) });
     }
 
     const durationMs = Date.now() - startTime;
@@ -103,7 +108,7 @@ export async function POST(request: Request) {
       const errorMsg = (data as Record<string, unknown>)?.error ?? "Unknown error";
       logger.error("extract: scraper error", { url: domain, status: res.status, error: String(errorMsg), duration_ms: durationMs });
       after(() => logger.flush());
-      return NextResponse.json(data, { status: res.status });
+      return NextResponse.json(data, { status: failedStatus(res.status) });
     }
 
     const d = data as Record<string, unknown>;
