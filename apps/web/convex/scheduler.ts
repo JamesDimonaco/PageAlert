@@ -40,6 +40,7 @@ import {
   PROXY_REPROBE_EVERY,
   wantsProductRead,
   FIRST_PRODUCT_READ_DELAY_MS,
+  scanStuck,
 } from "./shared";
 
 /** The fields both check paths agree on. Everything item-shaped in here satisfies it. */
@@ -208,6 +209,31 @@ export const getMonitorsDue = internalQuery({
     const activeSlots = MAX_CONCURRENT_CHECKS - Math.min(recovering.length, 1);
     const picked = active.slice(0, activeSlots);
     return [...picked, ...recovering.slice(0, MAX_CONCURRENT_CHECKS - picked.length)];
+  },
+});
+
+/**
+ * Hand scans the browser abandoned back to the scheduler. A scan runs in the
+ * user's tab, and getMonitorsDue never picks "scanning", so a closed tab
+ * left the monitor unchecked for good. Ends the scan as saveScanResult
+ * would: paused if the user asked, otherwise due now. A scan inside
+ * STUCK_SCAN_MS may still be running in a tab, so it is left to finish.
+ */
+export const releaseStuckScans = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const scanning = await ctx.db.query("monitors").withIndex("by_status", (q) => q.eq("status", "scanning")).take(200);
+    for (const m of scanning) {
+      // Legacy anonymous scans have no due time and must not gain one.
+      if (m.isAnonymous || !scanStuck(m, now)) continue;
+      await ctx.db.patch(
+        m._id,
+        m.pauseAfterScan
+          ? { status: "paused", pauseAfterScan: undefined, updatedAt: now }
+          : { status: "active", nextCheckAt: now, updatedAt: now }
+      );
+    }
   },
 });
 

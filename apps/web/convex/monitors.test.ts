@@ -2,8 +2,9 @@
 import { convexTest } from "convex-test";
 import { expect, test } from "vitest";
 import schema from "./schema";
-import { api, components } from "./_generated/api";
+import { api, components, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
+import crons from "./crons";
 import { MAX_RETRIES } from "./shared";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -206,6 +207,45 @@ test("a pause waiting on a scan that died lands on the next pause", async () => 
   await t.run((ctx) => ctx.db.patch(id, { scanStartedAt: Date.now() - 16 * 60_000 }));
   await owner.mutation(api.monitors.update, { id, status: "paused" });
   expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("paused");
+});
+
+// Retry runs the scan in the browser. Closing the laptop mid-scan used to
+// leave the monitor in "scanning" for good: never checked, no alerts, and
+// "First scan running" on its page. A scan still inside the bound may be live
+// in a tab, so the scheduler must not run it a second time.
+test("a scan stuck for over 15 minutes goes back to the scheduler, and one inside that is left alone", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const running = await owner.mutation(api.monitors.create, { ...MONITOR, name: "Running" });
+  const stuck = await owner.mutation(api.monitors.create, { ...MONITOR, name: "Stuck" });
+  const pausing = await owner.mutation(api.monitors.create, { ...MONITOR, name: "Pausing" });
+  await owner.mutation(api.monitors.update, { id: pausing, status: "paused" });
+  const anonymous = await t.run((ctx) =>
+    ctx.db.insert("monitors", {
+      ...MONITOR, userId: "anon_1", isAnonymous: true, status: "scanning", matchCount: 0, createdAt: 0, updatedAt: 0,
+    })
+  );
+  await t.run(async (ctx) => {
+    await ctx.db.patch(running, { scanStartedAt: Date.now() - 14 * 60_000 });
+    // A Retry on a parked monitor: it has no due time to fall back on.
+    await ctx.db.patch(stuck, { scanStartedAt: Date.now() - 16 * 60_000, nextCheckAt: undefined });
+    await ctx.db.patch(pausing, { scanStartedAt: Date.now() - 16 * 60_000 });
+  });
+
+  await t.mutation(internal.scheduler.releaseStuckScans, {});
+
+  const due = await t.query(internal.scheduler.getMonitorsDue, {});
+  expect(due.map((m) => m._id)).toEqual([stuck]);
+  expect(due[0]).toMatchObject({ status: "active" });
+  const [stillRunning, paused, anon] = await t.run((ctx) => Promise.all([running, pausing, anonymous].map((id) => ctx.db.get(id))));
+  expect(stillRunning?.status).toBe("scanning");
+  expect(paused?.status).toBe("paused");
+  expect(paused?.pauseAfterScan).toBeUndefined();
+  expect(anon?.status).toBe("scanning");
+});
+
+test("stuck scans are released every 5 minutes", () => {
+  expect(crons.crons["release-stuck-scans"]?.schedule).toMatchObject({ type: "interval", minutes: 5 });
 });
 
 test("a rescan dates its own scan", async () => {
