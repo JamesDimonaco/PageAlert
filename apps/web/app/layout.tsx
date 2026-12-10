@@ -136,7 +136,6 @@ const jsonLd = {
     "Price tracking and drop alerts",
     "Stock availability notifications",
     "Email, push, and Telegram notifications",
-    "Visual change detection",
     "Works with any website",
   ],
   // screenshot: Add a real product screenshot when available

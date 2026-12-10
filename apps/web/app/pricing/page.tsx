@@ -110,7 +110,7 @@ export default function PricingPage() {
 
         <div className="mt-16 text-center">
           <p className="text-sm text-muted-foreground">
-            All plans include AI-powered extraction, change detection, and email alerts.
+            All plans include AI-powered extraction, change detection, email alerts, and MCP access for AI assistants.
             <br />
             Need something custom?{" "}
             <a href="mailto:dimonaco.james@gmail.com" className="text-primary underline underline-offset-2">

@@ -24,7 +24,7 @@ export const MONITOR_MODES: MonitorMode[] = [
     icon: Gauge,
     label: "Watch a value",
     description:
-      "A stock status, a count, a delivery date — anything that sits on the page as a single value. You hear about it when it changes.",
+      "A stock status, a count, a delivery date — anything that sits on the page as a single value. You hear about it when it says what you asked for.",
     placeholder: "e.g. tell me when the PS5 bundle shows as in stock",
     hint: "Name the value you care about and what it needs to say for you to hear about it.",
   },
@@ -33,7 +33,7 @@ export const MONITOR_MODES: MonitorMode[] = [
     icon: List,
     label: "Watch a list",
     description:
-      "Search results, job boards, classifieds. Items that appear or disappear reach you; the rest of the page stays quiet.",
+      "Search results, job boards, classifieds. New items that match reach you; the rest of the page stays quiet.",
     placeholder: "e.g. remote React jobs paying over £70k",
     hint: "Describe what a matching item looks like. New matches are what trigger the alert.",
   },
