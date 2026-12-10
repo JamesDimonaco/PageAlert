@@ -1539,7 +1539,16 @@ async function checkAgainst(reply: () => Promise<Response>, extra: Partial<Doc<"
   await t.action(internal.scheduler.runScheduledChecks, {});
   const monitor = await t.run((ctx) => ctx.db.get(id));
   const logs = await t.run((ctx) => ctx.db.query("scrapeLogs").collect());
-  return { monitor: monitor!, logs };
+  return { t, id, monitor: monitor!, logs };
+}
+
+/** Telegram messages queued for the operator that match `saying`. */
+async function operatorAlerts(t: ReturnType<typeof convexTest>, saying: RegExp): Promise<string[]> {
+  const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+  return jobs
+    .filter((job) => job.name === "admin:notify")
+    .map((job) => (job.args as [{ text: string }])[0].text)
+    .filter((text) => saying.test(text));
 }
 
 // A redeploy or a Railway outage makes every due check fail at once. Counted
@@ -1648,5 +1657,201 @@ describe("lastPriceDrop records the latest accepted fall", () => {
     await read(true, { price: 7000, currency: "USD" });
     await read(true, { price: 7000, currency: "USD" });
     expect(await drop(t, id)).toBeUndefined();
+  });
+});
+
+/** Checks the monitor again, as the next run of the scheduler would. */
+async function checkAgain(t: ReturnType<typeof convexTest>, id: Doc<"monitors">["_id"]) {
+  await t.run((ctx) => ctx.db.patch(id, { nextCheckAt: 0 }));
+  await t.action(internal.scheduler.runScheduledChecks, {});
+  return (await t.run((ctx) => ctx.db.get(id)))!;
+}
+
+const errorNotices = (t: ReturnType<typeof convexTest>) =>
+  t.run(async (ctx) => (await ctx.db.query("notifications").collect()).filter((n) => n.title.endsWith("Error")));
+
+// Prod, 5/9/2026: a deps bump left the scraper with no browser. It answered
+// every check with a 500 of its own, each monitor counted three failures in
+// ten minutes, and each owner would have had an error email for our fault.
+describe("a fault the scraper reports as its own", () => {
+  const serviceFault = async () =>
+    Response.json(
+      { error: "check_failed", message: "The checker had a fault of its own. Will retry automatically.", fault: "service" },
+      { status: 503 }
+    );
+
+  test("is put off without limit, not counted, and alerts no owner", async () => {
+    const { t, monitor, logs } = await checkAgainst(serviceFault, { deferredChecks: 6 });
+    expect(monitor.status).toBe("active");
+    expect(monitor.retryCount).toBe(2);
+    expect(monitor.lastError).toBeUndefined();
+    expect(monitor.deferredChecks).toBe(6);
+    const wait = monitor.nextCheckAt! - Date.now();
+    expect(wait).toBeGreaterThan(4 * 60_000);
+    expect(wait).toBeLessThanOrEqual(5 * 60_000);
+    expect(logs).toEqual([]);
+    expect(await errorNotices(t)).toEqual([]);
+  });
+
+  test("tells the operator once an hour", async () => {
+    const { t, id } = await checkAgainst(serviceFault);
+    await checkAgain(t, id);
+    expect(await operatorAlerts(t, /fault of its own/)).toHaveLength(1);
+    await t.run(async (ctx) => {
+      const slot = await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", "admin:scraper-fault")).unique();
+      await ctx.db.patch(slot!._id, { value: Date.now() - 60 * 60_000 });
+    });
+    await checkAgain(t, id);
+    expect(await operatorAlerts(t, /fault of its own/)).toHaveLength(2);
+  });
+
+  // The third attempt on a paid plan is a full read through /api/extract.
+  test("is put off on the full read too", async () => {
+    const paths: string[] = [];
+    const { t, monitor } = await checkAfter(
+      (t) => t.run(async (ctx) => void (await ctx.db.insert("userTiers", { userId: "user_1", tier: "pro", updatedAt: Date.now() }))),
+      async (url: string) => {
+        paths.push(new URL(url).pathname);
+        return Response.json({ error: "extract_failed", message: "x", fault: "service" }, { status: 503 });
+      }
+    );
+    expect(paths).toEqual(["/api/extract"]);
+    expect(monitor.retryCount).toBe(2);
+    expect(await errorNotices(t)).toEqual([]);
+  });
+});
+
+// The fault is the page's: the owner must still hear about it.
+test("a page that fails three times running still alerts its owner, once", async () => {
+  const unreachable = async () =>
+    Response.json({ error: "check_failed", message: "Could not reach the page. The URL may be invalid or the site may be down." }, { status: 500 });
+  const { t, id } = await checkAgainst(unreachable, { retryCount: 0 });
+  expect(await errorNotices(t)).toHaveLength(0);
+  await checkAgain(t, id);
+  expect(await errorNotices(t)).toHaveLength(0);
+  const third = await checkAgain(t, id);
+  expect(third.status).toBe("error");
+  expect(await errorNotices(t)).toHaveLength(1);
+});
+
+/** A paused monitor per site, each its own owner's, so the scheduler leaves them be. */
+async function fleetMonitors(t: ReturnType<typeof convexTest>, total: number) {
+  return t.run(async (ctx) => {
+    const ids = [];
+    for (let i = 0; i < total; i++) {
+      ids.push(
+        await ctx.db.insert("monitors", {
+          userId: `user_site${i}`, name: `S${i}`, url: `https://site${i}.test/`, prompt: "x", status: "paused", checkInterval: "1h",
+          matchCount: 0, createdAt: Date.now(), updatedAt: Date.now(),
+        })
+      );
+    }
+    return ids;
+  });
+}
+
+/** Past checks across the fleet, `failing` of `total` sites and owners failed, `ageMs` ago. */
+async function seedFleet(t: ReturnType<typeof convexTest>, failing: number, total: number, ageMs = 60_000) {
+  const ids = await fleetMonitors(t, total);
+  await t.run(async (ctx) => {
+    for (let i = 0; i < total; i++) {
+      await ctx.db.insert("fleetChecks", { host: `site${i}.test`, monitorId: ids[i]!, ok: i >= failing, at: Date.now() - ageMs });
+    }
+  });
+  return ids;
+}
+
+// What a scraper from before `fault` sends when its browser will not launch.
+const oldShapeFault = async () => Response.json({ error: "check_failed", message: "Check failed — please try again later." }, { status: 500 });
+
+/** One monitor a failure away from "error", checked once after `seed` runs. */
+async function checkAfter(seed: (t: ReturnType<typeof convexTest>) => Promise<void>, reply: (url: string) => Promise<Response> = oldShapeFault) {
+  vi.stubEnv("SCRAPER_URL", "https://scraper.test");
+  vi.stubEnv("SCRAPER_API_KEY", "key");
+  vi.stubGlobal("fetch", reply);
+  const t = convexTest(schema, modules);
+  t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
+  await seed(t);
+  const id = await t.run((ctx) =>
+    ctx.db.insert("monitors", {
+      userId: "user_1", name: "GPU", url: "https://shop.test/gpu", prompt: "in stock", status: "active", checkInterval: "1h",
+      schema: { items: [], matchConditions: {} }, matchCount: 0, checkCount: 5, retryCount: 2,
+      lastAiExtractAt: Date.now(), nextCheckAt: 0, createdAt: Date.now(), updatedAt: Date.now(),
+    })
+  );
+  await t.action(internal.scheduler.runScheduledChecks, {});
+  return { t, id, monitor: (await t.run((ctx) => ctx.db.get(id)))! };
+}
+
+// A scraper deployed before `fault` existed, or a fault it cannot see
+// (its own network, a starved CPU), fails every page at once with the
+// page's own kind of error. Only the spread across sites and owners shows
+// whose fault it is.
+describe("a fleet-wide failure", () => {
+  test("holds the failure: not counted, no owner alert, one operator alert", async () => {
+    const { t, monitor } = await checkAfter(async (t) => void await seedFleet(t, 10, 10));
+    expect(monitor.status).toBe("active");
+    expect(monitor.retryCount).toBe(2);
+    expect(monitor.lastError).toBeUndefined();
+    expect(monitor.deferredChecks).toBeUndefined();
+    expect(monitor.nextCheckAt! - Date.now()).toBeGreaterThan(4 * 60_000);
+    expect(await errorNotices(t)).toEqual([]);
+    expect(await operatorAlerts(t, /10 of 10 sites/)).toHaveLength(1);
+  });
+
+  test("does not hold one below the threshold", async () => {
+    const { t, monitor } = await checkAfter(async (t) => void await seedFleet(t, 7, 10));
+    expect(monitor.status).toBe("error");
+    expect(await errorNotices(t)).toHaveLength(1);
+    expect(await operatorAlerts(t, /sites/)).toEqual([]);
+  });
+
+  // Owners are read off the monitors, so this is the lookup working.
+  test("does not hold when every failing site is one user's", async () => {
+    const { monitor } = await checkAfter(async (t) => {
+      const ids = await seedFleet(t, 10, 10);
+      await t.run(async (ctx) => {
+        for (const id of ids) await ctx.db.patch(id, { userId: "user_big" });
+      });
+    });
+    expect(monitor.status).toBe("error");
+  });
+
+  test("forgets checks older than 5 minutes", async () => {
+    const { monitor } = await checkAfter(async (t) => void await seedFleet(t, 10, 10, 5 * 60_000 + 1_000));
+    expect(monitor.status).toBe("error");
+  });
+
+  test("sends one operator alert an hour while it lasts", async () => {
+    const { t, id } = await checkAfter(async (t) => void await seedFleet(t, 10, 10));
+    await checkAgain(t, id);
+    expect(await operatorAlerts(t, /sites/)).toHaveLength(1);
+  });
+
+  // A held failure must not be lost if the page really is dead: once the
+  // fleet works again, counting carries on from where it stopped.
+  test("releases when checks pass again, and counting resumes where it was", async () => {
+    let sites: Awaited<ReturnType<typeof seedFleet>> = [];
+    const { t, id } = await checkAfter(async (t) => void (sites = await seedFleet(t, 10, 10)));
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 3; i++) await ctx.db.insert("fleetChecks", { host: `site${i}.test`, monitorId: sites[i]!, ok: true, at: Date.now() });
+    });
+    const after = await checkAgain(t, id);
+    expect(after.retryCount).toBe(3);
+    expect(after.status).toBe("error");
+    expect(await errorNotices(t)).toHaveLength(1);
+  });
+
+  // Mostly dead pages, retried every 6 hours: on a quiet night they alone
+  // would read as the whole fleet failing.
+  test("leaves the recovery lane's checks out", async () => {
+    const { t } = await checkAgainst(oldShapeFault, { status: "error", retryCount: 3 });
+    expect(await t.run((ctx) => ctx.db.query("fleetChecks").collect())).toEqual([]);
+  });
+
+  test("each check is kept for the next run's judgement, and old ones are dropped", async () => {
+    const { t, id } = await checkAfter(async (t) => void (await seedFleet(t, 0, 1, 5 * 60_000 + 1_000)));
+    const rows = await t.run((ctx) => ctx.db.query("fleetChecks").collect());
+    expect(rows).toEqual([expect.objectContaining({ host: "shop.test", monitorId: id, ok: false })]);
   });
 });

@@ -3,7 +3,7 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { matchPageSegments, productExcerpt, segmentPage } from "@prowl/shared";
 import { PAGE_NOT_FOUND } from "@prowl/shared";
-import { FALLBACK_PROVIDER_ERROR, scrapeUrl } from "../services/scraper.js";
+import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/scraper.js";
 import { MAX_URL_LENGTH } from "../utils/url-validation.js";
 import { hashContent } from "../utils/content-hash.js";
 
@@ -59,6 +59,9 @@ export function slowLoadMessage(useProxy: boolean | undefined): string {
     ? "Page took too long to load, even through the proxy."
     : "Page took too long to load. The site may be slow or blocking automated access.";
 }
+
+/** For a check that failed on our side. The web app reads `fault`, not this. */
+export const SERVICE_FAULT_MESSAGE = "The checker had a fault of its own. Will retry automatically.";
 
 export const quickCheckRoutes = new Hono();
 
@@ -132,6 +135,10 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[quick-check] Failed for ${url}:`, message);
+
+    if (error instanceof ServiceFault) {
+      return c.json({ error: "check_failed", message: SERVICE_FAULT_MESSAGE, fault: "service" }, 503);
+    }
 
     const isTimeout = isTimeoutError(message);
     const isNavigation = message.includes("net::ERR_") || message.includes("Navigation failed");

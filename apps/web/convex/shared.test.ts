@@ -1,6 +1,9 @@
-import { expect, test } from "vitest";
+import { describe, expect, test } from "vitest";
 import {
   checkFailureKind,
+  fleetHold,
+  FLEET_ALERT_COOLDOWN_MS,
+  FLEET_WINDOW_MS,
   isPausedOrPausing,
   isProxyFloored,
   matchKey,
@@ -79,3 +82,63 @@ test("a scan with no start time is dated from the monitor's creation, not its la
   const legacy = { status: "scanning" as const, pauseAfterScan: true, createdAt: 0, updatedAt: now };
   expect(isPausedOrPausing(legacy, now)).toBe(false);
 });
+
+/**
+ * A fleet hold stops counting failures and sending error alerts for every
+ * monitor. Tripped by one user's dead pages it would hide real failures from
+ * everyone; never tripped, a scraper fault emails every owner.
+ */
+describe("fleet hold", () => {
+  /** One check per owner, each on its own host. */
+  const spread = (failing: number, total: number) =>
+    Array.from({ length: total }, (_, i) => ({ host: `site${i}.test`, userId: `user_${i}`, ok: i >= failing }));
+
+  test("holds when 8 of 10 sites and owners fail", () => {
+    expect(fleetHold(spread(8, 10)).held).toBe(true);
+  });
+
+  test("does not hold at 7 of 10", () => {
+    expect(fleetHold(spread(7, 10)).held).toBe(false);
+  });
+
+  test("needs 8 sites before it judges at all", () => {
+    expect(fleetHold(spread(7, 7)).held).toBe(false);
+    expect(fleetHold(spread(8, 8)).held).toBe(true);
+  });
+
+  test("needs 5 owners before it judges at all", () => {
+    const sites = (owners: number) =>
+      Array.from({ length: 10 }, (_, i) => ({ host: `site${i}.test`, userId: `user_${i % owners}`, ok: false }));
+    expect(fleetHold(sites(4)).held).toBe(false);
+    expect(fleetHold(sites(5)).held).toBe(true);
+  });
+
+  test("one user with many monitors on one dead site is one failing site and one failing owner", () => {
+    const dead = Array.from({ length: 40 }, () => ({ host: "dead.test", userId: "user_big", ok: false }));
+    expect(fleetHold([...dead, ...spread(0, 9)])).toMatchObject({ held: false, hosts: 10, failingHosts: 1 });
+  });
+
+  test("one user's many dead sites fail most sites but one owner", () => {
+    const dead = Array.from({ length: 20 }, (_, i) => ({ host: `dead${i}.test`, userId: "user_big", ok: false }));
+    expect(fleetHold([...dead, ...spread(0, 5)])).toMatchObject({ held: false, failingHosts: 20, failingOwners: 1 });
+  });
+
+  test("many owners on one dead site fail most owners but one site", () => {
+    const dead = Array.from({ length: 20 }, (_, i) => ({ host: "dead.test", userId: `user_dead${i}`, ok: false }));
+    expect(fleetHold([...dead, ...spread(0, 9)])).toMatchObject({ held: false, failingOwners: 20, failingHosts: 1 });
+  });
+
+  // Checks arrive oldest first. A site that failed and then worked is working.
+  test("releases once checks pass again", () => {
+    const failed = spread(10, 10);
+    const recovered = spread(0, 3);
+    expect(fleetHold(failed).held).toBe(true);
+    expect(fleetHold([...failed, ...recovered]).held).toBe(false);
+  });
+
+  test("looks back 5 minutes and alerts at most once an hour", () => {
+    expect(FLEET_WINDOW_MS).toBe(5 * 60_000);
+    expect(FLEET_ALERT_COOLDOWN_MS).toBe(60 * 60_000);
+  });
+});
+

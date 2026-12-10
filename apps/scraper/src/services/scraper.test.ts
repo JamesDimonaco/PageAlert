@@ -257,6 +257,22 @@ describe("scrapeUrl browser launch", () => {
       launch.mockRestore();
     }
   });
+
+  // Prod, 5/9/2026: a deps bump left no browser in the image and every
+  // check failed. That says nothing about the pages, so it must not read as
+  // their failure.
+  it("reports a browser that will not launch as the scraper's own fault", async () => {
+    vi.resetModules();
+    const fresh = await import("./scraper.js");
+    const launch = vi.spyOn(chromium, "launch").mockRejectedValue(new Error("browserType.launch: Executable doesn't exist at /ms-playwright/chromium"));
+    try {
+      const failure = fresh.scrapeUrl(`${base}/status/200`);
+      await expect(failure).rejects.toBeInstanceOf(fresh.ServiceFault);
+      await expect(failure).rejects.toThrow("Executable doesn't exist");
+    } finally {
+      launch.mockRestore();
+    }
+  });
 });
 
 describe("scrapeUrl size limit", () => {

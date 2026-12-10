@@ -5,6 +5,7 @@ const wanted = { title: "Corsair Vengeance 16GB", price: 179, url: "https://shop
 
 vi.mock("../services/scraper.js", () => ({
   FALLBACK_PROVIDER_ERROR: "Fallback provider",
+  ServiceFault: class ServiceFault extends Error {},
   scrapeUrl: vi.fn(async () => ({ text: "page", scrapedAt: "2026-11-14T00:00:00.000Z", blocked: false })),
 }));
 vi.mock("../services/extractor.js", () => ({
@@ -23,7 +24,7 @@ vi.mock("../services/extractor.js", () => ({
 }));
 
 const { extractRoutes } = await import("./extract.js");
-const { scrapeUrl } = await import("../services/scraper.js");
+const { scrapeUrl, ServiceFault } = await import("../services/scraper.js");
 
 describe("extract route", () => {
   // Every first scan, preview and full re-read comes through here, so the
@@ -51,5 +52,17 @@ describe("extract route", () => {
     });
     expect(res.status).toBe(404);
     expect(((await res.json()) as { message: string }).message).toMatch(/^Page not found \(HTTP 404\)/);
+  });
+
+  // The scheduler's third attempt on a paid plan comes through here.
+  it("marks a fault of the scraper's own as a service fault", async () => {
+    vi.mocked(scrapeUrl).mockRejectedValueOnce(new ServiceFault("browserType.launch: Executable doesn't exist"));
+    const res = await extractRoutes.request("/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: "https://shop.test/ram-list", prompt: "in stock" }),
+    });
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "extract_failed", fault: "service" });
   });
 });

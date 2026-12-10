@@ -6,6 +6,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { formatMinorUnits, formatSmsPrice, isProductMonitor, productItem, stockNotShownNote, type ExtractedItem } from "@prowl/shared";
 import { alertChannels, deliverAlert } from "./alerts";
+import { claimSlot } from "./admin";
 import {
   displayHost,
   isBlockedError,
@@ -30,6 +31,10 @@ import {
   isEmptyPageError,
   isSlowLoadError,
   isScraperUnreachable,
+  isScraperFault,
+  fleetHold,
+  FLEET_WINDOW_MS,
+  FLEET_ALERT_COOLDOWN_MS,
   scraperFailure,
   MAX_DEFERRED_CHECKS,
   WRONG_PAGE_HOLD_MS,
@@ -122,6 +127,8 @@ function detectChanges(previousItems: Record<string, unknown>[], currentItems: R
 }
 
 const MAX_CONCURRENT_CHECKS = 10;
+/** Rows read for the fleet hold. About 50 arrive in its window. */
+const FLEET_SAMPLE_CAP = 500;
 
 /** How long after creating a product its owner may still be on the progress screen. */
 const PRODUCT_SCAN_WATCHED_MS = 15 * 60 * 1000;
@@ -598,17 +605,72 @@ export const recordCheckResult = internalMutation({
  * Put a check off without recording an outcome, for one that never reached
  * the scraper. False once it has been put off MAX_DEFERRED_CHECKS times
  * running: the caller then records the failure.
+ *
+ * `hold` is for a failure that is ours for certain: a fault the scraper
+ * reports as its own, or a fleet hold. It has no limit and leaves the count
+ * alone, so the monitor carries on from where it was once checks work.
  */
 export const deferCheck = internalMutation({
-  args: { monitorId: v.id("monitors") },
-  handler: async (ctx, { monitorId }) => {
+  args: { monitorId: v.id("monitors"), hold: v.optional(v.boolean()) },
+  handler: async (ctx, { monitorId, hold }) => {
     const monitor = await ctx.db.get(monitorId);
     // Paused or parked while the check ran: leave it that way.
     if (!monitor || monitor.nextCheckAt === undefined || (monitor.status !== "active" && monitor.status !== "error")) return true;
+    if (hold) {
+      await ctx.db.patch(monitorId, { nextCheckAt: Date.now() + SCRAPER_UNREACHABLE_RETRY_MS });
+      return true;
+    }
     const deferredChecks = (monitor.deferredChecks ?? 0) + 1;
     if (deferredChecks > MAX_DEFERRED_CHECKS) return false;
     await ctx.db.patch(monitorId, { nextCheckAt: Date.now() + SCRAPER_UNREACHABLE_RETRY_MS, deferredChecks });
     return true;
+  },
+});
+
+/** Whether recent checks fail fleet-wide (see fleetHold), with the operator's alert when one is due. */
+export const checkFleetHold = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const recent = await ctx.db
+      .query("fleetChecks")
+      .withIndex("by_at", (q) => q.gte("at", Date.now() - FLEET_WINDOW_MS))
+      .order("desc")
+      .take(FLEET_SAMPLE_CAP);
+    recent.reverse();
+    // Sites alone first, as if each site were its own owner: owners cost a
+    // read of each monitor, so they are looked up only once sites fail.
+    if (!fleetHold(recent.map((r) => ({ host: r.host, userId: r.host, ok: r.ok }))).held) return { held: false, alert: null };
+    const owners = new Map<string, string>();
+    for (const r of recent) {
+      if (owners.has(r.monitorId)) continue;
+      const monitor = await ctx.db.get(r.monitorId);
+      if (monitor) owners.set(r.monitorId, monitor.userId);
+    }
+    const state = fleetHold(
+      recent.flatMap((r) => (owners.has(r.monitorId) ? [{ host: r.host, userId: owners.get(r.monitorId)!, ok: r.ok }] : []))
+    );
+    if (!state.held) return { held: false, alert: null };
+    const send = await claimSlot(ctx, "admin:fleet-hold", FLEET_ALERT_COOLDOWN_MS);
+    return {
+      held: true,
+      alert: send
+        ? `PageAlert: checks are failing across the fleet: ${state.failingHosts} of ${state.hosts} sites and ${state.failingOwners} of ${state.owners} owners in the last 5 minutes. Failures are put off, not counted, and no owner is alerted until checks pass again.`
+        : null,
+    };
+  },
+});
+
+/** Keeps this run's checks for the next run's fleet hold, and drops those past its window. */
+export const recordFleetChecks = internalMutation({
+  args: { checks: v.array(v.object({ host: v.string(), monitorId: v.id("monitors"), ok: v.boolean() })) },
+  handler: async (ctx, { checks }) => {
+    const now = Date.now();
+    for (const check of checks) await ctx.db.insert("fleetChecks", { ...check, at: now });
+    const old = await ctx.db
+      .query("fleetChecks")
+      .withIndex("by_at", (q) => q.lt("at", now - FLEET_WINDOW_MS))
+      .take(100);
+    for (const row of old) await ctx.db.delete(row._id);
   },
 });
 
@@ -636,10 +698,17 @@ export const runScheduledChecks = internalAction({
       );
     }
 
+    const fleet = await ctx.runMutation(internal.scheduler.checkFleetHold, {});
+    if (fleet.alert) await ctx.scheduler.runAfter(0, internal.admin.notify, { text: fleet.alert });
+
     // Run checks concurrently (up to MAX_CONCURRENT_CHECKS)
     const results = await Promise.allSettled(
       monitors.map(async (monitor) => {
         const startTime = Date.now();
+        // The recovery lane is left out: it is mostly dead pages, retried
+        // every 6 hours, and would read as a fleet failure on a quiet night.
+        const sample = (ok: boolean) =>
+          monitor.status === "active" ? { host: displayHost(monitor.url), monitorId: monitor._id, ok } : null;
         // The recovery lane keeps counting past MAX_RETRIES. Cap it here: the
         // scraper rejects retryAttempt > 10 with a 400, which would park the
         // monitor for good, and forceFullExtract below keys off the exact value.
@@ -796,6 +865,7 @@ export const runScheduledChecks = internalAction({
               });
             }
           }
+          return sample(true);
         } catch (e) {
           const msg = e instanceof Error ? e.message : "Unknown error";
           console.error(`[scheduler] Monitor ${monitor._id} failed:`, msg);
@@ -804,7 +874,19 @@ export const runScheduledChecks = internalAction({
           // page, so it costs the monitor no retry and sends no alert. The
           // health poll (admin.checkScraperHealth) tells us if it lasts.
           if (isScraperUnreachable(msg) && (await ctx.runMutation(internal.scheduler.deferCheck, { monitorId: monitor._id }))) {
-            return;
+            return null;
+          }
+          // The scraper says the fault is its own, so it can last as long as
+          // a bad deploy does. Put off without limit; the operator hears.
+          if (isScraperFault(msg)) {
+            await ctx.runMutation(internal.scheduler.deferCheck, { monitorId: monitor._id, hold: true });
+            const send = await ctx.runMutation(internal.admin.claimAlertSlot, { key: "admin:scraper-fault", minIntervalMs: 60 * 60 * 1000 });
+            if (send) {
+              await ctx.scheduler.runAfter(0, internal.admin.notify, {
+                text: `PageAlert: the scraper reports a fault of its own. Checks are put off, not counted. ${msg.slice(0, 300)}`,
+              });
+            }
+            return null;
           }
 
           const isTimeout =
@@ -860,6 +942,11 @@ export const runScheduledChecks = internalAction({
             blockReason: isBlocked ? msg.slice(0, 200) : undefined,
             strategy: failStrategy,
           }).catch(() => {});
+
+          if (fleet.held) {
+            await ctx.runMutation(internal.scheduler.deferCheck, { monitorId: monitor._id, hold: true });
+            return sample(false);
+          }
 
           // Notify once, on the transition into error. Recovery-lane retries
           // keep failing with retryCount past MAX_RETRIES and must stay quiet.
@@ -1048,9 +1135,14 @@ export const runScheduledChecks = internalAction({
               }
             }
           }
+          return sample(false);
         }
       })
     );
+
+    await ctx.runMutation(internal.scheduler.recordFleetChecks, {
+      checks: results.flatMap((r) => (r.status === "fulfilled" && r.value ? [r.value] : [])),
+    });
 
     const succeeded = results.filter((r) => r.status === "fulfilled").length;
     const failed = results.filter((r) => r.status === "rejected").length;
