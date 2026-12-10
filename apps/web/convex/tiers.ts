@@ -154,6 +154,10 @@ export const grantPass = internalMutation({
 
     if (existing) {
       await ctx.db.patch(existing._id, patch);
+      // A lapsed higher grant the sweep has not reached: live again, it never will.
+      if (TIER_RANK[tier] < TIER_RANK[existing.tier]) {
+        await ctx.scheduler.runAfter(0, internal.admin.slowMonitors, { userId: args.userId });
+      }
     } else {
       await ctx.db.insert("userTiers", { userId: args.userId, ...patch });
     }
@@ -322,8 +326,9 @@ export const update = internalMutation({
       const sameSubscription =
         args.polarSubscriptionId != null && args.polarSubscriptionId === existing.polarSubscriptionId;
       const keepCancellation = sameSubscription && args.tier === existing.tier;
+      const tier = keepGrant ? existing.tier : args.tier;
       const patch: Record<string, unknown> = {
-        tier: keepGrant ? existing.tier : args.tier,
+        tier,
         ...(keepCancellation ? {} : { cancelledAt: undefined, periodEnd: undefined }),
         grantUntil: keepGrant ? existing.grantUntil : undefined,
         grantSource: keepGrant ? existing.grantSource : undefined,
@@ -340,6 +345,12 @@ export const update = internalMutation({
         patch.subscriptionModifiedAt = undefined;
       }
       await ctx.db.patch(existing._id, patch);
+      // Against the stored tier, not the effective one: a lapsed grant the
+      // daily sweep has not reached still has its fast monitors, and this
+      // write clears the grantUntil the sweep finds it by.
+      if (TIER_RANK[tier] < TIER_RANK[existing.tier]) {
+        await ctx.scheduler.runAfter(0, internal.admin.slowMonitors, { userId: args.userId });
+      }
       const liveGrant = !!existing.grantUntil && existing.grantUntil > Date.now();
       await announce(ctx, args.userId, {
         before: effectiveTier(existing, Date.now()),
