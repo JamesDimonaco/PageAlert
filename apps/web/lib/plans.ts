@@ -110,10 +110,13 @@ export function buildOffersJsonLd() {
 }
 
 /**
- * The name shown for a user's plan. A bought pass is not a trial, so only an
- * admin grant says "trial".
+ * The name shown for a user's plan. A live grant says "trial" unless it is a
+ * bought pass. A grant from before grantSource has none and is an admin trial.
  */
-export function planLabel(tier: TierName, grantSource: "admin" | "pass" | null): string {
+export function planLabel(
+  tier: TierName,
+  grant?: { grantUntil: number | null; grantSource: "admin" | "pass" | null }
+): string {
   const name = PLANS.find((p) => (p.slug ?? "free") === tier)?.name ?? tier;
-  return grantSource === "admin" && tier !== "free" ? `${name} trial` : name;
+  return grant?.grantUntil && grant.grantSource !== "pass" && tier !== "free" ? `${name} trial` : name;
 }

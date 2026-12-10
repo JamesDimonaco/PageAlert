@@ -213,6 +213,13 @@ export const getMonitorsDue = internalQuery({
 });
 
 /**
+ * Stuck scans released per run. Each is due at once and sorts ahead of every
+ * check that falls due later, so a backlog takes at most 4 of the
+ * scheduler's 10 checks a minute.
+ */
+const MAX_RELEASES_PER_RUN = 20;
+
+/**
  * Hand scans the browser abandoned back to the scheduler. A scan runs in the
  * user's tab, and getMonitorsDue never picks "scanning", so a closed tab
  * left the monitor unchecked for good. Ends the scan as saveScanResult
@@ -224,15 +231,22 @@ export const releaseStuckScans = internalMutation({
   handler: async (ctx) => {
     const now = Date.now();
     const scanning = await ctx.db.query("monitors").withIndex("by_status", (q) => q.eq("status", "scanning")).take(200);
-    for (const m of scanning) {
-      // Legacy anonymous scans have no due time and must not gain one.
-      if (m.isAnonymous || !scanStuck(m, now)) continue;
-      await ctx.db.patch(
-        m._id,
-        m.pauseAfterScan
-          ? { status: "paused", pauseAfterScan: undefined, updatedAt: now }
-          : { status: "active", nextCheckAt: now, updatedAt: now }
-      );
+    // Legacy anonymous scans have no due time and must not gain one.
+    const stuck = scanning.filter((m) => !m.isAnonymous && scanStuck(m, now)).slice(0, MAX_RELEASES_PER_RUN);
+    for (const m of stuck) {
+      if (m.pauseAfterScan) {
+        await ctx.db.patch(m._id, { status: "paused", pauseAfterScan: undefined, updatedAt: now });
+        continue;
+      }
+      await ctx.db.patch(m._id, {
+        status: "active",
+        nextCheckAt: now,
+        updatedAt: now,
+        // No due time means the Retry was on a parked monitor. Same reasoning
+        // as the resume in monitors.ts: with its spent budget, the next
+        // failure re-parks it and sends another "checks stopped" email.
+        ...(m.nextCheckAt === undefined ? { retryCount: 0, proxyBlockCount: 0 } : {}),
+      });
     }
   },
 });

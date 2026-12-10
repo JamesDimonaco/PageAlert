@@ -39,7 +39,7 @@ export function Navbar() {
   const pathname = usePathname();
   const { open: openCreate } = useCreateMonitor();
   const { user, signOut } = useAuth();
-  const { tier, grantSource } = useTier();
+  const { tier, grantUntil, grantSource } = useTier();
   const isAdmin = useQuery(api.admin.isAdmin) === true;
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const { theme, setTheme } = useTheme();
@@ -91,7 +91,7 @@ export function Navbar() {
                 ? "bg-primary/10 text-primary border-primary/20"
                 : "bg-muted text-muted-foreground border-border/50"
           }`}>
-            {planLabel(tier, grantSource)}
+            {planLabel(tier, { grantUntil, grantSource })}
           </Badge>
 
           <NotificationBell />
@@ -116,7 +116,7 @@ export function Navbar() {
                           ? "bg-amber-500/10 text-warning border-amber-500/20"
                           : "bg-primary/10 text-primary border-primary/20"
                       }`}>
-                        {planLabel(tier, null)}
+                        {planLabel(tier)}
                       </Badge>
                     )}
                   </div>

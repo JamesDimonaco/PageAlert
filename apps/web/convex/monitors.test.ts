@@ -5,7 +5,7 @@ import schema from "./schema";
 import { api, components, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
 import crons from "./crons";
-import { MAX_RETRIES } from "./shared";
+import { MAX_NEVER_SUCCEEDED_RETRIES, MAX_PROXY_BLOCKS, MAX_RETRIES } from "./shared";
 
 const modules = import.meta.glob("./**/*.*s");
 const betterAuthModules = import.meta.glob("./betterAuth/**/*.*s");
@@ -242,6 +242,69 @@ test("a scan stuck for over 15 minutes goes back to the scheduler, and one insid
   expect(paused?.status).toBe("paused");
   expect(paused?.pauseAfterScan).toBeUndefined();
   expect(anon?.status).toBe("scanning");
+});
+
+// A laptop that wakes with the tab still open reports the scan it lost as
+// failed. By then the scheduler has the monitor, and that report would put a
+// working monitor in the error lane for six hours.
+test("a late error from an abandoned scan leaves the released monitor alone", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run((ctx) => ctx.db.patch(id, { scanStartedAt: Date.now() - 16 * 60_000 }));
+  await t.mutation(internal.scheduler.releaseStuckScans, {});
+
+  expect(await owner.mutation(api.monitors.saveScanError, { id, error: "Failed to fetch" })).toBe("active");
+  const monitor = await t.run((ctx) => ctx.db.get(id));
+  expect(monitor).toMatchObject({ status: "active", retryCount: 0 });
+  expect(monitor?.lastError).toBeUndefined();
+});
+
+// A parked monitor has spent its retry budget. Released with it, the first
+// failed check parks it again and sends a second "checks stopped" email.
+test("a stuck Retry on a parked monitor comes back with a fresh retry budget", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const parked = await owner.mutation(api.monitors.create, { ...MONITOR, name: "Parked" });
+  const failing = await owner.mutation(api.monitors.create, { ...MONITOR, name: "Failing" });
+  await t.run(async (ctx) => {
+    const stuck = { scanStartedAt: Date.now() - 16 * 60_000, retryCount: MAX_NEVER_SUCCEEDED_RETRIES, proxyBlockCount: MAX_PROXY_BLOCKS };
+    await ctx.db.patch(parked, { ...stuck, nextCheckAt: undefined });
+    // Still on the recovery lane when Retry was pressed: its count stands.
+    await ctx.db.patch(failing, stuck);
+  });
+
+  await t.mutation(internal.scheduler.releaseStuckScans, {});
+
+  expect(await t.run((ctx) => ctx.db.get(parked))).toMatchObject({ status: "active", retryCount: 0, proxyBlockCount: 0 });
+  expect((await t.run((ctx) => ctx.db.get(failing)))?.retryCount).toBe(MAX_NEVER_SUCCEEDED_RETRIES);
+  const failed = { monitorId: parked, hasNewMatches: false, matchCount: 0, totalItems: 0, matches: [], error: "Something broke" };
+  expect(await t.mutation(internal.scheduler.recordCheckResult, failed)).toMatchObject({ parked: false });
+});
+
+// Every release is due at once and sorts ahead of each check that falls due
+// later. The scheduler runs 10 checks a minute, so a backlog released in one
+// go would hold up everyone's checks, and email its owners in one burst.
+test("a backlog of stuck scans is released 20 a run, oldest first", async () => {
+  const t = setup();
+  const ids = await t.run(async (ctx) => {
+    const made = [];
+    for (let i = 0; i < 21; i++) {
+      made.push(
+        await ctx.db.insert("monitors", {
+          ...MONITOR, userId: "user_1", status: "scanning", scanStartedAt: 0, matchCount: 0, createdAt: 0, updatedAt: 0,
+        })
+      );
+    }
+    return made;
+  });
+  const statuses = () => t.run((ctx) => Promise.all(ids.map(async (id) => (await ctx.db.get(id))?.status)));
+
+  await t.mutation(internal.scheduler.releaseStuckScans, {});
+  expect(await statuses()).toEqual([...Array(20).fill("active"), "scanning"]);
+
+  await t.mutation(internal.scheduler.releaseStuckScans, {});
+  expect(await statuses()).toEqual(Array(21).fill("active"));
 });
 
 test("stuck scans are released every 5 minutes", () => {
