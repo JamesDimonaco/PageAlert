@@ -1,4 +1,4 @@
-import { HISTORY_WINDOW_DAYS } from "@prowl/shared";
+import { HISTORY_WINDOW_DAYS, type TierName } from "@prowl/shared";
 
 export interface PlanFeature {
   text: string;
@@ -107,4 +107,13 @@ export function buildOffersJsonLd() {
       ...(plan.period === "once" && { billingDuration: "P30D" }),
     },
   }));
+}
+
+/**
+ * The name shown for a user's plan. A bought pass is not a trial, so only an
+ * admin grant says "trial".
+ */
+export function planLabel(tier: TierName, grantSource: "admin" | "pass" | null): string {
+  const name = PLANS.find((p) => (p.slug ?? "free") === tier)?.name ?? tier;
+  return grantSource === "admin" && tier !== "free" ? `${name} trial` : name;
 }
