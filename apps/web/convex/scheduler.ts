@@ -127,6 +127,17 @@ function detectChanges(previousItems: Record<string, unknown>[], currentItems: R
 }
 
 const MAX_CONCURRENT_CHECKS = 10;
+
+/**
+ * How late the oldest due check may run before the operator hears. Every
+ * slot full is normal for a busy minute. The oldest due monitor is always
+ * picked first, so one 15 minutes late means 15 full minutes running.
+ */
+const DISPATCH_LATE_ALERT_MS = 15 * 60_000;
+/** A backlog does not clear in an hour, and a ping every hour says nothing new. */
+const DISPATCH_LATE_COOLDOWN_MS = 6 * 60 * 60_000;
+/** Due monitors counted for the alert. Each read is a whole monitor document. */
+const BACKLOG_COUNT_CAP = 500;
 /** Rows read for the fleet hold. About 50 arrive in its window. */
 const FLEET_SAMPLE_CAP = 500;
 
@@ -674,6 +685,22 @@ export const recordFleetChecks = internalMutation({
   },
 });
 
+/** The backlog, when the oldest due check is DISPATCH_LATE_ALERT_MS late and no alert went out in the cooldown. */
+export const claimDispatchLateAlert = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const due = () =>
+      ctx.db
+        .query("monitors")
+        .withIndex("by_status_nextCheckAt", (q) => q.eq("status", "active").gte("nextCheckAt", 0).lte("nextCheckAt", now));
+    const oldest = await due().first();
+    if (!oldest || now - oldest.nextCheckAt! < DISPATCH_LATE_ALERT_MS) return null;
+    if (!(await claimSlot(ctx, "admin:dispatch-late", DISPATCH_LATE_COOLDOWN_MS))) return null;
+    return { due: (await due().take(BACKLOG_COUNT_CAP)).length, lateMs: now - oldest.nextCheckAt! };
+  },
+});
+
 /** The main scheduler action — called by cron */
 export const runScheduledChecks = internalAction({
   args: {},
@@ -696,6 +723,13 @@ export const runScheduledChecks = internalAction({
       console.warn(
         `[scheduler] dispatch saturated at ${MAX_CONCURRENT_CHECKS}/min — checks are running late`
       );
+      const late = await ctx.runMutation(internal.scheduler.claimDispatchLateAlert, {});
+      if (late) {
+        const count = late.due >= BACKLOG_COUNT_CAP ? `${late.due}+` : String(late.due);
+        await ctx.scheduler.runAfter(0, internal.admin.notify, {
+          text: `PageAlert: checks are running late. ${count} monitors are due, the oldest ${Math.floor(late.lateMs / 60_000)} minutes overdue. The scheduler sends ${MAX_CONCURRENT_CHECKS} a minute.`,
+        });
+      }
     }
 
     const fleet = await ctx.runMutation(internal.scheduler.checkFleetHold, {});

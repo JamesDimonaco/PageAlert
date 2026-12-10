@@ -1855,3 +1855,61 @@ describe("a fleet-wide failure", () => {
     expect(rows).toEqual([expect.objectContaining({ host: "shop.test", monitorId: id, ok: false })]);
   });
 });
+
+/** `count` active monitors due, the oldest `lateMs` overdue. */
+async function seedBacklog(count: number, lateMs: number) {
+  const t = convexTest(schema, modules);
+  t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
+  await t.run(async (ctx) => {
+    for (let i = 0; i < count; i++) {
+      await ctx.db.insert("monitors", {
+        userId: `user_${i}`, name: `M${i}`, url: `https://site${i}.test/`, prompt: "x", status: "active", checkInterval: "5m",
+        schema: { items: [], matchConditions: {} }, matchCount: 0, checkCount: 5, lastAiExtractAt: Date.now(),
+        nextCheckAt: Date.now() - lateMs + i * 1_000, createdAt: Date.now(), updatedAt: Date.now(),
+      });
+    }
+  });
+  return t;
+}
+
+// The scheduler sends 10 checks a minute. One busy minute is normal; a queue
+// that stays longer than that makes every user's checks late, silently.
+describe("a scheduler that cannot keep up", () => {
+  test("tells the operator once the oldest due check is 15 minutes late", async () => {
+    const t = await seedBacklog(11, 15 * 60_000);
+    const alert = await t.mutation(internal.scheduler.claimDispatchLateAlert, {});
+    expect(alert).toMatchObject({ due: 11 });
+    expect(alert!.lateMs).toBeGreaterThanOrEqual(15 * 60_000);
+  });
+
+  test("says nothing while it is under 15 minutes late", async () => {
+    const t = await seedBacklog(11, 15 * 60_000 - 5_000);
+    expect(await t.mutation(internal.scheduler.claimDispatchLateAlert, {})).toBeNull();
+  });
+
+  test("says it at most once every 6 hours", async () => {
+    const t = await seedBacklog(11, 20 * 60_000);
+    expect(await t.mutation(internal.scheduler.claimDispatchLateAlert, {})).not.toBeNull();
+    expect(await t.mutation(internal.scheduler.claimDispatchLateAlert, {})).toBeNull();
+    await t.run(async (ctx) => {
+      const slot = await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", "admin:dispatch-late")).unique();
+      await ctx.db.patch(slot!._id, { value: Date.now() - 6 * 60 * 60_000 + 60_000 });
+    });
+    expect(await t.mutation(internal.scheduler.claimDispatchLateAlert, {})).toBeNull();
+    await t.run(async (ctx) => {
+      const slot = await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", "admin:dispatch-late")).unique();
+      await ctx.db.patch(slot!._id, { value: Date.now() - 6 * 60 * 60_000 });
+    });
+    expect(await t.mutation(internal.scheduler.claimDispatchLateAlert, {})).not.toBeNull();
+  });
+
+  test("a run that fills every slot sends the backlog and how late it is", async () => {
+    vi.stubEnv("SCRAPER_URL", "https://scraper.test");
+    vi.stubEnv("SCRAPER_API_KEY", "key");
+    vi.stubGlobal("fetch", async () => Response.json({ accessible: true, contentHash: "page", candidates: [], totalEntries: 3 }));
+    const t = await seedBacklog(12, 20 * 60_000);
+    await t.action(internal.scheduler.runScheduledChecks, {});
+    expect(await operatorAlerts(t, /12 monitors are due.*20 minutes/)).toHaveLength(1);
+  });
+});
+
