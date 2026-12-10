@@ -1243,3 +1243,22 @@ test("a Sprint pass holder has nothing revoked and no alert", async () => {
   expect(polar.revokes()).toEqual([]);
   expect(await adminAlerts(t, "Polar")).toBe(0);
 });
+
+// Polar listing the subscription but refusing the revoke is not done: it must
+// be retried, not reported as cancelled.
+test("a revoke Polar refuses is retried rather than taken as done", async () => {
+  const t = withAuth();
+  const email = "subscriber@example.test";
+  const userId = await seedCustomer(t, email, SUBSCRIBER);
+  const polar = stubPolar({ active: ["sub_live"], fail: (call) => call === 2 });
+
+  await t.withIdentity({ subject: userId, email }).mutation(api.account.deleteAccount, {});
+  await settle(t);
+
+  expect(polar.revokes()).toEqual([
+    "https://sandbox-api.polar.sh/v1/subscriptions/sub_live",
+    "https://sandbox-api.polar.sh/v1/subscriptions/sub_live",
+  ]);
+  expect(await adminAlerts(t, "Could not cancel the Polar subscription")).toBe(1);
+  expect(await adminAlerts(t, "now cancelled")).toBe(1);
+});
