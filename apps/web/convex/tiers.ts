@@ -663,13 +663,19 @@ async function fetchActiveSubscriptions(token: string): Promise<PolarSubscriptio
 export const REVOKE_RETRY_DELAYS_MS = [5 * 60_000, 60 * 60_000];
 
 /**
+ * The statuses Polar may still charge. Its `active=true` filter leaves out
+ * past_due, where it goes on retrying the failed payment.
+ */
+const BILLABLE_STATUSES = ["trialing", "active", "past_due"];
+
+/**
  * Ends a deleted account's Polar subscriptions now, not at period end: the
  * account that would use the rest of the period no longer exists. Polar's
  * revoke refunds nothing.
  *
- * Asks Polar which subscriptions are live rather than trusting the row's id,
- * which a missed webhook can leave stale. Already-revoked ones drop out of
- * that list, so a retry never revokes twice.
+ * Asks Polar what the customer holds rather than trusting the row's id, which
+ * a missed webhook can leave stale. A revoked subscription is no longer
+ * billable, so a retry never revokes twice.
  *
  * The account is already gone when this runs, so a failure cannot stop the
  * deletion. It retries, and the operator hears on the first failure, on the
@@ -684,12 +690,22 @@ export const revokeOnDelete = internalAction({
       if (!token) throw new Error("POLAR_ACCESS_TOKEN not set");
       const headers = { Authorization: `Bearer ${token}` };
       const list = await fetch(
-        `${polarBase()}/v1/subscriptions/?customer_id=${encodeURIComponent(customerId)}&active=true&limit=100`,
+        `${polarBase()}/v1/subscriptions/?customer_id=${encodeURIComponent(customerId)}&limit=${POLAR_PAGE}`,
         { headers, signal: AbortSignal.timeout(20_000) },
       );
       if (!list.ok) throw new Error(`list: HTTP ${list.status}`);
-      const { items = [] } = (await list.json()) as { items?: { id: string }[] };
-      for (const { id } of items) {
+      const { items } = (await list.json()) as {
+        items?: { id: string; status?: string; customer_id?: string }[];
+      };
+      if (!Array.isArray(items)) throw new Error("list: no items in response");
+      // Only Polar's filter stands between this loop and every subscription
+      // in the organisation, so its answer is checked before anything is revoked.
+      const strangers = items.filter((sub) => sub.customer_id !== customerId);
+      if (strangers.length) {
+        throw new Error(`list: ${strangers.length} subscription(s) of another customer, revoked nothing`);
+      }
+      for (const { id, status } of items) {
+        if (!status || !BILLABLE_STATUSES.includes(status)) continue;
         const res = await fetch(`${polarBase()}/v1/subscriptions/${encodeURIComponent(id)}`, {
           method: "DELETE",
           headers,
@@ -907,7 +923,7 @@ export const reconcile = internalAction({
         continue;
       }
       const currentTier = current.tier;
-      const isLinked = current?.subscriptionId === sub.id;
+      const isLinked = current.subscriptionId === sub.id;
       let rowRewrittenThisRun = false;
 
       // Live Polar state is by definition current, so it carries the freshest
@@ -948,7 +964,7 @@ export const reconcile = internalAction({
         // number is what the decision to enable this rests on.
         if (!dryRun) rowRewrittenThisRun = true;
         outcome.push(label);
-        if (current?.liveGrant) {
+        if (current.liveGrant) {
           grantsReplaced.push(
             `${userId}: ${current.liveGrant.source ?? "unknown"} grant to ` +
               `${displayDate(current.liveGrant.until)} replaced by ${tier} subscription`,
@@ -961,8 +977,8 @@ export const reconcile = internalAction({
       // keeps "would fix N" honest about what a live run would actually do.
       if (
         isStaleSubscriptionEvent({
-          storedSubscriptionId: current?.subscriptionId ?? undefined,
-          storedModifiedAt: current?.modifiedAt ?? undefined,
+          storedSubscriptionId: current.subscriptionId ?? undefined,
+          storedModifiedAt: current.modifiedAt ?? undefined,
           incomingSubscriptionId: sub.id,
           incomingModifiedAt: ordering.subscriptionModifiedAt,
         })
@@ -999,8 +1015,8 @@ export const reconcile = internalAction({
       const cancellation = cancellationAction({
         polarCancelAtPeriodEnd: sub.cancel_at_period_end === true,
         polarPeriodEndMs: rawEnd,
-        rowIsCancelled: !!current?.isCancelled,
-        rowPeriodEndMs: current?.periodEnd ?? undefined,
+        rowIsCancelled: !!current.isCancelled,
+        rowPeriodEndMs: current.periodEnd ?? undefined,
         rowRewrittenThisRun,
       });
 

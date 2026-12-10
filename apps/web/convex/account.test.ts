@@ -1124,11 +1124,16 @@ test("a deleted account cannot consume a scan into a new tier row", async () => 
 // Billing
 // ---------------------------------------------------------------------------
 
+type PolarSub = { id: string; status: string; customer_id: string };
+
+/** A subscription the leaving customer is being billed for. */
+const live = (id: string): PolarSub => ({ id, status: "active", customer_id: "cus_leaving" });
+
 /**
- * A Polar API stand-in. Lists `active` as the customer's live subscriptions
- * and answers each request with `status`, unless `fail` says this call fails.
+ * A Polar API stand-in. Lists `subs` whatever is asked, and answers every
+ * request with 200 unless `fail` says this call fails.
  */
-function stubPolar(opts: { active?: string[]; fail?: (call: number) => boolean } = {}) {
+function stubPolar(opts: { subs?: PolarSub[]; body?: unknown; fail?: (call: number) => boolean } = {}) {
   vi.stubEnv("POLAR_ACCESS_TOKEN", "polar_test");
   const calls: { method: string; url: string }[] = [];
   vi.stubGlobal(
@@ -1137,7 +1142,7 @@ function stubPolar(opts: { active?: string[]; fail?: (call: number) => boolean }
       calls.push({ method: init?.method ?? "GET", url });
       if (opts.fail?.(calls.length)) return new Response("unavailable", { status: 503 });
       if (init?.method === "DELETE") return Response.json({ status: "canceled" });
-      return Response.json({ items: (opts.active ?? []).map((id) => ({ id })), pagination: { max_page: 1 } });
+      return Response.json(opts.body ?? { items: opts.subs ?? [], pagination: { max_page: 1 } });
     }),
   );
   return {
@@ -1162,13 +1167,13 @@ test("deleting a subscriber's account revokes their subscription once, by its id
   const t = withAuth();
   const email = "subscriber@example.test";
   const userId = await seedCustomer(t, email, SUBSCRIBER);
-  const polar = stubPolar({ active: ["sub_live"] });
+  const polar = stubPolar({ subs: [live("sub_live")] });
 
   await t.withIdentity({ subject: userId, email }).mutation(api.account.deleteAccount, {});
   await settle(t);
 
   expect(polar.lists().map((c) => c.url)).toEqual([
-    "https://sandbox-api.polar.sh/v1/subscriptions/?customer_id=cus_leaving&active=true&limit=100",
+    "https://sandbox-api.polar.sh/v1/subscriptions/?customer_id=cus_leaving&limit=100",
   ]);
   expect(polar.revokes()).toEqual(["https://sandbox-api.polar.sh/v1/subscriptions/sub_live"]);
   expect(await authRowsLeft(t, userId)).toEqual({ user: false, session: false, account: false });
@@ -1185,7 +1190,7 @@ test("when Polar is down the account is still deleted, the revoke is retried, an
   const t = withAuth();
   const email = "subscriber@example.test";
   const userId = await seedCustomer(t, email, SUBSCRIBER);
-  const polar = stubPolar({ active: ["sub_live"], fail: () => true });
+  const polar = stubPolar({ subs: [live("sub_live")], fail: () => true });
 
   await t.withIdentity({ subject: userId, email }).mutation(api.account.deleteAccount, {});
   await settle(t);
@@ -1201,7 +1206,7 @@ test("a revoke that succeeds on retry tells the operator it is done", async () =
   const t = withAuth();
   const email = "subscriber@example.test";
   const userId = await seedCustomer(t, email, SUBSCRIBER);
-  const polar = stubPolar({ active: ["sub_live"], fail: (call) => call === 1 });
+  const polar = stubPolar({ subs: [live("sub_live")], fail: (call) => call === 1 });
 
   await t.withIdentity({ subject: userId, email }).mutation(api.account.deleteAccount, {});
   await settle(t);
@@ -1234,7 +1239,7 @@ test("a Sprint pass holder has nothing revoked and no alert", async () => {
   const userId = await seedCustomer(t, email, {
     tier: "sprint", grantUntil: NOW + 86_400_000, grantSource: "pass", polarCustomerId: "cus_sprint",
   });
-  const polar = stubPolar({ active: [] });
+  const polar = stubPolar({ subs: [] });
 
   await t.withIdentity({ subject: userId, email }).mutation(api.account.deleteAccount, {});
   await settle(t);
@@ -1250,7 +1255,7 @@ test("a revoke Polar refuses is retried rather than taken as done", async () => 
   const t = withAuth();
   const email = "subscriber@example.test";
   const userId = await seedCustomer(t, email, SUBSCRIBER);
-  const polar = stubPolar({ active: ["sub_live"], fail: (call) => call === 2 });
+  const polar = stubPolar({ subs: [live("sub_live")], fail: (call) => call === 2 });
 
   await t.withIdentity({ subject: userId, email }).mutation(api.account.deleteAccount, {});
   await settle(t);
@@ -1261,4 +1266,65 @@ test("a revoke Polar refuses is retried rather than taken as done", async () => 
   ]);
   expect(await adminAlerts(t, "Could not cancel the Polar subscription")).toBe(1);
   expect(await adminAlerts(t, "now cancelled")).toBe(1);
+});
+
+/**
+ * The list is filtered by customer on Polar's side. If that filter were ever
+ * dropped or renamed, the answer would be every subscription in the
+ * organisation, and revoking those would cancel customers who never left.
+ */
+test("a subscription Polar lists for another customer is never revoked", async () => {
+  const t = withAuth();
+  const email = "subscriber@example.test";
+  const userId = await seedCustomer(t, email, SUBSCRIBER);
+  const polar = stubPolar({
+    subs: [live("sub_live"), { id: "sub_stranger", status: "active", customer_id: "cus_staying" }],
+  });
+
+  await t.withIdentity({ subject: userId, email }).mutation(api.account.deleteAccount, {});
+  await settle(t);
+
+  expect(polar.revokes()).toEqual([]);
+  expect(await adminAlerts(t, "another customer")).toBe(2);
+  expect(await adminAlerts(t, "cancel it by hand in Polar (customer cus_leaving)")).toBe(1);
+});
+
+// Polar goes on retrying a failed payment, so a past_due subscription can
+// still charge the card. One that has already ended cannot, and Polar refuses
+// to revoke it twice.
+test("a past_due subscription is revoked, and one that has already ended is left alone", async () => {
+  const t = withAuth();
+  const email = "subscriber@example.test";
+  const userId = await seedCustomer(t, email, SUBSCRIBER);
+  const polar = stubPolar({
+    subs: [
+      { id: "sub_past_due", status: "past_due", customer_id: "cus_leaving" },
+      { id: "sub_trialing", status: "trialing", customer_id: "cus_leaving" },
+      { id: "sub_ended", status: "canceled", customer_id: "cus_leaving" },
+      { id: "sub_unpaid", status: "unpaid", customer_id: "cus_leaving" },
+    ],
+  });
+
+  await t.withIdentity({ subject: userId, email }).mutation(api.account.deleteAccount, {});
+  await settle(t);
+
+  expect(polar.revokes()).toEqual([
+    "https://sandbox-api.polar.sh/v1/subscriptions/sub_past_due",
+    "https://sandbox-api.polar.sh/v1/subscriptions/sub_trialing",
+  ]);
+  expect(await adminAlerts(t, "Polar")).toBe(0);
+});
+
+// An answer with no list in it says nothing about what the customer holds.
+test("a Polar answer with no list of subscriptions is retried, not read as nothing to cancel", async () => {
+  const t = withAuth();
+  const email = "subscriber@example.test";
+  const userId = await seedCustomer(t, email, SUBSCRIBER);
+  const polar = stubPolar({ body: { detail: "unexpected" } });
+
+  await t.withIdentity({ subject: userId, email }).mutation(api.account.deleteAccount, {});
+  await settle(t);
+
+  expect(polar.lists()).toHaveLength(REVOKE_RETRY_DELAYS_MS.length + 1);
+  expect(await adminAlerts(t, "cancel it by hand in Polar (customer cus_leaving)")).toBe(1);
 });

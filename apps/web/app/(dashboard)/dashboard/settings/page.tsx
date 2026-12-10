@@ -237,8 +237,11 @@ export default function SettingsPage() {
                     </DialogDescription>
                     <p className="text-sm font-medium">
                       If you have a Pro or Max subscription, it is cancelled at once, with no more
-                      charges. Money already paid is not refunded automatically — email us if you
-                      want a refund.
+                      charges. Money already paid is not refunded automatically —{" "}
+                      <a href="mailto:dimonaco.james@gmail.com" className="text-primary underline underline-offset-2">
+                        email us
+                      </a>{" "}
+                      to ask for a refund.
                     </p>
                   </DialogHeader>
                   <DialogFooter>

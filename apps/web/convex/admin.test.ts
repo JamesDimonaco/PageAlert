@@ -286,7 +286,7 @@ describe("admin.deleteUser", () => {
         revokes.push(url);
         return Response.json({ status: "canceled" });
       }
-      return Response.json({ items: [{ id: "sub_t" }], pagination: { max_page: 1 } });
+      return Response.json({ items: [{ id: "sub_t", status: "active", customer_id: "cus_t" }], pagination: { max_page: 1 } });
     }));
     signInAs("admin@example.com");
 
