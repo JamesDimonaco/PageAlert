@@ -20,6 +20,12 @@ const MAX_CANDIDATES = 100;
 /** Per-entry text handed on for AI scoring — a listing card, not a page. */
 const MAX_SNIPPET_LENGTH = 600;
 const MAX_STRING_ARRAY_ITEMS = 20;
+/**
+ * Longest text sent back for includeText. The caller is a Convex action with
+ * 64 MiB shared by ten checks, and each holds the text several times over
+ * while it passes it on. A longer page is fetched again by /api/extract.
+ */
+const MAX_HANDOFF_TEXT_LENGTH = 250_000;
 
 const quickCheckSchema = z.object({
   url: z.string().url().max(MAX_URL_LENGTH),
@@ -105,7 +111,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       hasNewMatches: candidates.length > 0,
       totalTextLength: text.length,
       scrapedAt: scraped.scrapedAt,
-      ...(includeText ? { text } : {}),
+      ...(includeText && text.length <= MAX_HANDOFF_TEXT_LENGTH ? { text } : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);

@@ -724,8 +724,12 @@ test("a full read drops a sold-out entry it reads as back in stock", async () =>
   expect(await fullReadAfterQuickChecks([{ title: "Kingston", url: "https://shop.test/kingston", inStock: true }])).toEqual([]);
 });
 
-/** The scraper calls a drift refresh makes, against a quick check that sends `text` back, or no text like a scraper from before. */
-async function driftRefresh(text?: string) {
+/**
+ * The scraper calls one check makes, against a quick check that sends `text`
+ * back, or no text like a scraper from before. The drift refresh is due
+ * unless `lastAiExtractAt` says the AI has just read the page.
+ */
+async function checkCalls(text?: string, lastAiExtractAt = 0) {
   vi.stubEnv("SCRAPER_URL", "https://scraper.test");
   vi.stubEnv("SCRAPER_API_KEY", "key");
   const calls: { path: string; body: Record<string, unknown> }[] = [];
@@ -742,7 +746,7 @@ async function driftRefresh(text?: string) {
     ctx.db.insert("monitors", {
       userId: "user_1", name: "RAM", url: "https://shop.test/ram", prompt: "16GB RAM", status: "active", checkInterval: "1h",
       schema: { items: [], matchConditions: {} }, matchCount: 0, checkCount: 5, contentFingerprint: "page-1",
-      lastAiExtractAt: 0, nextCheckAt: 0, createdAt: Date.now(), updatedAt: Date.now(),
+      lastAiExtractAt, nextCheckAt: 0, createdAt: Date.now(), updatedAt: Date.now(),
     })
   );
   await t.action(internal.scheduler.runScheduledChecks, {});
@@ -752,7 +756,7 @@ async function driftRefresh(text?: string) {
 // The quick check has just fetched the page. Fetching it again for the AI
 // read cost a second Scrapfly call on a proxy monitor, with one counted.
 test("a drift refresh hands the quick check's text to the AI read instead of fetching the page again", async () => {
-  const calls = await driftRefresh("Kingston FURY 16GB £199");
+  const calls = await checkCalls("Kingston FURY 16GB £199");
   expect(calls.map((c) => c.path)).toEqual(["/api/quick-check", "/api/extract"]);
   expect(calls[0]?.body.includeText).toBe(true);
   expect(calls[1]?.body.scrapedText).toBe("Kingston FURY 16GB £199");
@@ -761,9 +765,17 @@ test("a drift refresh hands the quick check's text to the AI read instead of fet
 // The scraper and Convex deploy in no fixed order. A scraper that sends no
 // text back must still get a full read, which then fetches the page itself.
 test("a drift refresh against a scraper that sends no text still runs the AI read", async () => {
-  const calls = await driftRefresh();
+  const calls = await checkCalls();
   expect(calls.map((c) => c.path)).toEqual(["/api/quick-check", "/api/extract"]);
   expect(calls[1]?.body).not.toHaveProperty("scrapedText");
+});
+
+// Only the drift refresh reads the text. Asked for on every check, each one
+// would pull the whole page into the Convex action for nothing.
+test("a check with no drift refresh due does not ask for the page text", async () => {
+  const calls = await checkCalls(undefined, Date.now());
+  expect(calls.map((c) => c.path)).toEqual(["/api/quick-check"]);
+  expect(calls[0]?.body).not.toHaveProperty("includeText");
 });
 
 // The stock alert already reports a product page's restock. A recheck would

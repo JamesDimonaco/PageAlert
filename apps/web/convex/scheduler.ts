@@ -1168,8 +1168,9 @@ async function runQuickCheck(
       skipQuickCheck: true,
       useProxy,
       contentHash,
-      // Same scrape the extract would make. A scraper from before includeText
-      // sends none, and the extract then fetches the page itself.
+      // Same scrape the extract would make. The scraper sends none for a
+      // very long page, or if it predates includeText, and the extract then
+      // fetches the page itself.
       ...(typeof result.text === "string" ? { scrapedText: result.text } : {}),
     });
   }
