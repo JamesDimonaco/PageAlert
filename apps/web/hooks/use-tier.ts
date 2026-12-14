@@ -11,31 +11,26 @@ export type Tier = "free" | "sprint" | "pro" | "max";
 
 export const TIER_LIMITS: Record<Tier, {
   maxMonitors: number;
-  minInterval: string;
   description: string;
   allowedIntervals: string[];
 }> = {
   free: {
     maxMonitors: 3,
-    minInterval: "6h",
     description: "3 monitors, checks every 6 hours",
     allowedIntervals: ["6h", "24h"],
   },
   sprint: {
     maxMonitors: 10,
-    minInterval: "15m",
     description: "10 monitors, 15 min checks, all channels",
     allowedIntervals: ["15m", "30m", "1h", "6h", "24h"],
   },
   pro: {
     maxMonitors: 25,
-    minInterval: "15m",
     description: "25 monitors, 15 min checks, all channels",
     allowedIntervals: ["15m", "30m", "1h", "6h", "24h"],
   },
   max: {
     maxMonitors: 9999,
-    minInterval: "5m",
     description: "Unlimited monitors, 5 min checks, API access",
     allowedIntervals: ["5m", "15m", "30m", "1h", "6h", "24h"],
   },
@@ -58,7 +53,6 @@ interface TierInfo {
   /** True once Convex has answered and the Polar check has finished; unlike isLoading, never goes back to false */
   resolved: boolean;
   maxMonitors: number;
-  minInterval: string;
   description: string;
   allowedIntervals: string[];
   isCancelled: boolean;

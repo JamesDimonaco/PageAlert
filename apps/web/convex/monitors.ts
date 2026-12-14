@@ -32,7 +32,7 @@ const CREATION_LIMITS: Record<Tier, number> = {
   max: 100,
 };
 
-async function getUserTier(ctx: { db: any }, userId: string): Promise<Tier> {
+export async function getUserTier(ctx: { db: any }, userId: string): Promise<Tier> {
   const record = await ctx.db
     .query("userTiers")
     .withIndex("by_userId", (q: any) => q.eq("userId", userId))

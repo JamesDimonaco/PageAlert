@@ -321,6 +321,33 @@ describe("slowFreeMonitors", () => {
     expect(await intervalsOf(t, "lapsed")).toEqual(["6h"]);
   });
 
+  // A product keeps its own copy of the pace. Left at 1h, its page and
+  // get_product would go on saying hourly over monitors that check every 6.
+  it("moves a product's own interval with its monitors, on Free and when a trial ends", async () => {
+    const t = harness();
+    async function seedProduct(userId: string) {
+      await seedAt(t, userId, "1h");
+      return await t.run((ctx) =>
+        ctx.db.insert("monitorGroups", {
+          userId, name: "Cooler", region: "GB", alertOn: { backInStock: true }, checkInterval: "1h", listings: [], createdAt: NOW, updatedAt: NOW,
+        }),
+      );
+    }
+    const freeProduct = await seedProduct("free_1");
+    const trial = await seedUser(t, "trial@example.com");
+    await seedTier(t, trial, { tier: "pro", grantUntil: NOW + DAY, grantSource: "admin" });
+    const trialProduct = await seedProduct(trial);
+
+    await t.action(internal.admin.slowFreeMonitors, { dryRun: false });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await t.run((ctx) => ctx.db.get(freeProduct)))?.checkInterval).toBe("6h");
+    expect((await t.run((ctx) => ctx.db.get(trialProduct)))?.checkInterval).toBe("1h");
+
+    signInAs("admin@example.com");
+    await t.mutation(api.admin.endTrial, { userId: trial });
+    expect((await t.run((ctx) => ctx.db.get(trialProduct)))?.checkInterval).toBe("6h");
+  });
+
   it("leaves a trial, a bought pass and a subscription at the pace they have", async () => {
     const t = harness();
     await seedTier(t, "trial", { tier: "pro", grantUntil: NOW + DAY, grantSource: "admin" });

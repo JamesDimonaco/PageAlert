@@ -366,6 +366,9 @@ describe("Free plan moving to 6-hourly checks", () => {
       expect(body).toContain(`${price("pro")} a month`);
       expect(body).toContain("https://pagealert.io/pricing");
     }
+    // The name goes under the sign-off. HTML drops a bare line break.
+    expect(html).toContain("Cheers,<br>James");
+    expect(text).toContain("Cheers,\nJames");
   });
 
   it("cannot be rendered without its date", () => {

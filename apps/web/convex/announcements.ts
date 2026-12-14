@@ -6,7 +6,7 @@ import { components, internal } from "./_generated/api";
 import { APP_URL, HELLO_FROM_EMAIL, RESEND_TIMEOUT } from "./emails";
 import { esc } from "./shared";
 import { isBanned } from "./account";
-import { effectiveTier } from "./tiers";
+import { getUserTier } from "./monitors";
 import { isOptedOut, unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe";
 
 /**
@@ -84,7 +84,7 @@ function announcementEmail({
         <h1 style="margin:0;color:#fff;font-size:20px;font-weight:600">${esc(heading)}</h1>
       </div>
       <div style="padding:32px;line-height:1.55">
-        ${paragraphs.map((p) => `<p style="margin:0 0 16px;color:#444;font-size:15px">${esc(p)}</p>`).join("\n        ")}${
+        ${paragraphs.map((p) => `<p style="margin:0 0 16px;color:#444;font-size:15px">${esc(p).replace(/\n/g, "<br>")}</p>`).join("\n        ")}${
           examples.length > 0
             ? `\n        <ul style="margin:0 0 20px;padding:0;list-style:none">${examples
                 .map(
@@ -207,7 +207,7 @@ export function freePlan6h(from: string | null): Announcement {
           `James here — I build and run PageAlert. From ${from}, monitors on the free plan will check every 6 hours instead of every hour.`,
           "The reason is cost. Every check runs a real browser, and that costs real money. The free plan can't keep hourly checks going.",
           "You don't need to do anything. Any monitor you have on hourly checks moves to every 6 hours automatically. Nothing else changes — you still get 3 monitors, with email, push and Telegram alerts on every one.",
-          "If you need faster checks, a Sprint pass is a one-off $4 for 30 days and Pro is $9 a month. Both check every 15 minutes.",
+          "If you need faster checks, a Sprint pass is a one-off $4 for 30 days and Pro is $9 a month. With either, you can set a monitor to check every 15 minutes.",
           "Thanks for using PageAlert, it's much appreciated. If this causes you a problem, reply to this email and it comes straight to me.",
           "Cheers,\nJames",
         ],
@@ -245,13 +245,7 @@ async function eligible(
   let pending = 0;
   for (const user of users) {
     if ((await isOptedOut(ctx, user.userId, "updates")) || (await isBanned(ctx, user.userId))) continue;
-    if (audience?.freeOnly) {
-      const tier = await ctx.db
-        .query("userTiers")
-        .withIndex("by_userId", (q) => q.eq("userId", user.userId))
-        .unique();
-      if (effectiveTier(tier) !== "free") continue;
-    }
+    if (audience?.freeOnly && (await getUserTier(ctx, user.userId)) !== "free") continue;
     if (wanted) {
       // monitorCreations outlives a deleted monitor, so someone who tried it once still counts as started.
       const created = await ctx.db

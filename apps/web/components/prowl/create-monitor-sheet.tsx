@@ -82,11 +82,11 @@ export function CreateMonitorSheet({
   const [url, setUrl] = useState("");
   const [prompt, setPrompt] = useState("");
   const [checkInterval, setCheckInterval] = useState<CheckInterval>("1h");
-  const { allowedIntervals, isLoading: tierLoading } = useTier();
+  const { allowedIntervals, resolved: tierResolved } = useTier();
   // The default, or a draft from a faster plan, can be a pace this plan lacks.
   // The server lowers it to the plan's fastest on save, so show that.
   const shownInterval =
-    tierLoading || allowedIntervals.includes(checkInterval) ? checkInterval : (allowedIntervals[0] as CheckInterval);
+    !tierResolved || allowedIntervals.includes(checkInterval) ? checkInterval : (allowedIntervals[0] as CheckInterval);
   const [channels, setChannels] = useState<Channel[]>(["email"]);
   // Guidance only — the mode steers the prompt copy, never what gets scraped
   const [mode, setMode] = useState<MonitorModeId | null>(null);
