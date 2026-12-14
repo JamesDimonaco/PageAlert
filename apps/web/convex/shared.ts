@@ -19,8 +19,8 @@ export const FIRST_PRODUCT_READ_DELAY_MS = 60_000;
 
 /**
  * A scan still "scanning" after this is stuck: a real one takes about 6
- * minutes at most, and nothing moves a stuck one on. Pausing it then is
- * immediate, as there is no scan left to wait for.
+ * minutes at most. Pausing it then is immediate, as there is no scan left to
+ * wait for, and scheduler.releaseStuckScans hands it back to the scheduler.
  */
 export const STUCK_SCAN_MS = 15 * 60_000;
 

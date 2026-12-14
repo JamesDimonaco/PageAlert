@@ -36,6 +36,22 @@ const quickCheckSchema = z.object({
   productTitle: z.string().max(500).optional(),
 });
 
+// Case-insensitive: an AbortSignal timeout says "aborted due to timeout"
+export function isTimeoutError(message: string): boolean {
+  return /timeout|timed out/i.test(message);
+}
+
+/**
+ * The web app reads "Page took too long to load" as a slow page (isSlowLoadError).
+ * Through the proxy a timeout is Scrapfly being slow, not a block, so that
+ * wording misses isBlockedError, or it would count toward parking the monitor.
+ */
+export function slowLoadMessage(useProxy: boolean | undefined): string {
+  return useProxy
+    ? "Page took too long to load, even through the proxy."
+    : "Page took too long to load. The site may be slow or blocking automated access.";
+}
+
 export const quickCheckRoutes = new Hono();
 
 quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
@@ -108,8 +124,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[quick-check] Failed for ${url}:`, message);
 
-    // Case-insensitive: an AbortSignal timeout says "aborted due to timeout"
-    const isTimeout = /timeout|timed out/i.test(message);
+    const isTimeout = isTimeoutError(message);
     const isNavigation = message.includes("net::ERR_") || message.includes("Navigation failed");
     const isConcurrency = message.includes("concurrent");
     const isValidationError = message.includes("not allowed") || message.includes("URL")
@@ -130,11 +145,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       userMessage = message;
       statusCode = 400;
     } else if (isTimeout) {
-      // Through the proxy a timeout is Scrapfly being slow, not a block. Worded
-      // to miss isBlockedError, or it counts toward parking the monitor.
-      userMessage = useProxy
-        ? "Page took too long to load, even through the proxy."
-        : "Page took too long to load. The site may be slow or blocking automated access.";
+      userMessage = slowLoadMessage(useProxy);
       statusCode = 504;
     } else if (isNavigation) {
       userMessage = "Could not reach the page. The URL may be invalid or the site may be down.";

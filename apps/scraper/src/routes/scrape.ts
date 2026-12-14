@@ -3,6 +3,8 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { scrapeUrl } from "../services/scraper.js";
 import { MAX_URL_LENGTH } from "../utils/url-validation.js";
+import { PAGE_NOT_FOUND } from "@prowl/shared";
+import { isTimeoutError, slowLoadMessage } from "./quick-check.js";
 
 const scrapeSchema = z.object({
   url: z.string().url().max(MAX_URL_LENGTH),
@@ -34,6 +36,14 @@ scrapeRoutes.post("/", zValidator("json", scrapeSchema), async (c) => {
       "Page content exceeds maximum allowed size",
     ];
     const message = error instanceof Error ? error.message : "";
+    // The first scan saves this as the monitor's error, and the scheduler
+    // parks a gone page by its PAGE_NOT_FOUND prefix.
+    if (message.startsWith(PAGE_NOT_FOUND)) {
+      return c.json({ error: "scrape_failed", message, statusCode: 404 }, 404);
+    }
+    if (isTimeoutError(message)) {
+      return c.json({ error: "scrape_failed", message: slowLoadMessage(useProxy), statusCode: 504 }, 504);
+    }
     const isSafe = safeMessages.some((m) => message.startsWith(m));
     return c.json(
       { error: "scrape_failed", message: isSafe ? message : "Scrape failed", statusCode: 500 },

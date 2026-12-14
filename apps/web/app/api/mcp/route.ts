@@ -24,8 +24,9 @@ import { logger } from "@/lib/server-logger";
 export const maxDuration = 120;
 /**
  * create_monitor has already inserted the monitor when the scan starts, and a
- * function killed at maxDuration would leave it in "scanning", which the
- * scheduler never picks up. This leaves room for the saves either side.
+ * function killed at maxDuration would leave it in "scanning" with no check
+ * until scheduler.releaseStuckScans takes it back after STUCK_SCAN_MS. This
+ * leaves room for the saves either side.
  */
 const FIRST_SCAN_TIMEOUT_MS = 80_000;
 /** preview_page's direct read and proxy read together, inside maxDuration. */
@@ -231,7 +232,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         });
         return ok({ monitorId, dashboardUrl, status: "active", firstScan: summary, ...(note ? { note } : {}) });
       } catch (e) {
-        // Get it out of "scanning", where nothing would ever check it again.
+        // Get it out of "scanning" now, not when the stuck-scan release runs.
         await convex
           .mutation(api.mcp.saveScanError, { apiKey, id: monitorId, error: "Saving the first scan failed" })
           .catch(() => {});
