@@ -157,7 +157,7 @@ test("creating through a key gets the web form's limits, with the reason readabl
     /^Creation limit reached: your free plan allows 3 new monitors per 5 hours/
   );
   const [first] = (await t.query(api.mcp.listMonitors, { apiKey: key })).filter((m) => m.id === id);
-  expect(first).toMatchObject({ status: "scanning", checkInterval: "1h", neverSucceeded: true });
+  expect(first).toMatchObject({ status: "scanning", checkInterval: "6h", neverSucceeded: true });
 });
 
 test("a saved first scan makes the monitor active and its matches readable", async () => {
@@ -302,7 +302,7 @@ test("an agent can rename, re-prompt, slow down and pause a monitor", async () =
   });
   const monitor = await t.run((ctx) => ctx.db.get(id));
   // 5m is not on the free plan, so it is clamped as in the web app.
-  expect(monitor).toMatchObject({ name: "Milford, Feb", prompt: "any Feb start under $100", checkInterval: "1h", status: "paused" });
+  expect(monitor).toMatchObject({ name: "Milford, Feb", prompt: "any Feb start under $100", checkInterval: "6h", status: "paused" });
 
   await t.mutation(api.mcp.updateMonitor, { apiKey: key, monitorId: id, paused: false });
   const resumed = await t.run((ctx) => ctx.db.get(id));
@@ -990,7 +990,7 @@ test("update_monitor returns the monitor as saved", async () => {
     alertOn: { priceBelow: { amount: 9500, currency: "NZD" } },
   });
   const [listed] = await t.query(api.mcp.listMonitors, { apiKey: key });
-  expect(result).toMatchObject({ ...listed, name: "Milford, Feb", checkInterval: "1h", alertOn: { priceBelow: { amount: 9500, currency: "NZD" } } });
+  expect(result).toMatchObject({ ...listed, name: "Milford, Feb", checkInterval: "6h", alertOn: { priceBelow: { amount: 9500, currency: "NZD" } } });
 });
 
 test("get_product returns each shop's last price, stock and check time", async () => {
@@ -1016,7 +1016,8 @@ test("get_product returns each shop's last price, stock and check time", async (
     name: "Gigabyte RX 9060 XT",
     region: "NZ",
     alertOn: { priceBelow: { amount: 80000, currency: "NZD" } },
-    checkInterval: "1h",
+    // No interval was given. The default is 1h, which Free lowers to 6h.
+    checkInterval: "6h",
     folder: "PC build",
     summary: { listings: 2, working: 1, inStock: 0, cheapestInStock: null },
     listings: [

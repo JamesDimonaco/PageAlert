@@ -25,7 +25,7 @@ export const PLANS: Plan[] = [
     description: "Get started with basic monitoring",
     features: [
       { text: "3 monitors" },
-      { text: "1 hour check interval" },
+      { text: "6 hour check interval" },
       { text: "Email, push and Telegram alerts on every monitor" },
       { text: `${HISTORY_WINDOW_DAYS.free} days of check history` },
       { text: "AI-powered extraction" },

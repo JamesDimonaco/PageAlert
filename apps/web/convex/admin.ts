@@ -23,7 +23,7 @@ import { authComponent } from "./betterAuth/auth";
 import { deleteAllUserData, deleteAuthIdentity, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS } from "./account";
 import { APP_URL, HELLO_FROM_EMAIL, RESEND_TIMEOUT, textToHtmlParagraphs } from "./emails";
 import { effectiveTier, TIER_RANK, type Tier } from "./tiers";
-import { clampInterval } from "./monitors";
+import { clampInterval, getUserTier } from "./monitors";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -300,7 +300,20 @@ async function slowMonitorsTo(ctx: MutationCtx, userId: string, tier: Tier, now:
     await ctx.db.patch(m._id, { checkInterval: allowed, updatedAt: now });
     slowed++;
   }
+  await slowGroupsTo(ctx, userId, tier, now);
   return slowed;
+}
+
+/** A product keeps its own copy of its monitors' interval, so it slows with them. */
+async function slowGroupsTo(ctx: MutationCtx, userId: string, tier: Tier, now: number): Promise<void> {
+  const groups = await ctx.db
+    .query("monitorGroups")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .collect();
+  for (const g of groups) {
+    const allowed = clampInterval(g.checkInterval, tier);
+    if (allowed !== g.checkInterval) await ctx.db.patch(g._id, { checkInterval: allowed, updatedAt: now });
+  }
 }
 
 /**
@@ -321,6 +334,7 @@ export const slowMonitors = internalMutation({
       .withIndex("by_userId", (q) => q.eq("userId", userId))
       .unique();
     const tier = effectiveTier(row, now);
+    if (cursor === undefined) await slowGroupsTo(ctx, userId, tier, now);
     const { page, isDone, continueCursor } = await ctx.db
       .query("monitors")
       .withIndex("by_userId", (q) => q.eq("userId", userId))
@@ -330,6 +344,64 @@ export const slowMonitors = internalMutation({
       if (allowed !== m.checkInterval) await ctx.db.patch(m._id, { checkInterval: allowed, updatedAt: now });
     }
     if (!isDone) await ctx.scheduler.runAfter(0, internal.admin.slowMonitors, { userId, cursor: continueCursor });
+  },
+});
+
+// ---- One-off: Free moved from hourly checks to every 6 hours ----
+
+/**
+ * One page of slowFreeMonitors' search: the owner of each monitor on the page
+ * that is faster than Free allows, where that owner is on Free right now.
+ * An owner appears once per such monitor.
+ */
+export const fastFreeMonitorOwners = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("monitors")
+      .paginate({ numItems: SWEEP_BUDGET_ROWS, cursor, maximumBytesRead: SWEEP_BUDGET_BYTES });
+    const owners: string[] = [];
+    for (const m of page) {
+      if (clampInterval(m.checkInterval, "free") === m.checkInterval) continue;
+      if ((await getUserTier(ctx, m.userId)) === "free") owners.push(m.userId);
+    }
+    return { owners, isDone, continueCursor };
+  },
+});
+
+/**
+ * Limits are checked only when a monitor is written, so the free monitors
+ * already on hourly checks kept that pace when the plan lost it. This moves
+ * them, and the products they belong to, to 6 hours. Paused ones move too. A trial, a bought pass and a
+ * subscription are not Free, and keep the pace they have.
+ *
+ * A dry run unless dryRun is false. Both report what the search found:
+ *   npx convex run --prod admin:slowFreeMonitors '{}'
+ *   npx convex run --prod admin:slowFreeMonitors '{"dryRun":false}'
+ */
+export const slowFreeMonitors = internalAction({
+  args: { dryRun: v.optional(v.boolean()) },
+  handler: async (ctx, args): Promise<{ dryRun: boolean; users: number; monitors: number }> => {
+    const dryRun = args.dryRun ?? true;
+    const users = new Set<string>();
+    let monitors = 0;
+    let cursor: string | null = null;
+    for (;;) {
+      const page: { owners: string[]; isDone: boolean; continueCursor: string } = await ctx.runQuery(
+        internal.admin.fastFreeMonitorOwners,
+        { cursor }
+      );
+      monitors += page.owners.length;
+      for (const userId of page.owners) users.add(userId);
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    if (!dryRun) {
+      // slowMonitors reads the plan again, so someone who has paid since the search keeps their pace.
+      for (const userId of users) await ctx.runMutation(internal.admin.slowMonitors, { userId });
+    }
+    console.log("[admin] slowFreeMonitors", { dryRun, users: users.size, monitors });
+    return { dryRun, users: users.size, monitors };
   },
 });
 
