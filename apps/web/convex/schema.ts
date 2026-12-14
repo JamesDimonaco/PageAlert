@@ -65,6 +65,9 @@ export default defineSchema({
       v.literal("error")
     ),
     checkInterval: checkIntervalValidator,
+    // The interval the owner chose, while a plan drop holds the monitor slower.
+    // A plan rise puts it back; an owner's own interval change clears it.
+    slowedFrom: v.optional(checkIntervalValidator),
     schema: v.optional(v.any()),
     blacklistedItems: v.optional(v.array(v.string())),
     // SHA-256 of the page text from the last completed scan — used to skip
@@ -221,6 +224,8 @@ export default defineSchema({
     alertOn: alertOnValidator,
     notificationChannels: v.optional(notificationChannelsValidator),
     checkInterval: checkIntervalValidator,
+    // As on monitors.
+    slowedFrom: v.optional(checkIntervalValidator),
     listings: v.array(groupListingValidator),
     // When any listing last sent an error alert. See claimErrorAlert.
     lastErrorAlertAt: v.optional(v.number()),
