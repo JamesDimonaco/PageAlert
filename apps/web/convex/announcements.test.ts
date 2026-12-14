@@ -5,8 +5,7 @@ import schema from "./schema";
 import betterAuthSchema from "./betterAuth/schema";
 import { api, components, internal } from "./_generated/api";
 import { authComponent } from "./betterAuth/auth";
-import { ANNOUNCEMENT_BATCH_SIZE, FREE_PLAN_6H_FROM, MAX_SEND_LIMIT, freePlan6h } from "./announcements";
-import { PLANS } from "../lib/plans";
+import { ANNOUNCEMENT_BATCH_SIZE, MAX_SEND_LIMIT, freePlan6h } from "./announcements";
 import { verifyUnsubscribeToken } from "./unsubscribe";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -352,40 +351,22 @@ describe("Free plan moving to 6-hourly checks", () => {
     expect(claimed.map((u) => u.email)).toEqual(["lapsed@example.com"]);
   });
 
-  // The prices are typed into the copy. A wrong one goes to every free user.
-  it("names the date, the new pace and the prices the pricing page shows", () => {
-    const { subject, render } = freePlan6h("Monday 11 January 2027");
+  it("says checks are now 6-hourly, points at the plans, and carries no em dash or founder name", () => {
+    const { subject, render } = freePlan6h;
     const { html, text } = render("https://example.convex.site/unsubscribe?u=1");
-    const price = (slug: string) => `$${PLANS.find((p) => p.slug === slug)?.price}`;
 
     expect(subject).toContain("6 hours");
     for (const body of [html, text]) {
-      expect(body).toContain("From Monday 11 January 2027");
-      expect(body).toContain("every 6 hours instead of every hour");
-      expect(body).toContain(`a one-off ${price("sprint")} for 30 days`);
-      expect(body).toContain(`${price("pro")} a month`);
+      expect(body).toContain("Hello,");
+      expect(body).toContain("now check every 6 hours instead of every hour");
+      expect(body).toContain("Sprint");
+      expect(body).toContain("Pro");
       expect(body).toContain("https://pagealert.io/pricing");
+      expect(body).not.toContain("\u2014");
+      expect(body).not.toContain("James");
     }
-    // The name goes under the sign-off. HTML drops a bare line break.
-    expect(html).toContain("Cheers,<br>James");
-    expect(text).toContain("Cheers,\nJames");
-  });
-
-  it("cannot be rendered without its date", () => {
-    expect(() => freePlan6h(null).render("https://example.convex.site/unsubscribe?u=1")).toThrow(/FREE_PLAN_6H_FROM/);
-  });
-
-  // Skipped once the date is set, when there is nothing left to refuse.
-  it.skipIf(FREE_PLAN_6H_FROM !== null)("refuses a dry run and a real run while its date is unset, and claims nobody", async () => {
-    const t = harness();
-    await seedUser(t, "free@example.com");
-
-    await expect(t.action(internal.announcements.send, { key: FREE_6H })).rejects.toThrow(/FREE_PLAN_6H_FROM/);
-    await expect(t.action(internal.announcements.send, { key: FREE_6H, dryRun: false })).rejects.toThrow(/FREE_PLAN_6H_FROM/);
-    await expect(t.action(internal.announcements.send, { key: FREE_6H, testTo: "free@example.com" })).rejects.toThrow(/FREE_PLAN_6H_FROM/);
-
-    expect(fetchMock).not.toHaveBeenCalled();
-    expect(await t.run((ctx) => ctx.db.query("announcementSends").collect())).toHaveLength(0);
+    expect(html).toContain("Cheers,<br>PageAlert");
+    expect(text).toContain("Cheers,\nPageAlert");
   });
 });
 

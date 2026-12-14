@@ -185,44 +185,31 @@ const findAProductFirstMonitor: Announcement = {
   }),
 };
 
-/**
- * The day Free moves to 6-hourly checks, as the email says it, for example
- * "Monday 11 January 2027". Set it before sending: while it is null the
- * announcement refuses to run, dry runs included.
- */
-export const FREE_PLAN_6H_FROM = null as string | null;
-
-/** Written as James. The prices are typed in, and a test holds them to lib/plans.ts. */
-export function freePlan6h(from: string | null): Announcement {
-  return {
-    subject: "Free plan checks are moving to every 6 hours",
-    // No minimum account age: the change reaches this week's sign-ups too.
-    audience: { freeOnly: true },
-    render: (unsubscribeLink) => {
-      if (!from) throw new Error("Set FREE_PLAN_6H_FROM in announcements.ts before running this announcement");
-      return announcementEmail({
-        heading: "A change to the free plan",
-        paragraphs: [
-          "Hi there,",
-          `James here — I build and run PageAlert. From ${from}, monitors on the free plan will check every 6 hours instead of every hour.`,
-          "The reason is cost. Every check runs a real browser, and that costs real money. The free plan can't keep hourly checks going.",
-          "You don't need to do anything. Any monitor you have on hourly checks moves to every 6 hours automatically. Nothing else changes — you still get 3 monitors, with email, push and Telegram alerts on every one.",
-          "If you need faster checks, a Sprint pass is a one-off $4 for 30 days and Pro is $9 a month. With either, you can set a monitor to check every 15 minutes.",
-          "Thanks for using PageAlert, it's much appreciated. If this causes you a problem, reply to this email and it comes straight to me.",
-          "Cheers,\nJames",
-        ],
-        button: "See the plans",
-        href: `${APP_URL}/pricing`,
-      })(unsubscribeLink);
-    },
-  };
-}
+export const freePlan6h: Announcement = {
+  subject: "Free plan checks now run every 6 hours",
+  // No minimum account age: the change reaches this week's sign-ups too.
+  audience: { freeOnly: true },
+  render: announcementEmail({
+    heading: "A change to the free plan",
+    paragraphs: [
+      "Hello,",
+      "Monitors on the free plan now check every 6 hours instead of every hour.",
+      "Running checks costs real money, and we can't keep hourly checks free.",
+      "You don't need to do anything. Hourly monitors move to every 6 hours on their own. Everything else stays the same: 3 monitors, with email, push and Telegram alerts.",
+      "If you need faster checks, there's Sprint, a one-month pass, and Pro, a monthly plan. You can see both on the pricing page.",
+      "If this causes you a problem, reply to this email.",
+      "Cheers,\nPageAlert",
+    ],
+    button: "See the plans",
+    href: `${APP_URL}/pricing`,
+  }),
+};
 
 const ANNOUNCEMENTS: Record<string, Announcement> = {
   "sms-alerts-2026-10": smsAlerts,
   "find-a-product-2026-11": findAProduct,
   "find-a-product-first-monitor-2026-11": findAProductFirstMonitor,
-  "free-plan-6h-2026-12": freePlan6h(FREE_PLAN_6H_FROM),
+  "free-plan-6h-2026-12": freePlan6h,
 };
 
 const recipientValidator = v.object({ userId: v.string(), email: v.string() });
