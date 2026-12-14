@@ -69,7 +69,7 @@ const max = () => plan("max");
 const monitors = (p: Plan) => feature(p, /monitors$/);
 const interval = (p: Plan) => feature(p, /check interval$/);
 
-/** "3 monitors and a 1 hour check interval" for the current free plan */
+/** For example "3 monitors and a 6 hour check interval", read from the free plan */
 export function freePlanSummary(): string {
   return `${monitors(free())} and a ${interval(free())}`;
 }
