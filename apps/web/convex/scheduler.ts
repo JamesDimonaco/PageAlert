@@ -6,6 +6,7 @@ import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { formatMinorUnits, formatSmsPrice, isProductMonitor, productItem, stockNotShownNote, type ExtractedItem } from "@prowl/shared";
 import { alertChannels, deliverAlert } from "./alerts";
+import { claimSlot } from "./admin";
 import {
   displayHost,
   isBlockedError,
@@ -30,6 +31,7 @@ import {
   isEmptyPageError,
   isSlowLoadError,
   isScraperUnreachable,
+  isScraperFault,
   scraperFailure,
   MAX_DEFERRED_CHECKS,
   WRONG_PAGE_HOLD_MS,
@@ -122,6 +124,21 @@ function detectChanges(previousItems: Record<string, unknown>[], currentItems: R
 }
 
 const MAX_CONCURRENT_CHECKS = 10;
+
+/**
+ * How late the oldest due check may run before the operator hears. Every
+ * slot full is normal for a busy minute. The oldest due monitor is always
+ * picked first, so one 15 minutes late means 15 full minutes running.
+ */
+const DISPATCH_LATE_ALERT_MS = 15 * 60_000;
+/** A backlog does not clear in an hour, and a ping every hour says nothing new. */
+const DISPATCH_LATE_COOLDOWN_MS = 6 * 60 * 60_000;
+/**
+ * Due monitors counted for the alert. Each read is a whole monitor document,
+ * and the count runs before any check is sent, so it stays far inside what
+ * one mutation may read.
+ */
+const BACKLOG_COUNT_CAP = 100;
 
 /** How long after creating a product its owner may still be on the progress screen. */
 const PRODUCT_SCAN_WATCHED_MS = 15 * 60 * 1000;
@@ -598,17 +615,42 @@ export const recordCheckResult = internalMutation({
  * Put a check off without recording an outcome, for one that never reached
  * the scraper. False once it has been put off MAX_DEFERRED_CHECKS times
  * running: the caller then records the failure.
+ *
+ * `hold` is for a fault the scraper reports as its own, which only a browser
+ * that will not launch raises and no page can cause. It has no limit and
+ * leaves the count alone, so the monitor carries on from where it was once
+ * checks work.
  */
 export const deferCheck = internalMutation({
-  args: { monitorId: v.id("monitors") },
-  handler: async (ctx, { monitorId }) => {
+  args: { monitorId: v.id("monitors"), hold: v.optional(v.boolean()) },
+  handler: async (ctx, { monitorId, hold }) => {
     const monitor = await ctx.db.get(monitorId);
     // Paused or parked while the check ran: leave it that way.
     if (!monitor || monitor.nextCheckAt === undefined || (monitor.status !== "active" && monitor.status !== "error")) return true;
+    if (hold) {
+      await ctx.db.patch(monitorId, { nextCheckAt: Date.now() + SCRAPER_UNREACHABLE_RETRY_MS });
+      return true;
+    }
     const deferredChecks = (monitor.deferredChecks ?? 0) + 1;
     if (deferredChecks > MAX_DEFERRED_CHECKS) return false;
     await ctx.db.patch(monitorId, { nextCheckAt: Date.now() + SCRAPER_UNREACHABLE_RETRY_MS, deferredChecks });
     return true;
+  },
+});
+
+/** The backlog, when the oldest due check is DISPATCH_LATE_ALERT_MS late and no alert went out in the cooldown. */
+export const claimDispatchLateAlert = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const due = () =>
+      ctx.db
+        .query("monitors")
+        .withIndex("by_status_nextCheckAt", (q) => q.eq("status", "active").gte("nextCheckAt", 0).lte("nextCheckAt", now));
+    const oldest = await due().first();
+    if (!oldest || now - oldest.nextCheckAt! < DISPATCH_LATE_ALERT_MS) return null;
+    if (!(await claimSlot(ctx, "admin:dispatch-late", DISPATCH_LATE_COOLDOWN_MS))) return null;
+    return { due: (await due().take(BACKLOG_COUNT_CAP)).length, lateMs: now - oldest.nextCheckAt! };
   },
 });
 
@@ -634,6 +676,13 @@ export const runScheduledChecks = internalAction({
       console.warn(
         `[scheduler] dispatch saturated at ${MAX_CONCURRENT_CHECKS}/min — checks are running late`
       );
+      const late = await ctx.runMutation(internal.scheduler.claimDispatchLateAlert, {});
+      if (late) {
+        const count = late.due >= BACKLOG_COUNT_CAP ? `${late.due}+` : String(late.due);
+        await ctx.scheduler.runAfter(0, internal.admin.notify, {
+          text: `PageAlert: checks are running late. ${count} monitors are due, the oldest ${Math.floor(late.lateMs / 60_000)} minutes overdue. The scheduler sends ${MAX_CONCURRENT_CHECKS} a minute.`,
+        });
+      }
     }
 
     // Run checks concurrently (up to MAX_CONCURRENT_CHECKS)
@@ -670,12 +719,9 @@ export const runScheduledChecks = internalAction({
         // An escalation is a reach for the proxy after a block; a
         // proxy-preferred check is routine traffic for a site we already know
         // needs it. Only the first kind counts against the burst cap.
+        const escalation = !proxyFirst && (monitor.proxyPreferred !== true || reprobeDirect);
         const useProxy =
-          wantProxy &&
-          !scraperDown &&
-          (await ctx.runMutation(internal.admin.reserveFallbackCall, {
-            escalation: !proxyFirst && (monitor.proxyPreferred !== true || reprobeDirect),
-          }));
+          wantProxy && !scraperDown && (await ctx.runMutation(internal.admin.reserveFallbackCall, { escalation }));
         let strategyLabel = "quick-check";
         try {
           const tier = await ctx.runQuery(internal.scheduler.getUserTier, { userId: monitor.userId });
@@ -804,6 +850,21 @@ export const runScheduledChecks = internalAction({
           // page, so it costs the monitor no retry and sends no alert. The
           // health poll (admin.checkScraperHealth) tells us if it lasts.
           if (isScraperUnreachable(msg) && (await ctx.runMutation(internal.scheduler.deferCheck, { monitorId: monitor._id }))) {
+            return;
+          }
+          // The scraper says the fault is its own, so it can last as long as
+          // a bad deploy does. Put off without limit; the operator hears.
+          // The scraper checks its browser before it pays for a proxy fetch,
+          // so the call reserved for this check was never made.
+          if (isScraperFault(msg)) {
+            await ctx.runMutation(internal.scheduler.deferCheck, { monitorId: monitor._id, hold: true });
+            if (useProxy) await ctx.runMutation(internal.admin.releaseFallbackCall, { escalation });
+            const send = await ctx.runMutation(internal.admin.claimAlertSlot, { key: "admin:scraper-fault", minIntervalMs: 60 * 60 * 1000 });
+            if (send) {
+              await ctx.scheduler.runAfter(0, internal.admin.notify, {
+                text: `PageAlert: the scraper reports a fault of its own. Checks are put off, not counted. ${msg.slice(0, 300)}`,
+              });
+            }
             return;
           }
 

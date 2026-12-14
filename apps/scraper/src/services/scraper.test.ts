@@ -257,6 +257,41 @@ describe("scrapeUrl browser launch", () => {
       launch.mockRestore();
     }
   });
+
+  // Prod, 5/9/2026: a deps bump left no browser in the image and every
+  // check failed. That says nothing about the pages, so it must not read as
+  // their failure.
+  it("reports a browser that will not launch as the scraper's own fault", async () => {
+    vi.resetModules();
+    const fresh = await import("./scraper.js");
+    const launch = vi.spyOn(chromium, "launch").mockRejectedValue(new Error("browserType.launch: Executable doesn't exist at /ms-playwright/chromium"));
+    try {
+      const failure = fresh.scrapeUrl(`${base}/status/200`);
+      await expect(failure).rejects.toBeInstanceOf(fresh.ServiceFault);
+      await expect(failure).rejects.toThrow("Executable doesn't exist");
+    } finally {
+      launch.mockRestore();
+    }
+  });
+
+  // The web app puts a faulted check off and tries again every 5 minutes
+  // for as long as the fault lasts. Each try must not buy a proxy fetch.
+  it("does not pay for a proxy fetch when the browser will not launch", async () => {
+    vi.resetModules();
+    const fresh = await import("./scraper.js");
+    vi.stubEnv("SCRAPFLY_API_KEY", "test");
+    const proxyFetch = vi.fn(async () => Response.json({ result: { success: true, status_code: 200, content: "<p>page</p>" } }));
+    vi.stubGlobal("fetch", proxyFetch);
+    const launch = vi.spyOn(chromium, "launch").mockRejectedValue(new Error("browserType.launch: Executable doesn't exist"));
+    try {
+      await expect(fresh.scrapeUrl("https://shop.test/item", { useProxy: true })).rejects.toBeInstanceOf(fresh.ServiceFault);
+      expect(proxyFetch).not.toHaveBeenCalled();
+    } finally {
+      launch.mockRestore();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
 });
 
 describe("scrapeUrl size limit", () => {

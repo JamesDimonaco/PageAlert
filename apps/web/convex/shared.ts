@@ -224,15 +224,27 @@ export const SCRAPER_UNREACHABLE = "Scraper unreachable";
  * answers for it while it restarts, in HTML or in JSON of its own.
  */
 export function scraperFailure(status: number, body: string, label: string): string {
-  let parsed: { error?: unknown; message?: unknown } | null = null;
+  let parsed: { error?: unknown; message?: unknown; fault?: unknown } | null = null;
   try {
     parsed = JSON.parse(body);
   } catch {
     // Not JSON: handled below.
   }
   if (status >= 502 && status <= 504 && typeof parsed?.error !== "string") return `${SCRAPER_UNREACHABLE} (${status})`;
+  if (parsed?.fault === "service") return `${SCRAPER_FAULT} (${status}): ${typeof parsed.message === "string" ? parsed.message : ""}`;
   if (typeof parsed?.message === "string" && parsed.message) return parsed.message;
   return parsed === null && body ? `${label} (${status}): ${body.slice(0, 200)}` : `${label} (${status})`;
+}
+
+/**
+ * Start of the error for a check the scraper failed on its own side, such as
+ * a browser that will not launch. Scrapers from before `fault` send none, and
+ * their faults read as the page's.
+ */
+export const SCRAPER_FAULT = "Scraper fault";
+
+export function isScraperFault(message: string): boolean {
+  return message.startsWith(SCRAPER_FAULT);
 }
 
 /** A check that never reached our scraper: the platform answered for it, or the connection failed. */
