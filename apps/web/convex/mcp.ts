@@ -1,5 +1,5 @@
 import { ConvexError, v, type Infer } from "convex/values";
-import { action, mutation, query, type QueryCtx } from "./_generated/server";
+import { action, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -32,6 +32,7 @@ import { addListingsForUser, createProductForUser, setPausedForUser, updateCrite
 import { findListings } from "./productSearch";
 import { alertOnValidator, checkIntervalValidator } from "./schema";
 import { displayHost, isPausedOrPausing, matchKey, pausePending, previewUserPrefix, wantsProductAlerts } from "./shared";
+import { spendScan } from "./tiers";
 
 /**
  * What the MCP route calls, one function per tool step. Each takes the raw API
@@ -68,6 +69,12 @@ function asToolError(e: unknown): never {
   if (e instanceof ConvexError && typeof e.data === "object") throw e;
   if (e instanceof ConvexError) throw new ConvexError(toolError(String(e.data)));
   throw new ConvexError(toolError(e instanceof Error ? e.message : "Something went wrong"));
+}
+
+/** Spend one of the user's daily scans, the same ones the web app's rescans use. */
+async function spendScanOrThrow(ctx: MutationCtx, userId: string): Promise<void> {
+  const spend = await spendScan(ctx, userId).catch(asToolError);
+  if (!spend.success) throw new ConvexError(toolError(spend.error));
 }
 
 /** Scan history rows looked through for matches. Most checks find nothing, so this is a lookback, not a page size. */
@@ -398,6 +405,9 @@ export const createMonitor = mutation({
     }).catch(asToolError);
     // A throw here rolls back the monitor too.
     if (folderId !== undefined) await setMonitorFolder(ctx, owner.userId, id, folderId).catch(asToolError);
+    // The route runs the first scan next, so it is paid for here. A refusal
+    // rolls back the monitor, which nothing else would scan for hours.
+    await spendScanOrThrow(ctx, owner.userId);
     return id;
   },
 });
@@ -598,6 +608,15 @@ export const createFolder = mutation({
     const folderId = await createFolderForUser(ctx, userId, name).catch(asToolError);
     const folder = await ctx.db.get(folderId);
     return { folderId, name: folder!.name };
+  },
+});
+
+/** One scan for a preview. The route calls it before it reads the page. */
+export const consumeScan = mutation({
+  args: { apiKey: v.string() },
+  handler: async (ctx, { apiKey }) => {
+    const { userId } = await requireKeyOwner(ctx, apiKey);
+    await spendScanOrThrow(ctx, userId);
   },
 });
 

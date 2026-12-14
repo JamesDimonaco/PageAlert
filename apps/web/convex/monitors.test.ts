@@ -365,3 +365,54 @@ test("only its owner can edit, mute, blacklist or delete a monitor", async () =>
 
   expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
 });
+
+async function scansUsedBy(t: ReturnType<typeof setup>) {
+  const rows = await t.run((ctx) => ctx.db.query("userTiers").collect());
+  return rows.reduce((sum, row) => sum + (row.dailyScans ?? 0), 0);
+}
+
+// The scan is spent and the monitor marked scanning in one step, on the
+// server. Marked first by the browser, a refused rescan would leave the
+// monitor "scanning" with nothing running until the stuck-scan release.
+test("a manual rescan spends one scan and marks the monitor scanning", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run((ctx) => ctx.db.patch(id, { status: "active" }));
+
+  expect(await owner.mutation(api.monitors.startRescan, { id })).toMatchObject({ success: true, remaining: 9, limit: 10 });
+
+  expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("scanning");
+  expect(await scansUsedBy(t)).toBe(1);
+});
+
+test("a rescan refused for the day's budget leaves the monitor as it was", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run(async (ctx) => {
+    const monitor = (await ctx.db.get(id))!;
+    await ctx.db.patch(id, { status: "error", lastError: "Timed out" });
+    await ctx.db.insert("userTiers", {
+      userId: monitor.userId, tier: "free", dailyScans: 10, dailyScansDate: new Date().toISOString().slice(0, 10), updatedAt: Date.now(),
+    });
+  });
+  const before = await t.run((ctx) => ctx.db.get(id));
+
+  expect(await owner.mutation(api.monitors.startRescan, { id })).toMatchObject({ success: false, remaining: 0, limit: 10 });
+
+  expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
+});
+
+test("a rescan of someone else's monitor is refused and spends nothing", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const stranger = await seedUser(t, "b@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  const before = await t.run((ctx) => ctx.db.get(id));
+
+  await expect(stranger.mutation(api.monitors.startRescan, { id })).rejects.toThrow(/Monitor not found/);
+
+  expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
+  expect(await scansUsedBy(t)).toBe(0);
+});
