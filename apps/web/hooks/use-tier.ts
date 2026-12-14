@@ -17,9 +17,9 @@ export const TIER_LIMITS: Record<Tier, {
 }> = {
   free: {
     maxMonitors: 3,
-    minInterval: "1h",
-    description: "3 monitors, hourly checks",
-    allowedIntervals: ["1h", "6h", "24h"],
+    minInterval: "6h",
+    description: "3 monitors, checks every 6 hours",
+    allowedIntervals: ["6h", "24h"],
   },
   sprint: {
     maxMonitors: 10,

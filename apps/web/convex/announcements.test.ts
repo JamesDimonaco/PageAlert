@@ -5,7 +5,8 @@ import schema from "./schema";
 import betterAuthSchema from "./betterAuth/schema";
 import { api, components, internal } from "./_generated/api";
 import { authComponent } from "./betterAuth/auth";
-import { ANNOUNCEMENT_BATCH_SIZE, MAX_SEND_LIMIT } from "./announcements";
+import { ANNOUNCEMENT_BATCH_SIZE, FREE_PLAN_6H_FROM, MAX_SEND_LIMIT, freePlan6h } from "./announcements";
+import { PLANS } from "../lib/plans";
 import { verifyUnsubscribeToken } from "./unsubscribe";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -311,6 +312,77 @@ describe("Find a product, split by whether someone has made a monitor", () => {
     const [p] = sentPayloads();
     expect(p.html).toContain("/dashboard?find=Nintendo%20Switch%202");
     expect(p.text).toContain("Nintendo Switch 2: https://pagealert.io/dashboard?find=Nintendo%20Switch%202");
+  });
+});
+
+// Free moved from hourly checks to every 6 hours. This is the notice.
+describe("Free plan moving to 6-hourly checks", () => {
+  const FREE_6H = "free-plan-6h-2026-12";
+
+  async function seedPlans(t: T) {
+    const people = ["free", "lapsed", "trial", "pass", "paying"].map((name) => `${name}@example.com`);
+    const [free, lapsed, trial, pass, paying] = await Promise.all(people.map((email) => seedUser(t, email)));
+    await t.run(async (ctx) => {
+      await ctx.db.insert("userTiers", { userId: lapsed, tier: "pro", grantUntil: Date.now() - 1000, grantSource: "admin", updatedAt: NOW });
+      await ctx.db.insert("userTiers", { userId: trial, tier: "pro", grantUntil: Date.now() + DAY, grantSource: "admin", updatedAt: NOW });
+      await ctx.db.insert("userTiers", { userId: pass, tier: "sprint", grantUntil: Date.now() + DAY, grantSource: "pass", updatedAt: NOW });
+      await ctx.db.insert("userTiers", { userId: paying, tier: "pro", polarSubscriptionId: "sub_1", updatedAt: NOW });
+    });
+    const users = [free, lapsed, trial, pass, paying].map((userId, i) => ({ userId, email: people[i] }));
+    return { users, free };
+  }
+
+  it("goes only to people on Free, so nobody on a trial, a pass or a subscription is told their checks got slower", async () => {
+    const t = harness();
+    const { users } = await seedPlans(t);
+
+    expect(await t.query(internal.announcements.countEligible, { key: FREE_6H, users })).toMatchObject({ wouldSend: 2 });
+    const claimed = await t.mutation(internal.announcements.claim, { key: FREE_6H, users });
+    expect(claimed.map((u) => u.email).sort()).toEqual(["free@example.com", "lapsed@example.com"]);
+  });
+
+  it("judges the plan when it sends, so someone who bought a pass after the dry run is left out", async () => {
+    const t = harness();
+    const { users, free } = await seedPlans(t);
+    expect(await t.query(internal.announcements.countEligible, { key: FREE_6H, users })).toMatchObject({ wouldSend: 2 });
+
+    await t.mutation(internal.tiers.grantPass, { userId: free, tier: "sprint", days: 30, orderId: "order_1" });
+
+    const claimed = await t.mutation(internal.announcements.claim, { key: FREE_6H, users });
+    expect(claimed.map((u) => u.email)).toEqual(["lapsed@example.com"]);
+  });
+
+  // The prices are typed into the copy. A wrong one goes to every free user.
+  it("names the date, the new pace and the prices the pricing page shows", () => {
+    const { subject, render } = freePlan6h("Monday 11 January 2027");
+    const { html, text } = render("https://example.convex.site/unsubscribe?u=1");
+    const price = (slug: string) => `$${PLANS.find((p) => p.slug === slug)?.price}`;
+
+    expect(subject).toContain("6 hours");
+    for (const body of [html, text]) {
+      expect(body).toContain("From Monday 11 January 2027");
+      expect(body).toContain("every 6 hours instead of every hour");
+      expect(body).toContain(`a one-off ${price("sprint")} for 30 days`);
+      expect(body).toContain(`${price("pro")} a month`);
+      expect(body).toContain("https://pagealert.io/pricing");
+    }
+  });
+
+  it("cannot be rendered without its date", () => {
+    expect(() => freePlan6h(null).render("https://example.convex.site/unsubscribe?u=1")).toThrow(/FREE_PLAN_6H_FROM/);
+  });
+
+  // Skipped once the date is set, when there is nothing left to refuse.
+  it.skipIf(FREE_PLAN_6H_FROM !== null)("refuses a dry run and a real run while its date is unset, and claims nobody", async () => {
+    const t = harness();
+    await seedUser(t, "free@example.com");
+
+    await expect(t.action(internal.announcements.send, { key: FREE_6H })).rejects.toThrow(/FREE_PLAN_6H_FROM/);
+    await expect(t.action(internal.announcements.send, { key: FREE_6H, dryRun: false })).rejects.toThrow(/FREE_PLAN_6H_FROM/);
+    await expect(t.action(internal.announcements.send, { key: FREE_6H, testTo: "free@example.com" })).rejects.toThrow(/FREE_PLAN_6H_FROM/);
+
+    expect(fetchMock).not.toHaveBeenCalled();
+    expect(await t.run((ctx) => ctx.db.query("announcementSends").collect())).toHaveLength(0);
   });
 });
 

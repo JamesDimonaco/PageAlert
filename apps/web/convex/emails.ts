@@ -139,7 +139,7 @@ export const sendMatchAlert = internalAction({
   handler: async (ctx, args) => {
     const safeName = esc(args.monitorName);
     const sprintUrl = `${APP_URL}/dashboard/settings?tab=billing&from=match_email`;
-    const sprintPitch = "Free checks every hour, and restocks can sell out in minutes. A $4 Sprint pass checks every 15 minutes for 30 days, with no subscription.";
+    const sprintPitch = "Free checks every 6 hours, and restocks can sell out in minutes. A $4 Sprint pass checks every 15 minutes for 30 days, with no subscription.";
     const safeHost = esc(safeHostname(args.url));
 
     // Use the first matched item's URL if available, otherwise fall back to the monitor URL

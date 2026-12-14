@@ -333,6 +333,69 @@ export const slowMonitors = internalMutation({
   },
 });
 
+// ---- One-off: Free moved from hourly checks to every 6 hours ----
+
+/**
+ * One page of slowFreeMonitors' search: the owner of each monitor on the page
+ * that is faster than Free allows, where that owner is on Free right now.
+ * An owner appears once per such monitor.
+ */
+export const fastFreeMonitorOwners = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
+    const now = Date.now();
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("monitors")
+      .paginate({ numItems: SWEEP_BUDGET_ROWS, cursor, maximumBytesRead: SWEEP_BUDGET_BYTES });
+    const owners: string[] = [];
+    for (const m of page) {
+      if (clampInterval(m.checkInterval, "free") === m.checkInterval) continue;
+      const row = await ctx.db
+        .query("userTiers")
+        .withIndex("by_userId", (q) => q.eq("userId", m.userId))
+        .unique();
+      if (effectiveTier(row, now) === "free") owners.push(m.userId);
+    }
+    return { owners, isDone, continueCursor };
+  },
+});
+
+/**
+ * Limits are checked only when a monitor is written, so the free monitors
+ * already on hourly checks kept that pace when the plan lost it. This moves
+ * them to 6 hours, paused ones included. A trial, a bought pass and a
+ * subscription are not Free, and keep the pace they have.
+ *
+ * A dry run unless dryRun is false. Both report what the search found:
+ *   npx convex run --prod admin:slowFreeMonitors '{}'
+ *   npx convex run --prod admin:slowFreeMonitors '{"dryRun":false}'
+ */
+export const slowFreeMonitors = internalAction({
+  args: { dryRun: v.optional(v.boolean()) },
+  handler: async (ctx, args): Promise<{ dryRun: boolean; users: number; monitors: number }> => {
+    const dryRun = args.dryRun ?? true;
+    const users = new Set<string>();
+    let monitors = 0;
+    let cursor: string | null = null;
+    for (;;) {
+      const page: { owners: string[]; isDone: boolean; continueCursor: string } = await ctx.runQuery(
+        internal.admin.fastFreeMonitorOwners,
+        { cursor }
+      );
+      monitors += page.owners.length;
+      for (const userId of page.owners) users.add(userId);
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    if (!dryRun) {
+      // slowMonitors reads the plan again, so someone who has paid since the search keeps their pace.
+      for (const userId of users) await ctx.runMutation(internal.admin.slowMonitors, { userId });
+    }
+    console.log("[admin] slowFreeMonitors", { dryRun, users: users.size, monitors });
+    return { dryRun, users: users.size, monitors };
+  },
+});
+
 // ---- One-off: clear the retired priceAlerts field ----
 
 /**

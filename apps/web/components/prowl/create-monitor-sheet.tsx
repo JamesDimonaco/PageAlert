@@ -27,6 +27,7 @@ import {
 } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useMonitor } from "@/hooks/use-monitors";
+import { useTier } from "@/hooks/use-tier";
 import type { Id } from "@/convex/_generated/dataModel";
 import { toast } from "sonner";
 import { guessAlertOn, sessionBoundParams, type GuessedAlertOn } from "@prowl/shared";
@@ -81,6 +82,11 @@ export function CreateMonitorSheet({
   const [url, setUrl] = useState("");
   const [prompt, setPrompt] = useState("");
   const [checkInterval, setCheckInterval] = useState<CheckInterval>("1h");
+  const { allowedIntervals, isLoading: tierLoading } = useTier();
+  // The default, or a draft from a faster plan, can be a pace this plan lacks.
+  // The server lowers it to the plan's fastest on save, so show that.
+  const shownInterval =
+    tierLoading || allowedIntervals.includes(checkInterval) ? checkInterval : (allowedIntervals[0] as CheckInterval);
   const [channels, setChannels] = useState<Channel[]>(["email"]);
   // Guidance only — the mode steers the prompt copy, never what gets scraped
   const [mode, setMode] = useState<MonitorModeId | null>(null);
@@ -366,7 +372,7 @@ export function CreateMonitorSheet({
                     name: name || `Monitor ${new URL(url).hostname}`,
                     url,
                     prompt,
-                    checkInterval,
+                    checkInterval: shownInterval,
                     notificationChannels: channels,
                   });
                 }}
@@ -461,7 +467,7 @@ export function CreateMonitorSheet({
                 </div>
                 <div className="space-y-2">
                   <Label className="text-sm font-medium">Check frequency</Label>
-                  <IntervalSelector value={checkInterval} onValueChange={setCheckInterval} />
+                  <IntervalSelector value={shownInterval} onValueChange={setCheckInterval} />
                 </div>
                 <ChannelSelector value={channels} onChange={setChannels} />
                 <div className="sticky -bottom-4 -mx-4 -mb-4 flex justify-end gap-3 border-t border-border bg-background px-4 py-3 sm:-bottom-6 sm:-mx-6 sm:-mb-6 sm:px-6">

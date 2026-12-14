@@ -121,9 +121,9 @@ test("a downgrade is not a sale", async () => {
 // checked. A plan that drops without slowing its monitors leaves them on the
 // paid pace for ever: one month of Max bought 5-minute checks for life.
 test.each([
-  { from: "max", to: "free", fast: "5m", slowed: "1h" },
+  { from: "max", to: "free", fast: "5m", slowed: "6h" },
   { from: "max", to: "pro", fast: "5m", slowed: "15m" },
-  { from: "pro", to: "free", fast: "15m", slowed: "1h" },
+  { from: "pro", to: "free", fast: "15m", slowed: "6h" },
 ] as const)("a subscription dropping from $from to $to slows a $fast monitor to $slowed", async ({ from, to, fast, slowed }) => {
   const t = setup();
   await t.mutation(internal.tiers.update, { userId: "user_1", tier: from, polarSubscriptionId: "sub_1" });
@@ -154,7 +154,7 @@ test.each([
   const stillFast = await t.run((ctx) => ctx.db.query("monitors").collect());
   expect(stillFast.filter((m) => m.checkInterval === "5m")).toHaveLength(count);
 
-  expect(new Set(await intervalsOf(t, "user_1"))).toEqual(new Set(["1h"]));
+  expect(new Set(await intervalsOf(t, "user_1"))).toEqual(new Set(["6h"]));
   expect(await slowingRounds(t)).toBe(2);
 });
 
@@ -226,7 +226,7 @@ test("a Sprint pass that runs out drops to free and to the free pace", async () 
   vi.setSystemTime(NOW + 30 * DAY);
   expect(await t.mutation(internal.admin.expireGrants, {})).toEqual({ expired: 1, slowed: 1 });
   expect(await tierOf(t, "user_1")).toMatchObject({ tier: "free" });
-  expect(await intervalsOf(t, "user_1")).toEqual(["1h"]);
+  expect(await intervalsOf(t, "user_1")).toEqual(["6h"]);
 });
 
 // A Max trial that lapsed today is still unswept. A pass bought now makes the

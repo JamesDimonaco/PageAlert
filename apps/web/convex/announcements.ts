@@ -6,6 +6,7 @@ import { components, internal } from "./_generated/api";
 import { APP_URL, HELLO_FROM_EMAIL, RESEND_TIMEOUT } from "./emails";
 import { esc } from "./shared";
 import { isBanned } from "./account";
+import { effectiveTier } from "./tiers";
 import { isOptedOut, unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe";
 
 /**
@@ -43,6 +44,8 @@ type Audience = {
    * onboarding sequence (day 0 to day 7), which already covers the same ground.
    */
   minAccountAgeDays?: number;
+  /** Only people on Free when it sends, so nobody on a trial, a pass or a subscription gets news about a plan they are not on. */
+  freeOnly?: boolean;
 };
 
 type Announcement = {
@@ -182,10 +185,44 @@ const findAProductFirstMonitor: Announcement = {
   }),
 };
 
+/**
+ * The day Free moves to 6-hourly checks, as the email says it, for example
+ * "Monday 11 January 2027". Set it before sending: while it is null the
+ * announcement refuses to run, dry runs included.
+ */
+export const FREE_PLAN_6H_FROM = null as string | null;
+
+/** Written as James. The prices are typed in, and a test holds them to lib/plans.ts. */
+export function freePlan6h(from: string | null): Announcement {
+  return {
+    subject: "Free plan checks are moving to every 6 hours",
+    // No minimum account age: the change reaches this week's sign-ups too.
+    audience: { freeOnly: true },
+    render: (unsubscribeLink) => {
+      if (!from) throw new Error("Set FREE_PLAN_6H_FROM in announcements.ts before running this announcement");
+      return announcementEmail({
+        heading: "A change to the free plan",
+        paragraphs: [
+          "Hi there,",
+          `James here — I build and run PageAlert. From ${from}, monitors on the free plan will check every 6 hours instead of every hour.`,
+          "The reason is cost. Every check runs a real browser, and that costs real money. The free plan can't keep hourly checks going.",
+          "You don't need to do anything. Any monitor you have on hourly checks moves to every 6 hours automatically. Nothing else changes — you still get 3 monitors, with email, push and Telegram alerts on every one.",
+          "If you need faster checks, a Sprint pass is a one-off $4 for 30 days and Pro is $9 a month. Both check every 15 minutes.",
+          "Thanks for using PageAlert, it's much appreciated. If this causes you a problem, reply to this email and it comes straight to me.",
+          "Cheers,\nJames",
+        ],
+        button: "See the plans",
+        href: `${APP_URL}/pricing`,
+      })(unsubscribeLink);
+    },
+  };
+}
+
 const ANNOUNCEMENTS: Record<string, Announcement> = {
   "sms-alerts-2026-10": smsAlerts,
   "find-a-product-2026-11": findAProduct,
   "find-a-product-first-monitor-2026-11": findAProductFirstMonitor,
+  "free-plan-6h-2026-12": freePlan6h(FREE_PLAN_6H_FROM),
 };
 
 const recipientValidator = v.object({ userId: v.string(), email: v.string() });
@@ -208,6 +245,13 @@ async function eligible(
   let pending = 0;
   for (const user of users) {
     if ((await isOptedOut(ctx, user.userId, "updates")) || (await isBanned(ctx, user.userId))) continue;
+    if (audience?.freeOnly) {
+      const tier = await ctx.db
+        .query("userTiers")
+        .withIndex("by_userId", (q) => q.eq("userId", user.userId))
+        .unique();
+      if (effectiveTier(tier) !== "free") continue;
+    }
     if (wanted) {
       // monitorCreations outlives a deleted monitor, so someone who tried it once still counts as started.
       const created = await ctx.db
@@ -504,10 +548,11 @@ export const send = internalAction({
     const replyTo = process.env.ADMIN_EMAIL;
     const sending = !dryRun || args.testTo !== undefined;
     if (sending && (!apiKey || !replyTo)) throw new Error("RESEND_API_KEY and ADMIN_EMAIL must be set");
-    // Signed up front, dry runs included: a missing secret found after rows are
-    // claimed would strand those users as pending, and a dry run that skipped
-    // this would report a healthy count for a run that cannot work.
-    await unsubscribeUrl("preflight", "updates");
+    // Signed and rendered up front, dry runs included: a missing secret or an
+    // email that cannot render, found after rows are claimed, would strand
+    // those users as pending, and a dry run that skipped this would report a
+    // healthy count for a run that cannot work.
+    announcement.render(await unsubscribeUrl("preflight", "updates"));
 
     if (args.testTo !== undefined) return sendTest(announcement, args.testTo, ctx, apiKey!, replyTo!);
 
