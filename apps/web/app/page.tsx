@@ -2,16 +2,24 @@ import { Zap, Shield, Github, Radar } from "lucide-react";
 import Link from "next/link";
 import { PLANS } from "@/lib/plans";
 import { MONITOR_MODES } from "@/lib/monitor-modes";
-import { FAQ } from "@/lib/faq";
+import { FAQ, buildFaqJsonLd } from "@/lib/faq";
 import { LandingNav } from "@/components/prowl/landing-nav";
 import { HeroCTA } from "@/components/prowl/hero-cta";
 import { MonitorCountBadge } from "@/components/prowl/monitor-count-badge";
 import { ExampleResults } from "@/components/prowl/example-results";
 import { Testimonials } from "@/components/prowl/testimonials";
 
+// Only this page shows the FAQ, so only this page carries its FAQPage data.
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: buildFaqJsonLd(),
+};
+
 export default function LandingPage() {
   return (
     <div className="flex min-h-screen flex-col">
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }} />
       {/* Nav (client — auth-aware) */}
       <LandingNav />
 
@@ -210,6 +218,7 @@ export default function LandingPage() {
             </div>
             <nav className="flex flex-wrap items-center gap-6 text-xs text-muted-foreground">
               <Link href="/pricing" className="hover:text-foreground transition-colors">Pricing</Link>
+              <Link href="/vs" className="hover:text-foreground transition-colors">Compare</Link>
               <Link href="/changelog" className="hover:text-foreground transition-colors">Changelog</Link>
               <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>
               <Link href="/terms" className="hover:text-foreground transition-colors">Terms of Service</Link>

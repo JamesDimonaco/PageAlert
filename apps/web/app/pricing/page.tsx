@@ -110,6 +110,12 @@ export default function PricingPage() {
           <p className="text-sm text-muted-foreground">
             All plans include AI-powered extraction, change detection, email alerts, and MCP access for AI assistants.
             <br />
+            Weighing up other tools?{" "}
+            <Link href="/vs" className="text-primary underline underline-offset-2">
+              See how PageAlert compares
+            </Link>
+            .
+            <br />
             Need something custom?{" "}
             <a href="mailto:dimonaco.james@gmail.com" className="text-primary underline underline-offset-2">
               Get in touch
@@ -126,6 +132,7 @@ export default function PricingPage() {
               PageAlert
             </div>
             <nav className="flex flex-wrap items-center gap-6 text-xs text-muted-foreground">
+              <Link href="/vs" className="hover:text-foreground transition-colors">Compare</Link>
               <Link href="/changelog" className="hover:text-foreground transition-colors">Changelog</Link>
               <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>
               <Link href="/terms" className="hover:text-foreground transition-colors">Terms of Service</Link>

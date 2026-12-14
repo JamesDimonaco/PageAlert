@@ -48,8 +48,8 @@ export const FAQ: FaqEntry[] = [
 ];
 
 /** Build FAQPage JSON-LD entries from the same array the page renders */
-export function buildFaqJsonLd() {
-  return FAQ.map((entry) => ({
+export function buildFaqJsonLd(entries: FaqEntry[] = FAQ) {
+  return entries.map((entry) => ({
     "@type": "Question" as const,
     name: entry.q,
     acceptedAnswer: {

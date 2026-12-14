@@ -1,4 +1,5 @@
 import { CHANGELOG } from "@prowl/shared";
+import { COMPARE_URL, COMPARISONS } from "@/lib/comparisons";
 import { FAQ } from "@/lib/faq";
 import { MONITOR_MODES } from "@/lib/monitor-modes";
 import { PLANS, type Plan } from "@/lib/plans";
@@ -72,6 +73,8 @@ export function buildLlmsTxt(): string {
       `- [Pricing](${SITE_URL}/pricing): plans and limits`,
       `- [Example monitor](${SITE_URL}/try/example): what a scan returns`,
       `- [Changelog](${SITE_URL}/changelog): new features, newest first`,
+      `- [Comparisons](${COMPARE_URL}): PageAlert side by side with other website monitors`,
+      ...COMPARISONS.map((c) => `- [PageAlert vs ${c.name}](${COMPARE_URL}/${c.slug}): ${c.summary}`),
       `- [MCP server](${SITE_URL}/api/mcp): tools to preview pages, create, edit and delete monitors, find products, group them in folders, and read matches; authenticate with a PageAlert API key from Settings → Connect AI as \`Authorization: Bearer pa_live_…\``,
       "- [Source code](https://github.com/JamesDimonaco/prowl): PageAlert is open source",
     ].join("\n"),
