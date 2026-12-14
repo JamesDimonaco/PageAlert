@@ -319,3 +319,49 @@ test("a rescan dates its own scan", async () => {
   await owner.mutation(api.monitors.update, { id, status: "scanning" });
   expect((await t.run((ctx) => ctx.db.get(id)))?.scanStartedAt).toBeGreaterThan(Date.now() - 60_000);
 });
+
+// The monitor count is the main thing each plan sells, and the top of what a
+// user can cost us in checks. Paused monitors count.
+test.each([
+  ["free", 3],
+  ["sprint", 10],
+  ["pro", 25],
+  ["max", 9999],
+] as const)("the %s plan holds %i monitors and refuses the next", async (tier, cap) => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const first = await owner.mutation(api.monitors.create, MONITOR);
+  // Seeded straight in, under the 5-hour creation limit, to one short of the cap.
+  await t.run(async (ctx) => {
+    const { _id, _creationTime, ...monitor } = (await ctx.db.get(first))!;
+    void _id;
+    void _creationTime;
+    await ctx.db.insert("userTiers", { userId: monitor.userId, tier, updatedAt: Date.now() });
+    for (let i = 2; i < cap; i++) await ctx.db.insert("monitors", { ...monitor, status: "paused" });
+  });
+
+  await owner.mutation(api.monitors.create, MONITOR);
+  await expect(owner.mutation(api.monitors.create, MONITOR)).rejects.toThrow(
+    `Your ${tier} plan allows ${cap} monitors. Upgrade for more.`,
+  );
+  expect(await t.run((ctx) => ctx.db.query("monitors").collect())).toHaveLength(cap);
+});
+
+// Monitor ids reach the browser, so the id alone must never be enough to
+// change, silence or delete someone else's monitor.
+test("only its owner can edit, mute, blacklist or delete a monitor", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const stranger = await seedUser(t, "b@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  const before = await t.run((ctx) => ctx.db.get(id));
+
+  for (const [caller, refusal] of [[stranger, /Monitor not found/], [t, /Not authenticated/]] as const) {
+    await expect(caller.mutation(api.monitors.update, { id, name: "Taken", status: "paused" })).rejects.toThrow(refusal);
+    await expect(caller.mutation(api.monitors.toggleMute, { id })).rejects.toThrow(refusal);
+    await expect(caller.mutation(api.monitors.updateBlacklist, { id, blacklistedItems: ["Milford"] })).rejects.toThrow(refusal);
+    await expect(caller.mutation(api.monitors.remove, { id })).rejects.toThrow(refusal);
+  }
+
+  expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
+});
