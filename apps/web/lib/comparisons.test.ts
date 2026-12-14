@@ -1,5 +1,6 @@
 import { afterEach, expect, test, vi } from "vitest";
 import sitemap from "@/app/sitemap";
+import { PLANS } from "@/lib/plans";
 import { COMPARISONS, comparisonTable } from "./comparisons";
 
 afterEach(() => {
@@ -38,8 +39,9 @@ test("every competitor fact cites the competitor's own site and a check date", (
     const ownHost = new URL(c.website).hostname.replace(/^www\./, "");
     for (const row of comparisonTable(c)) {
       const source = new URL(row.source);
+      const host = source.hostname.replace(/^www\./, "");
       expect(source.protocol).toBe("https:");
-      expect(source.hostname.endsWith(ownHost), `${c.slug}: ${row.label} cites ${row.source}`).toBe(true);
+      expect(host === ownHost || host.endsWith(`.${ownHost}`), `${c.slug}: ${row.label} cites ${row.source}`).toBe(true);
     }
   }
 });
@@ -47,6 +49,7 @@ test("every competitor fact cites the competitor's own site and a check date", (
 // The free plan's check interval is changing. Copy that hard-codes it would
 // quietly go stale on every comparison page.
 test("PageAlert's plan facts follow PLANS, not copy written into the pages", async () => {
+  vi.resetModules();
   const actual = await vi.importActual<typeof import("@/lib/plans")>("@/lib/plans");
   const free = actual.PLANS[0]!;
   vi.doMock("@/lib/plans", () => ({
@@ -67,4 +70,16 @@ test("PageAlert's plan facts follow PLANS, not copy written into the pages", asy
   );
   expect(everything).toContain("6 hour check interval");
   expect(everything).not.toMatch(/1 hour|1-hour|hourly|every hour/i);
+});
+
+// "Where X is stronger" says Visualping, Distill and PageCrawl have bigger free
+// plans and Visualping checks faster. Those sentences read PageAlert's numbers
+// from PLANS, so a plan change could make them false while still rendering.
+test("the claims that rivals beat PageAlert still hold against PLANS", () => {
+  const featureNumber = (slug: string | undefined, pattern: RegExp) =>
+    parseInt(PLANS.find((p) => p.slug === slug)!.features.find((f) => pattern.test(f.text))!.text, 10);
+  // Visualping's free plan has 5 pages, PageCrawl's 6, Distill's 25.
+  expect(featureNumber(undefined, /monitors$/)).toBeLessThan(5);
+  // Visualping's fastest check is every 2 minutes.
+  expect(featureNumber("max", /check interval$/)).toBeGreaterThan(2);
 });

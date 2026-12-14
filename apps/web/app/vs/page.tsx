@@ -12,8 +12,8 @@ export const metadata: Metadata = {
   title: { absolute: TITLE },
   description: DESCRIPTION,
   alternates: { canonical: COMPARE_URL },
-  openGraph: { title: TITLE, description: DESCRIPTION, url: COMPARE_URL, siteName: "PageAlert", type: "website" },
-  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION },
+  openGraph: { title: TITLE, description: DESCRIPTION, url: COMPARE_URL, siteName: "PageAlert", type: "website", locale: "en_US" },
+  twitter: { card: "summary_large_image", title: TITLE, description: DESCRIPTION, site: "@pagealert", creator: "@pagealert" },
 };
 
 const jsonLd = {

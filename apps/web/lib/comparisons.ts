@@ -63,6 +63,9 @@ function feature(p: Plan, pattern: RegExp): string {
 }
 
 const free = () => plan(undefined);
+const sprint = () => plan("sprint");
+const pro = () => plan("pro");
+const max = () => plan("max");
 const monitors = (p: Plan) => feature(p, /monitors$/);
 const interval = (p: Plan) => feature(p, /check interval$/);
 
@@ -79,16 +82,13 @@ function price(p: Plan): string {
 
 /** PageAlert's side of every row. Facts come from PLANS and the code. */
 function pageAlertCell(key: RowKey): string {
-  const sprint = plan("sprint");
-  const pro = plan("pro");
-  const max = plan("max");
   switch (key) {
     case "free":
       return `Yes: ${monitors(free())}, ${interval(free())}`;
     case "paid":
-      return `${sprint.name}: ${price(sprint)}, no subscription (${monitors(sprint)}, ${interval(sprint)}). ${pro.name}: ${price(pro)} (${monitors(pro)})`;
+      return `${sprint().name}: ${price(sprint())}, no subscription (${monitors(sprint())}, ${interval(sprint())}). ${pro().name}: ${price(pro())} (${monitors(pro())})`;
     case "fastest":
-      return `${interval(max)} on ${max.name} (${price(max)})`;
+      return `${interval(max())} on ${max().name} (${price(max())})`;
     case "setup":
       return "Describe it in plain English. AI reads the page, with no selectors to set up";
     case "shop":
@@ -112,10 +112,6 @@ export function comparisonTable(c: Comparison) {
     source: row.source,
   }));
 }
-
-const sprint = () => plan("sprint");
-const pro = () => plan("pro");
-const max = () => plan("max");
 
 /** "Pro is $9/month for 25 monitors at a 15 minute check interval" */
 function planSentence(p: Plan): string {

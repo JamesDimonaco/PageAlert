@@ -4,9 +4,9 @@ export interface FaqEntry {
 }
 
 /**
- * One source for the FAQ. The landing page renders these and the root layout
- * turns them into FAQPage JSON-LD — keeping both from the same array so the
- * page and the structured data can't drift apart.
+ * One source for the FAQ. The landing page renders these and turns them into
+ * FAQPage JSON-LD — keeping both from the same array so the page and the
+ * structured data can't drift apart.
  */
 export const FAQ: FaqEntry[] = [
   {

@@ -1,29 +1,10 @@
 import Link from "next/link";
-import { ArrowRight, Radar } from "lucide-react";
-import { buttonVariants } from "@/components/ui/button-variants";
+import { LandingNav } from "@/components/prowl/landing-nav";
 
 export default function CompareLayout({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex min-h-screen flex-col bg-background">
-      <header className="sticky top-0 z-50 border-b border-border/40 bg-background/80 backdrop-blur-xl">
-        <div className="mx-auto flex h-16 max-w-5xl items-center justify-between px-4 sm:px-6">
-          <Link href="/" className="flex items-center gap-3">
-            <div className="flex h-9 w-9 items-center justify-center rounded-lg bg-primary/10">
-              <Radar className="h-5 w-5 text-primary" />
-            </div>
-            <span className="text-xl font-bold tracking-tight">PageAlert</span>
-          </Link>
-          <div className="flex items-center gap-2 sm:gap-3">
-            <Link href="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
-              Sign in
-            </Link>
-            <Link href="/login?mode=signup" className={buttonVariants({ size: "sm", className: "gap-2" })}>
-              Get started
-              <ArrowRight className="hidden h-4 w-4 sm:inline" />
-            </Link>
-          </div>
-        </div>
-      </header>
+      <LandingNav />
 
       {children}
 
