@@ -1131,7 +1131,8 @@ async function runQuickCheck(
 
   // A stale schema may describe another page (the URL was edited), so its
   // product title cannot be trusted until the drift refresh below re-reads it.
-  const readsProduct = wantsProductRead(monitor) && !shouldEscalateToAI(monitor);
+  const driftDue = shouldEscalateToAI(monitor);
+  const readsProduct = wantsProductRead(monitor) && !driftDue;
 
   const matchConditions = monitor.schema?.matchConditions ?? {};
 
@@ -1147,6 +1148,7 @@ async function runQuickCheck(
       ...(retryAttempt > 0 ? { retryAttempt } : {}),
       ...(useProxy ? { useProxy: true } : {}),
       ...(readsProduct ? { productTitle: productTitle(monitor) } : {}),
+      ...(driftDue ? { includeText: true } : {}),
     }),
     signal: AbortSignal.timeout(90_000),
   });
@@ -1199,13 +1201,17 @@ async function runQuickCheck(
 
   // Content changed (or no fingerprint stored yet). The AI only re-reads the
   // page on the drift refresh — see shouldEscalateToAI.
-  if (shouldEscalateToAI(monitor)) {
+  if (driftDue) {
     console.log(`[scheduler] Quick check ${monitor._id}: schema is stale, running AI drift re-extract`);
     return runFullExtract(ctx, monitor, scraperUrl, scraperKey, retryAttempt, {
       // Page was fetched and accessible moments ago — skip the redundant pre-check
       skipQuickCheck: true,
       useProxy,
       contentHash,
+      // Same scrape the extract would make. The scraper sends none for a
+      // very long page, or if it predates includeText, and the extract then
+      // fetches the page itself.
+      ...(typeof result.text === "string" ? { scrapedText: result.text } : {}),
     });
   }
 
@@ -1489,6 +1495,8 @@ async function runFullExtract(
     useProxy?: boolean;
     /** Fingerprint already computed by the caller's quick-check */
     contentHash?: string;
+    /** Page text the caller's quick-check fetched, so the extract skips its own fetch */
+    scrapedText?: string;
   } = {}
 ): Promise<CheckOutcome> {
   const { skipQuickCheck = false, skipBlockCheck = false, useProxy = false } = opts;
@@ -1549,6 +1557,7 @@ async function runFullExtract(
       ...(retryAttempt > 0 ? { retryAttempt } : {}),
       ...(skipBlockCheck ? { skipBlockCheck: true } : {}),
       ...(useProxy ? { useProxy: true } : {}),
+      ...(opts.scrapedText !== undefined ? { scrapedText: opts.scrapedText } : {}),
     }),
     signal: AbortSignal.timeout(120_000),
   });

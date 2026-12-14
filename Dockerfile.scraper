@@ -15,7 +15,7 @@ COPY apps/scraper/tsup.config.ts apps/scraper/
 COPY packages/shared/package.json packages/shared/
 
 # Install dependencies
-RUN pnpm install --frozen-lockfile 2>/dev/null || pnpm install
+RUN pnpm install --frozen-lockfile
 
 # Install the Chromium build matching the Playwright version pnpm just
 # resolved. A separately pinned version here drifted after a dependency bump

@@ -74,6 +74,12 @@ beforeAll(async () => {
         + `<script>fetch("http://localhost:${(server.address() as AddressInfo).port}/hit").catch(() => {})</script>`));
       return;
     }
+    // Markup far past 5 MB with little text: inline data a shop ships in
+    // attributes, which no part of the check reads.
+    if (path === "/heavy-markup") {
+      res.end(html(`<p>${FILLER}</p><div data-state="${"x".repeat(6 * 1024 * 1024)}"></div>`));
+      return;
+    }
     if (path === "/hit") {
       internalHits++;
       res.end("ok");
@@ -250,6 +256,18 @@ describe("scrapeUrl browser launch", () => {
     } finally {
       launch.mockRestore();
     }
+  });
+});
+
+describe("scrapeUrl size limit", () => {
+  // Every check reads the text alone. A page whose markup passed 5 MB failed
+  // on cleaned HTML that nothing read, though its text was small.
+  it("reads a page with heavy markup and small text", async () => {
+    const result = await scrapeUrl(`${base}/heavy-markup`);
+    // What every caller reads: the web app's first scan, quick-check and extract.
+    expect(result.text).toContain(FILLER.trim());
+    expect(result.blocked).toBeUndefined();
+    expect(result).not.toHaveProperty("html");
   });
 });
 
