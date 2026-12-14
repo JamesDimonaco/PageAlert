@@ -43,7 +43,7 @@ const PRODUCT = {
   region: "GB",
   alertOn: { backInStock: true },
   notificationChannels: ["email" as const],
-  checkInterval: "1h" as const,
+  checkInterval: "24h" as const,
   listings: [listing("argos.co.uk", true), listing("currys.co.uk", true), listing("johnlewis.com", false)],
 };
 
@@ -86,7 +86,7 @@ describe("monitorGroups.create", () => {
       expect(m.groupId).toBe(groupId);
       expect(m.alertOn).toEqual({ backInStock: true });
       expect(m.notificationChannels).toEqual(["email"]);
-      expect(m.checkInterval).toBe("1h");
+      expect(m.checkInterval).toBe("24h");
       expect(m.prompt).toBe("Track this product's stock: Sony WH-1000XM5");
       // Active with no schema is what makes the scheduler do the first scan.
       expect(m.status).toBe("active");
@@ -718,9 +718,9 @@ describe("managing a product", () => {
       checkInterval: "5m",
     });
 
-    expect(saved).toEqual({ notificationChannels: ["email", "telegram"], checkInterval: "1h" });
+    expect(saved).toEqual({ notificationChannels: ["email", "telegram"], checkInterval: "6h" });
     const group = await as.query(api.monitorGroups.get, { id: groupId });
-    expect(group).toMatchObject({ notificationChannels: ["email", "telegram"], checkInterval: "1h" });
+    expect(group).toMatchObject({ notificationChannels: ["email", "telegram"], checkInterval: "6h" });
   });
 
   // The user is told what the new listing got, even when another monitor

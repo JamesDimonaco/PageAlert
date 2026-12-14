@@ -6,6 +6,7 @@ import { components, internal } from "./_generated/api";
 import { APP_URL, HELLO_FROM_EMAIL, RESEND_TIMEOUT } from "./emails";
 import { esc } from "./shared";
 import { isBanned } from "./account";
+import { getUserTier } from "./monitors";
 import { isOptedOut, unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe";
 
 /**
@@ -43,6 +44,8 @@ type Audience = {
    * onboarding sequence (day 0 to day 7), which already covers the same ground.
    */
   minAccountAgeDays?: number;
+  /** Only people on Free when it sends, so nobody on a trial, a pass or a subscription gets news about a plan they are not on. */
+  freeOnly?: boolean;
 };
 
 type Announcement = {
@@ -81,7 +84,7 @@ function announcementEmail({
         <h1 style="margin:0;color:#fff;font-size:20px;font-weight:600">${esc(heading)}</h1>
       </div>
       <div style="padding:32px;line-height:1.55">
-        ${paragraphs.map((p) => `<p style="margin:0 0 16px;color:#444;font-size:15px">${esc(p)}</p>`).join("\n        ")}${
+        ${paragraphs.map((p) => `<p style="margin:0 0 16px;color:#444;font-size:15px">${esc(p).replace(/\n/g, "<br>")}</p>`).join("\n        ")}${
           examples.length > 0
             ? `\n        <ul style="margin:0 0 20px;padding:0;list-style:none">${examples
                 .map(
@@ -182,10 +185,31 @@ const findAProductFirstMonitor: Announcement = {
   }),
 };
 
+export const freePlan6h: Announcement = {
+  subject: "Free plan checks now run every 6 hours",
+  // No minimum account age: the change reaches this week's sign-ups too.
+  audience: { freeOnly: true },
+  render: announcementEmail({
+    heading: "A change to the free plan",
+    paragraphs: [
+      "Hello,",
+      "Monitors on the free plan now check every 6 hours instead of every hour.",
+      "Running checks costs real money, and we can't keep hourly checks free.",
+      "You don't need to do anything. Hourly monitors move to every 6 hours on their own. Everything else stays the same: 3 monitors, with email, push and Telegram alerts.",
+      "If you need faster checks, there's Sprint, a one-month pass, and Pro, a monthly plan. You can see both on the pricing page.",
+      "If this causes you a problem, reply to this email.",
+      "Cheers,\nPageAlert",
+    ],
+    button: "See the plans",
+    href: `${APP_URL}/pricing`,
+  }),
+};
+
 const ANNOUNCEMENTS: Record<string, Announcement> = {
   "sms-alerts-2026-10": smsAlerts,
   "find-a-product-2026-11": findAProduct,
   "find-a-product-first-monitor-2026-11": findAProductFirstMonitor,
+  "free-plan-6h-2026-12": freePlan6h,
 };
 
 const recipientValidator = v.object({ userId: v.string(), email: v.string() });
@@ -208,6 +232,7 @@ async function eligible(
   let pending = 0;
   for (const user of users) {
     if ((await isOptedOut(ctx, user.userId, "updates")) || (await isBanned(ctx, user.userId))) continue;
+    if (audience?.freeOnly && (await getUserTier(ctx, user.userId)) !== "free") continue;
     if (wanted) {
       // monitorCreations outlives a deleted monitor, so someone who tried it once still counts as started.
       const created = await ctx.db
@@ -504,10 +529,11 @@ export const send = internalAction({
     const replyTo = process.env.ADMIN_EMAIL;
     const sending = !dryRun || args.testTo !== undefined;
     if (sending && (!apiKey || !replyTo)) throw new Error("RESEND_API_KEY and ADMIN_EMAIL must be set");
-    // Signed up front, dry runs included: a missing secret found after rows are
-    // claimed would strand those users as pending, and a dry run that skipped
-    // this would report a healthy count for a run that cannot work.
-    await unsubscribeUrl("preflight", "updates");
+    // Signed and rendered up front, dry runs included: a missing secret or an
+    // email that cannot render, found after rows are claimed, would strand
+    // those users as pending, and a dry run that skipped this would report a
+    // healthy count for a run that cannot work.
+    announcement.render(await unsubscribeUrl("preflight", "updates"));
 
     if (args.testTo !== undefined) return sendTest(announcement, args.testTo, ctx, apiKey!, replyTo!);
 

@@ -11,7 +11,7 @@ const SPRINT_PRICE = PLANS.find((p) => p.slug === "sprint")?.price;
 
 /**
  * Offers the Sprint pass on speed, right after a free user's first scan
- * works. People watch restocks and slots, where an hourly check is often too
+ * works. People watch restocks and slots, where a 6-hourly check is often too
  * late. Never blocks anything.
  */
 export function SpeedUpsell({ tier, tierResolved, proxyOnly }: {
@@ -36,7 +36,7 @@ export function SpeedUpsell({ tier, tierResolved, proxyOnly }: {
     <div className="flex items-start gap-3 rounded-lg border border-border bg-muted/30 px-4 py-3 text-sm">
       <Zap className="mt-0.5 h-4 w-4 shrink-0 text-primary/70" />
       <p className="flex-1 text-muted-foreground">
-        Your monitor works. Free checks it every hour, and restocks can sell out in minutes. A ${SPRINT_PRICE} Sprint
+        Your monitor works. Free checks it every 6 hours, and restocks can sell out in minutes. A ${SPRINT_PRICE} Sprint
         pass checks every 15 minutes for 30 days, with no subscription.{" "}
         <Link
           href="/dashboard/settings?tab=billing&from=first_scan"

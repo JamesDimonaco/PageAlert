@@ -44,7 +44,7 @@ export function buildLlmsTxt(): string {
       "1. Paste a URL, or use Find a product: type a product name and PageAlert finds the shops that sell it, with no link to paste.",
       "2. Describe what you want in plain English, for example \"PS5 back in stock\" or \"MacBook Pro 14-inch under $1,500\".",
       "3. PageAlert scans the page straight away and shows what it matched, so you know it can read the page before you rely on it.",
-      "4. It re-checks on a schedule (every hour on Free, down to every 5 minutes on Max) and alerts you when your conditions are met.",
+      "4. It re-checks on a schedule (every 6 hours on Free, down to every 5 minutes on Max) and alerts you when your conditions are met.",
       "",
       "Monitor types:",
       ...MONITOR_MODES.map((mode) => `- **${mode.label}**: ${mode.description}`),

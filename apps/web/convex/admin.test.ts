@@ -266,6 +266,144 @@ describe("admin trial management", () => {
     expect(row).toMatchObject({ tier: "free" });
     expect(row?.grantUntil).toBeUndefined();
     expect(row?.grantSource).toBeUndefined();
-    expect(await intervalsOf(t, user)).toEqual(["1h"]);
+    expect(await intervalsOf(t, user)).toEqual(["6h"]);
+  });
+});
+
+// Free moved from hourly to 6-hourly checks. A limit is only applied when a
+// monitor is written, so the monitors already on a faster pace would have run
+// on at it, costing what the change was made to save.
+describe("slowFreeMonitors", () => {
+  async function seedTier(t: T, userId: string, row: Record<string, unknown>) {
+    await t.run((ctx) => ctx.db.insert("userTiers", { userId, tier: "pro", updatedAt: NOW, ...row } as never));
+  }
+  async function seedAt(t: T, userId: string, checkInterval: "15m" | "1h" | "6h" | "24h", extra: Record<string, unknown> = {}) {
+    const id = await seedMonitor(t, userId, checkInterval);
+    await t.run((ctx) => ctx.db.patch(id, { checkInterval, ...extra }));
+    return id;
+  }
+  async function intervalsOf(t: T, userId: string) {
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const ms = await t.run((ctx) => ctx.db.query("monitors").withIndex("by_userId", (q) => q.eq("userId", userId)).collect());
+    return ms.map((m) => m.checkInterval);
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  it("is a dry run by default: it counts what it would slow and changes nothing", async () => {
+    const t = harness();
+    await seedAt(t, "free_1", "1h");
+    await seedAt(t, "free_1", "1h");
+    await seedAt(t, "free_1", "24h");
+    await seedAt(t, "free_2", "1h");
+
+    expect(await t.action(internal.admin.slowFreeMonitors, {})).toEqual({ dryRun: true, users: 2, monitors: 3 });
+    expect(await intervalsOf(t, "free_1")).toEqual(["1h", "1h", "24h"]);
+    expect(await intervalsOf(t, "free_2")).toEqual(["1h"]);
+  });
+
+  it("moves a free account's faster monitors to 6 hours, paused ones too, and leaves 6h and 24h alone", async () => {
+    const t = harness();
+    await seedAt(t, "free_1", "1h");
+    await seedAt(t, "free_1", "1h", { status: "paused" });
+    await seedAt(t, "free_1", "6h");
+    await seedAt(t, "free_1", "24h");
+    // A trial that ran out today and the daily sweep has not reached: already Free.
+    await seedTier(t, "lapsed", { tier: "max", grantUntil: NOW - 1, grantSource: "admin" });
+    await seedAt(t, "lapsed", "15m");
+
+    expect(await t.action(internal.admin.slowFreeMonitors, { dryRun: false })).toEqual({ dryRun: false, users: 2, monitors: 3 });
+    expect(await intervalsOf(t, "free_1")).toEqual(["6h", "6h", "6h", "24h"]);
+    expect(await intervalsOf(t, "lapsed")).toEqual(["6h"]);
+  });
+
+  // A product keeps its own copy of the pace. Left at 1h, its page and
+  // get_product would go on saying hourly over monitors that check every 6.
+  it("moves a product's own interval with its monitors, on Free and when a trial ends", async () => {
+    const t = harness();
+    async function seedProduct(userId: string) {
+      await seedAt(t, userId, "1h");
+      return await t.run((ctx) =>
+        ctx.db.insert("monitorGroups", {
+          userId, name: "Cooler", region: "GB", alertOn: { backInStock: true }, checkInterval: "1h", listings: [], createdAt: NOW, updatedAt: NOW,
+        }),
+      );
+    }
+    const freeProduct = await seedProduct("free_1");
+    const trial = await seedUser(t, "trial@example.com");
+    await seedTier(t, trial, { tier: "pro", grantUntil: NOW + DAY, grantSource: "admin" });
+    const trialProduct = await seedProduct(trial);
+
+    await t.action(internal.admin.slowFreeMonitors, { dryRun: false });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect((await t.run((ctx) => ctx.db.get(freeProduct)))?.checkInterval).toBe("6h");
+    expect((await t.run((ctx) => ctx.db.get(trialProduct)))?.checkInterval).toBe("1h");
+
+    signInAs("admin@example.com");
+    await t.mutation(api.admin.endTrial, { userId: trial });
+    expect((await t.run((ctx) => ctx.db.get(trialProduct)))?.checkInterval).toBe("6h");
+  });
+
+  it("leaves a trial, a bought pass and a subscription at the pace they have", async () => {
+    const t = harness();
+    await seedTier(t, "trial", { tier: "pro", grantUntil: NOW + DAY, grantSource: "admin" });
+    await seedTier(t, "pass", { tier: "sprint", grantUntil: NOW + DAY, grantSource: "pass" });
+    await seedTier(t, "subscriber", { tier: "pro", polarSubscriptionId: "sub_1" });
+    // Cancelled, with paid time left: still Pro until the period ends.
+    await seedTier(t, "leaving", { tier: "pro", polarSubscriptionId: "sub_2", cancelledAt: NOW - DAY, periodEnd: NOW + DAY });
+    const paying = ["trial", "pass", "subscriber", "leaving"];
+    for (const userId of paying) {
+      await seedAt(t, userId, "15m");
+      await seedAt(t, userId, "1h");
+    }
+    await seedAt(t, "free_1", "1h");
+
+    expect(await t.action(internal.admin.slowFreeMonitors, { dryRun: false })).toEqual({ dryRun: false, users: 1, monitors: 1 });
+    for (const userId of paying) expect(await intervalsOf(t, userId)).toEqual(["15m", "1h"]);
+  });
+
+  it("finds nothing to do on a second run", async () => {
+    const t = harness();
+    await seedAt(t, "free_1", "1h");
+
+    await t.action(internal.admin.slowFreeMonitors, { dryRun: false });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    const after = await t.run((ctx) => ctx.db.query("monitors").collect());
+
+    expect(await t.action(internal.admin.slowFreeMonitors, { dryRun: false })).toEqual({ dryRun: false, users: 0, monitors: 0 });
+    expect(await t.run((ctx) => ctx.db.query("monitors").collect())).toEqual(after);
+  });
+
+  // One page holds 1,000 monitors. A search that stopped there would report
+  // done with the rest still hourly.
+  it("searches past the first page of monitors", async () => {
+    const t = harness();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 1001; i++) {
+        await ctx.db.insert("monitors", {
+          userId: `free_${i}`, name: "M", url: "https://shop.test/m", prompt: "x", status: "active", checkInterval: "1h",
+          matchCount: 0, createdAt: NOW, updatedAt: NOW,
+        });
+      }
+    });
+
+    expect(await t.action(internal.admin.slowFreeMonitors, {})).toEqual({ dryRun: true, users: 1001, monitors: 1001 });
+  });
+
+  // The inactivity job pauses a dormant account's monitors and emails a
+  // restart link. Restarting changes nothing but the status, so the pause
+  // must not have hidden the monitor from the move to 6 hours.
+  it("a monitor paused for inactivity restarts from its email link at 6 hours", async () => {
+    const t = harness();
+    const id = await seedAt(t, "free_1", "1h", { status: "paused", autoPausedAt: NOW - DAY, resumeToken: "tok_1" });
+
+    await t.action(internal.admin.slowFreeMonitors, { dryRun: false });
+    expect(await t.mutation(api.monitors.resumeByToken, { token: "tok_1" })).toMatchObject({ status: "ok" });
+
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ status: "active", checkInterval: "6h" });
   });
 });

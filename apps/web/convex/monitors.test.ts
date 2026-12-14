@@ -88,12 +88,30 @@ test("no proxy claim once the first scan has finished", async () => {
 });
 
 // The Sprint pass is sold on speed: 15-minute checks for 30 days. Max alone
-// gets 5 minutes, and Free stays hourly.
+// gets 5 minutes.
 test("a Sprint pass checks every 15 minutes at fastest", async () => {
   const { clampInterval } = await import("./monitors");
   expect(clampInterval("15m", "sprint")).toBe("15m");
   expect(clampInterval("5m", "sprint")).toBe("15m");
-  expect(clampInterval("15m", "free")).toBe("1h");
+});
+
+// An hourly free monitor is 24 checks a day that nobody pays for. Free was
+// moved off hourly checks to cut hosting cost, and the paid plans kept theirs.
+test("the free plan checks every 6 hours at fastest, on create and on edit", async () => {
+  const { clampInterval } = await import("./monitors");
+  expect(clampInterval("1h", "free")).toBe("6h");
+  expect(clampInterval("15m", "free")).toBe("6h");
+  expect(clampInterval("6h", "free")).toBe("6h");
+  expect(clampInterval("24h", "free")).toBe("24h");
+  for (const paid of ["sprint", "pro", "max"] as const) expect(clampInterval("1h", paid)).toBe("1h");
+
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, { ...MONITOR, checkInterval: "1h" });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.checkInterval).toBe("6h");
+  await owner.mutation(api.monitors.update, { id, checkInterval: "24h" });
+  await owner.mutation(api.monitors.update, { id, checkInterval: "1h" });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.checkInterval).toBe("6h");
 });
 
 // A new URL is a new page. The old page's prices would set its 90-day range.

@@ -48,7 +48,7 @@ async function shownEvents(t: ReturnType<typeof setup>) {
     .map((a) => a.properties);
 }
 
-// A match is the moment a free user learns an hourly check can be too late.
+// A match is the moment a free user learns a 6-hourly check can be too late.
 // The link carries its placement, so a sale can be traced back to the email.
 test("a free user's match email offers the Sprint pass and records that it was shown", async () => {
   const t = setup();

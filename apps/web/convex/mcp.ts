@@ -399,7 +399,7 @@ export const createMonitor = mutation({
     if (comparison && wantsProductAlerts(alertOn)) throw new ConvexError(toolError(COMPARISON_PAGE_ALERTS));
     const id = await createMonitorForUser(ctx, owner, {
       ...args,
-      // Same default as the web form.
+      // Same default as the web form. Free has no hourly checks, so there it is lowered to 6h.
       checkInterval: checkInterval ?? "1h",
       alertOn: alertOn ?? (comparison ? undefined : guessedAlertOn(args.prompt)),
     }).catch(asToolError);
