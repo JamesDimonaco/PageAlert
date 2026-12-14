@@ -182,6 +182,15 @@ describe("a plan rise restores the pace", () => {
     expect((await t.run((ctx) => ctx.db.get(paused)))?.nextCheckAt).toBeUndefined();
   });
 
+  // The scheduler backs off a failing page. A faster plan is no reason to retry it sooner.
+  it("keeps a failing monitor's backoff", async () => {
+    const t = harness();
+    const id = await seedMonitor(t, "u", "6h", { slowedFrom: "1h", status: "error", nextCheckAt: NOW + 8 * HOUR });
+    await t.mutation(internal.tiers.update, { userId: "u", tier: "pro", polarSubscriptionId: "sub_1" });
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ checkInterval: "1h", nextCheckAt: NOW + 8 * HOUR });
+  });
+
   it("leaves a monitor that was never slowed alone", async () => {
     const t = harness();
     const id = await seedMonitor(t, "u", "6h");
@@ -321,12 +330,12 @@ describe("backfillSlowedFrom", () => {
   const TO = FROM + 10_000;
   const window = { from: FROM, to: TO };
 
-  /** Successful checks of a monitor, `every` apart, ending just before the move. */
-  async function seedChecks(t: T, monitorId: Id<"monitors">, userId: string, count: number, every = HOUR) {
+  /** Successful checks of a monitor, `every` apart, the latest `latest` before the move. */
+  async function seedChecks(t: T, monitorId: Id<"monitors">, userId: string, count: number, every = HOUR, latest = HOUR - 60_000) {
     await t.run(async (ctx) => {
-      for (let i = 1; i <= count; i++) {
+      for (let i = 0; i < count; i++) {
         await ctx.db.insert("scrapeLogs", {
-          userId, monitorId, url: "https://shop.test/xm5", prompt: "x", status: "success", durationMs: 1, createdAt: FROM - i * every + 60_000,
+          userId, monitorId, url: "https://shop.test/xm5", prompt: "x", status: "success", durationMs: 1, createdAt: FROM - latest - i * every,
         });
       }
     });
@@ -360,9 +369,13 @@ describe("backfillSlowedFrom", () => {
     await seedChecks(t, chosen6h, "free_1", 1, 6 * HOUR);
     const pausedBefore = await seedMonitor(t, "free_1", "6h", { status: "paused", updatedAt: FROM - 1 });
     const daily = await seedMonitor(t, "free_1", "24h", { updatedAt: FROM + 2_000 });
-    // A paying owner who moved an hourly monitor to 6h themselves, untouched by the move.
-    await seedTier(t, "payer", { tier: "pro", polarSubscriptionId: "sub_1", updatedAt: FROM - DAY });
+    // A paying owner who moved an hourly monitor to 6h themselves, untouched by
+    // the move. A text since then rewrote their tier row, but not their plan.
+    await seedTier(t, "payer", { tier: "pro", polarSubscriptionId: "sub_1", subscriptionModifiedAt: FROM - DAY, updatedAt: NOW });
     const payerEdit = await seedMoved(t, "payer");
+    // The same for a Sprint pass bought before the move.
+    await seedTier(t, "passHolder", { tier: "sprint", grantSource: "pass", grantUntil: FROM + 20 * DAY, updatedAt: NOW });
+    const passEdit = await seedMoved(t, "passHolder");
 
     expect(await t.action(internal.admin.backfillSlowedFrom, { ...window, dryRun: false })).toEqual({
       dryRun: false, users: 1, monitors: 2,
@@ -370,7 +383,7 @@ describe("backfillSlowedFrom", () => {
     expect(await paceOf(t, checkedHourly)).toEqual({ checkInterval: "6h", slowedFrom: "1h" });
     expect(await paceOf(t, pausedInWindow)).toEqual({ checkInterval: "6h", slowedFrom: "1h" });
     expect(await paceOf(t, groupId)).toEqual({ checkInterval: "6h", slowedFrom: "1h" });
-    for (const id of [chosen6h, pausedBefore, payerEdit]) {
+    for (const id of [chosen6h, pausedBefore, payerEdit, passEdit]) {
       expect(await paceOf(t, id)).toEqual({ checkInterval: "6h", slowedFrom: undefined });
     }
     expect(await paceOf(t, daily)).toEqual({ checkInterval: "24h", slowedFrom: undefined });
@@ -378,15 +391,37 @@ describe("backfillSlowedFrom", () => {
 
   // The email pointed at Sprint and Pro. Someone who bought after the move
   // and before this runs is the case the backfill exists for.
-  it("restores a customer who has bought since the move", async () => {
+  it.each([
+    { bought: "a Sprint pass", buy: (t: T) => t.mutation(internal.tiers.grantPass, { userId: "buyer", tier: "sprint", days: 30, orderId: "order_1" }) },
+    {
+      bought: "a Pro subscription",
+      buy: (t: T) => t.mutation(internal.tiers.update, { userId: "buyer", tier: "pro", polarSubscriptionId: "sub_1", subscriptionModifiedAt: NOW }),
+    },
+  ])("restores a customer who has bought $bought since the move", async ({ buy }) => {
     const t = harness();
-    await t.mutation(internal.tiers.grantPass, { userId: "buyer", tier: "sprint", days: 30, orderId: "order_1" });
+    await buy(t);
     // The pass's own restore ran then, and found nothing to restore.
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     const id = await seedMoved(t, "buyer");
 
     await t.action(internal.admin.backfillSlowedFrom, { ...window, dryRun: false });
     expect(await paceOf(t, id)).toEqual({ checkInterval: "1h", slowedFrom: undefined });
+  });
+
+  // Pins the threshold and the lookback: 3 successful checks inside the 6
+  // hours before the move mark a monitor hourly, fewer do not.
+  it.each([
+    { checks: 3, latest: 60_000, marked: true },
+    { checks: 2, latest: 60_000, marked: false },
+    { checks: 3, latest: 4 * HOUR, marked: true },
+    { checks: 3, latest: 4 * HOUR + 1, marked: false },
+  ])("$checks hourly checks, the latest $latest ms before the move, mark it: $marked", async ({ checks, latest, marked }) => {
+    const t = harness();
+    const id = await seedMonitor(t, "free_1", "6h", { updatedAt: NOW - HOUR });
+    await seedChecks(t, id, "free_1", checks, HOUR, latest);
+
+    await t.action(internal.admin.backfillSlowedFrom, { ...window, dryRun: false });
+    expect((await paceOf(t, id)).slowedFrom).toBe(marked ? "1h" : undefined);
   });
 
   it("finds nothing to do on a second run", async () => {

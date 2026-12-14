@@ -20,7 +20,7 @@ import {
 } from "./_generated/server";
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { authComponent } from "./betterAuth/auth";
+import { authComponent, SPRINT_DAYS } from "./betterAuth/auth";
 import { deleteAllUserData, deleteAuthIdentity, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS } from "./account";
 import { APP_URL, HELLO_FROM_EMAIL, RESEND_TIMEOUT, textToHtmlParagraphs } from "./emails";
 import { effectiveTier, TIER_RANK, type Tier } from "./tiers";
@@ -361,22 +361,8 @@ async function paceGroups(
 export const slowMonitors = internalMutation({
   args: { userId: v.string(), cursor: v.optional(v.string()) },
   handler: async (ctx, { userId, cursor }) => {
-    const now = Date.now();
-    const row = await ctx.db
-      .query("userTiers")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .unique();
-    const tier = effectiveTier(row, now);
-    if (cursor === undefined) await paceGroups(ctx, userId, (g) => slowPatch(g, tier, now));
-    const { page, isDone, continueCursor } = await ctx.db
-      .query("monitors")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .paginate({ numItems: SWEEP_BUDGET_ROWS, cursor: cursor ?? null, maximumBytesRead: SWEEP_BUDGET_BYTES });
-    for (const m of page) {
-      const patch = slowPatch(m, tier, now);
-      if (patch) await ctx.db.patch(m._id, patch);
-    }
-    if (!isDone) await ctx.scheduler.runAfter(0, internal.admin.slowMonitors, { userId, cursor: continueCursor });
+    const next = await paceOwnerPage(ctx, userId, cursor, "slow");
+    if (next !== null) await ctx.scheduler.runAfter(0, internal.admin.slowMonitors, { userId, cursor: next });
   },
 });
 
@@ -388,26 +374,48 @@ export const slowMonitors = internalMutation({
 export const restoreMonitors = internalMutation({
   args: { userId: v.string(), cursor: v.optional(v.string()) },
   handler: async (ctx, { userId, cursor }) => {
-    const now = Date.now();
-    const tier = await getUserTier(ctx, userId);
-    if (cursor === undefined) await paceGroups(ctx, userId, (g) => restorePatch(g, tier, now));
-    const { page, isDone, continueCursor } = await ctx.db
-      .query("monitors")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .paginate({ numItems: SWEEP_BUDGET_ROWS, cursor: cursor ?? null, maximumBytesRead: SWEEP_BUDGET_BYTES });
-    for (const m of page) {
-      const patch = restorePatch(m, tier, now);
-      if (!patch) continue;
-      // The next check was booked at the slow pace. A paused or parked monitor has none.
-      const nextCheckAt =
-        m.nextCheckAt === undefined
-          ? undefined
-          : Math.min(m.nextCheckAt, now + effectiveIntervalMs({ checkInterval: patch.checkInterval, proxyPreferred: m.proxyPreferred }));
-      await ctx.db.patch(m._id, { ...patch, nextCheckAt });
-    }
-    if (!isDone) await ctx.scheduler.runAfter(0, internal.admin.restoreMonitors, { userId, cursor: continueCursor });
+    const next = await paceOwnerPage(ctx, userId, cursor, "restore");
+    if (next !== null) await ctx.scheduler.runAfter(0, internal.admin.restoreMonitors, { userId, cursor: next });
   },
 });
+
+/**
+ * One page of an owner's monitors, slowed or restored to the plan they hold
+ * now, with their products on the first page. Returns the next page's
+ * cursor, or null when done.
+ */
+async function paceOwnerPage(
+  ctx: MutationCtx,
+  userId: string,
+  cursor: string | undefined,
+  direction: "slow" | "restore",
+): Promise<string | null> {
+  const now = Date.now();
+  const tier = await getUserTier(ctx, userId);
+  const patchFor = direction === "slow" ? slowPatch : restorePatch;
+  if (cursor === undefined) await paceGroups(ctx, userId, (g) => patchFor(g, tier, now));
+  const { page, isDone, continueCursor } = await ctx.db
+    .query("monitors")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .paginate({ numItems: SWEEP_BUDGET_ROWS, cursor: cursor ?? null, maximumBytesRead: SWEEP_BUDGET_BYTES });
+  for (const m of page) {
+    const patch = patchFor(m, tier, now);
+    if (!patch) continue;
+    // A restored pace starts now, not after the wait booked at the slow one.
+    // A paused, parked or failing monitor keeps the schedule it has.
+    const sooner =
+      direction === "restore" && m.status === "active" && m.nextCheckAt !== undefined
+        ? {
+            nextCheckAt: Math.min(
+              m.nextCheckAt,
+              now + effectiveIntervalMs({ checkInterval: patch.checkInterval, proxyPreferred: m.proxyPreferred }),
+            ),
+          }
+        : {};
+    await ctx.db.patch(m._id, { ...patch, ...sooner });
+  }
+  return isDone ? null : continueCursor;
+}
 
 /** Queues restoreMonitors when a change moves a user's plan up. */
 export async function restoreIfRaised(ctx: MutationCtx, userId: string, before: Tier, after: Tier): Promise<void> {
@@ -488,43 +496,62 @@ const HOURLY_CHECKS = 3;
  * carries the move's write time (paused ones run no checks). Every check
  * rewrites updatedAt, so the write time alone finds few.
  *
- * Its owner must be on Free or have changed plan since. Otherwise a paying
+ * Its owner must be on Free or have bought a plan since. Otherwise a paying
  * owner who moved an hourly monitor to 6 hours themselves would match.
  */
 export const movedToSixHoursPage = internalQuery({
   args: { cursor: v.union(v.string(), v.null()), from: v.number(), to: v.number() },
   handler: async (ctx, { cursor, from, to }) => {
-    // Small pages: each match reads its owner's check logs too.
+    // Small pages: each owner's check logs are read too, once per page.
     const { page, isDone, continueCursor } = await ctx.db
       .query("monitors")
       .paginate({ numItems: 100, cursor, maximumBytesRead: SWEEP_BUDGET_BYTES });
+    const owners = new Map<string, { eligible: boolean; checks?: Map<string, number> }>();
     const moved: { monitorId: Id<"monitors">; userId: string }[] = [];
     for (const m of page) {
       if (m.checkInterval !== "6h" || m.slowedFrom !== undefined) continue;
-      const row = await ctx.db
-        .query("userTiers")
-        .withIndex("by_userId", (q) => q.eq("userId", m.userId))
-        .unique();
-      if (effectiveTier(row) !== "free" && !(row && row.updatedAt >= from)) continue;
-      if ((m.updatedAt >= from && m.updatedAt <= to) || (await checkedHourlyBefore(ctx, m, from))) {
-        moved.push({ monitorId: m._id, userId: m.userId });
+      let owner = owners.get(m.userId);
+      if (!owner) {
+        const row = await ctx.db
+          .query("userTiers")
+          .withIndex("by_userId", (q) => q.eq("userId", m.userId))
+          .unique();
+        owner = { eligible: effectiveTier(row) === "free" || boughtSince(row, from) };
+        owners.set(m.userId, owner);
       }
+      if (!owner.eligible) continue;
+      if (!(m.updatedAt >= from && m.updatedAt <= to)) {
+        owner.checks ??= await checksBefore(ctx, m.userId, from);
+        if ((owner.checks.get(m._id) ?? 0) < HOURLY_CHECKS) continue;
+      }
+      moved.push({ monitorId: m._id, userId: m.userId });
     }
     return { moved, isDone, continueCursor };
   },
 });
 
-async function checkedHourlyBefore(ctx: QueryCtx, m: Doc<"monitors">, from: number): Promise<boolean> {
+/**
+ * A plan bought at or after `from`. Read from the row, because updatedAt also
+ * moves on texts and cancellations. A trial granted since is not counted.
+ */
+function boughtSince(row: Doc<"userTiers"> | null, from: number): boolean {
+  if (!row) return false;
+  if ((row.subscriptionModifiedAt ?? 0) >= from) return true;
+  return row.grantSource === "pass" && (row.grantUntil ?? 0) >= from + SPRINT_DAYS * DAY_MS;
+}
+
+/** Successful checks per monitor, from one owner's logs in the lookback before the move. */
+async function checksBefore(ctx: QueryCtx, userId: string, from: number): Promise<Map<string, number>> {
+  const checks = new Map<string, number>();
   const logs = ctx.db
     .query("scrapeLogs")
     .withIndex("by_userId_createdAt", (q) =>
-      q.eq("userId", m.userId).gte("createdAt", from - MOVE_LOOKBACK_MS).lt("createdAt", from),
+      q.eq("userId", userId).gte("createdAt", from - MOVE_LOOKBACK_MS).lt("createdAt", from),
     );
-  let checks = 0;
   for await (const log of logs) {
-    if (log.monitorId === m._id && log.status === "success" && ++checks >= HOURLY_CHECKS) return true;
+    if (log.monitorId && log.status === "success") checks.set(log.monitorId, (checks.get(log.monitorId) ?? 0) + 1);
   }
-  return false;
+  return checks;
 }
 
 /**
