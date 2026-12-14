@@ -6,7 +6,6 @@ import { components, internal } from "./_generated/api";
 import { APP_URL, HELLO_FROM_EMAIL, RESEND_TIMEOUT } from "./emails";
 import { esc } from "./shared";
 import { isBanned } from "./account";
-import { effectiveTier } from "./tiers";
 import { isOptedOut, unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe";
 
 /**
@@ -44,8 +43,6 @@ type Audience = {
    * onboarding sequence (day 0 to day 7), which already covers the same ground.
    */
   minAccountAgeDays?: number;
-  /** Only people on Free right now, so an offer never reaches someone already paying or on a live grant. */
-  freeOnly?: boolean;
 };
 
 type Announcement = {
@@ -185,40 +182,10 @@ const findAProductFirstMonitor: Announcement = {
   }),
 };
 
-/** Matches the BLACKFRIDAY50 discount in Polar: 50% off the first payment, one use per customer. */
-const blackFriday: Announcement = {
-  subject: "Four Black Friday tips, and half off PageAlert",
-  // No minimum account age: the offer ends in days, so this week's sign-ups get it too.
-  audience: { freeOnly: true },
-  render: announcementEmail({
-    heading: "Get ready for Black Friday",
-    paragraphs: [
-      "Black Friday is on 27 November. Four things worth doing this week:",
-      "1. Set your monitors now. Then you know the normal price before the sales start, and a made-up \"was\" price won't fool you.",
-      "2. Watch the same item at two or three shops. Retailers undercut each other, and deals often start early in the week.",
-      "3. Set a target price. You only hear when it drops below what you'd pay.",
-      "4. Turn on push or Telegram. The best deals sell out in minutes, and an email is easy to miss. Sold out anyway? Leave the monitor on, stock often comes back.",
-      "The free plan checks every hour, which can be too slow that week. Paid plans check every 15 minutes, or every 5 on Max.",
-      "So every paid plan is half price for the first month with code BLACKFRIDAY50. Sprint is the one I'd pick — $2 for 30 days, and it ends on its own, so there's nothing to cancel. The code works until Monday 30 November.",
-      "Pick one to start. Each opens with the search ready to go:",
-    ],
-    examples: [
-      { label: "PlayStation 5", href: findHref("PlayStation 5") },
-      { label: "AirPods Pro 3", href: findHref("AirPods Pro 3") },
-      { label: "LG OLED TV", href: findHref("LG OLED TV") },
-      { label: "Roborock robot vacuum", href: findHref("Roborock robot vacuum") },
-    ],
-    button: "Get half off",
-    buttonHint: "Use code BLACKFRIDAY50 at checkout.",
-    href: `${APP_URL}/dashboard/settings?tab=billing`,
-  }),
-};
-
 const ANNOUNCEMENTS: Record<string, Announcement> = {
   "sms-alerts-2026-10": smsAlerts,
   "find-a-product-2026-11": findAProduct,
   "find-a-product-first-monitor-2026-11": findAProductFirstMonitor,
-  "black-friday-2026-11": blackFriday,
 };
 
 const recipientValidator = v.object({ userId: v.string(), email: v.string() });
@@ -241,13 +208,6 @@ async function eligible(
   let pending = 0;
   for (const user of users) {
     if ((await isOptedOut(ctx, user.userId, "updates")) || (await isBanned(ctx, user.userId))) continue;
-    if (audience?.freeOnly) {
-      const tier = await ctx.db
-        .query("userTiers")
-        .withIndex("by_userId", (q) => q.eq("userId", user.userId))
-        .unique();
-      if (effectiveTier(tier) !== "free") continue;
-    }
     if (wanted) {
       // monitorCreations outlives a deleted monitor, so someone who tried it once still counts as started.
       const created = await ctx.db

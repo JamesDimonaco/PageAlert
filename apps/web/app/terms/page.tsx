@@ -25,7 +25,7 @@ export default function TermsPage() {
 
       <main id="main" className="mx-auto max-w-4xl px-6 py-16">
         <h1 className="text-3xl font-bold tracking-tight mb-2">Terms of Service</h1>
-        <p className="text-sm text-muted-foreground mb-12">Last updated: September 2026</p>
+        <p className="text-sm text-muted-foreground mb-12">Last updated: 10 December 2026</p>
 
         <div className="prose prose-invert prose-sm max-w-none space-y-8 text-muted-foreground [&_h2]:text-foreground [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:mt-10 [&_h2]:mb-4 [&_strong]:text-foreground">
           <h2>Agreement</h2>
@@ -33,9 +33,6 @@ export default function TermsPage() {
 
           <h2>What PageAlert does</h2>
           <p>PageAlert is a web monitoring service that checks publicly accessible websites on your behalf and notifies you when specified conditions are met. We use AI to extract and understand web page content.</p>
-
-          <h2>Trying it without an account</h2>
-          <p>You can run a scan from the homepage without signing up. It is kept for 7 days, or 30 days if you leave an email address to be told about matches, and then deleted. We limit how many of these scans run each day. Sign up with the same email address and the scan becomes a monitor on your account.</p>
 
           <h2>Your account</h2>
           <ul className="list-disc pl-6 space-y-2">

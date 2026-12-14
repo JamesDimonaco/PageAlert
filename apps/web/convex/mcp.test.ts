@@ -348,6 +348,32 @@ test("deleting a monitor removes it and its history", async () => {
   expect(await t.run((ctx) => ctx.db.query("priceReads").collect())).toEqual([]);
 });
 
+// A check log holds the URL, the prompt and the AI's raw reply. The delete
+// dialog, the FAQ and this tool all say the history goes with the monitor.
+test("deleting a monitor removes its check logs, and no other monitor's", async () => {
+  const t = setup();
+  const { key, userId } = await seedUser(t, "a@example.com");
+  const id = await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR });
+  const kept = await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR, url: "https://example.com/other" });
+  await t.run(async (ctx) => {
+    for (const monitorId of [id, kept]) {
+      await ctx.db.insert("scrapeLogs", {
+        userId,
+        monitorId,
+        url: MONITOR.url,
+        prompt: MONITOR.prompt,
+        status: "success",
+        durationMs: 1,
+        rawResponse: "{}",
+        createdAt: NOW,
+      });
+    }
+  });
+
+  await t.mutation(api.mcp.deleteMonitor, { apiKey: key, monitorId: id });
+  expect((await t.run((ctx) => ctx.db.query("scrapeLogs").collect())).map((log) => log.monitorId)).toEqual([kept]);
+});
+
 test("an agent can set stock and price alerts, and is told when the page is not a product page", async () => {
   const t = setup();
   const { key } = await seedUser(t, "a@example.com");

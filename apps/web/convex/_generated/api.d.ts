@@ -15,7 +15,6 @@ import type * as adminMonitors from "../adminMonitors.js";
 import type * as alerts from "../alerts.js";
 import type * as analytics from "../analytics.js";
 import type * as announcements from "../announcements.js";
-import type * as anonymous from "../anonymous.js";
 import type * as apiKeys from "../apiKeys.js";
 import type * as backfill from "../backfill.js";
 import type * as contact from "../contact.js";
@@ -64,7 +63,6 @@ declare const fullApi: ApiFromModules<{
   alerts: typeof alerts;
   analytics: typeof analytics;
   announcements: typeof announcements;
-  anonymous: typeof anonymous;
   apiKeys: typeof apiKeys;
   backfill: typeof backfill;
   contact: typeof contact;

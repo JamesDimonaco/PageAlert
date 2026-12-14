@@ -19,7 +19,7 @@ export const FAQ: FaqEntry[] = [
   },
   {
     q: "Do I need to know CSS selectors or coding?",
-    a: "No. Tools like Visualping and Distill ask you to click page elements, and those break when a site changes its layout. PageAlert re-reads the page with AI every time — nothing to maintain, nothing to fix after a redesign.",
+    a: "No. Tools like Visualping and Distill ask you to click page elements, and those break when a site changes its layout. PageAlert's AI learns how the page is laid out. Quick checks use that in between, and the AI reads the page again from time to time — nothing to maintain, nothing to fix after a redesign.",
   },
   {
     q: "How often does PageAlert check my pages?",

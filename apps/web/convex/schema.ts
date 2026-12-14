@@ -146,6 +146,9 @@ export default defineSchema({
     // would pause the monitor again.
     lastResumedAt: v.optional(v.number()),
     notificationChannels: v.optional(notificationChannelsValidator),
+    // Left from the removed anonymous try flow. Nothing writes them now, but
+    // stored rows may still hold them, and a schema that rejects stored rows
+    // blocks the deploy.
     isAnonymous: v.optional(v.boolean()),
     anonymousEmail: v.optional(v.string()),
     expiresAt: v.optional(v.number()),
@@ -204,9 +207,6 @@ export default defineSchema({
     .index("by_userId_status", ["userId", "status"])
     .index("by_nextCheckAt", ["nextCheckAt"])
     .index("by_status_nextCheckAt", ["status", "nextCheckAt"])
-    .index("by_anonymousEmail", ["anonymousEmail"])
-    .index("by_isAnonymous", ["isAnonymous"])
-    .index("by_isAnonymous_expiresAt", ["isAnonymous", "expiresAt"])
     .index("by_resumeToken", ["resumeToken"])
     .index("by_host_proxyPreferred", ["host", "proxyPreferred"])
     .index("by_folderId", ["folderId"])
@@ -332,8 +332,9 @@ export default defineSchema({
     // createdAt is on the user index because the logs page reads a tier-sized
     // window rather than the whole history — see retention.ts in shared.
     .index("by_userId_createdAt", ["userId", "createdAt"])
-    // Account deletion sweeps a monitor's logs by monitor: a scan that ran
-    // anonymously wrote them under an `anon_` id the claim never re-keys.
+    // Deleting a monitor or an account sweeps the monitor's logs by monitor:
+    // a scan that ran anonymously wrote them under an `anon_` id the claim
+    // never re-keyed.
     .index("by_monitorId", ["monitorId"])
     .index("by_createdAt", ["createdAt"])
     .index("by_status", ["status"]),
@@ -528,11 +529,6 @@ export default defineSchema({
   })
     .index("by_userId", ["userId"]),
 
-  anonymousScanCounter: defineTable({
-    date: v.string(), // YYYY-MM-DD
-    count: v.number(),
-  }).index("by_date", ["date"]),
-
   // When each user was last in the app, stamped by the dashboard itself.
   //
   // Better Auth's session table looks like the natural place to read this, and
@@ -547,10 +543,9 @@ export default defineSchema({
     lastSeenAt: v.number(),
     // When we first managed to read a page for this user — the moment a signup
     // became a working product. Stored rather than derived from their monitors
-    // so deleting the monitor cannot make them "activate" a second time, and
-    // so the anonymous-scan funnel (which arrives with checkCount already set)
-    // still counts. Claimed by monitors.claimActivation, from the first scan
-    // or from the scheduler when only a later retry got in.
+    // so deleting the monitor cannot make them "activate" a second time.
+    // Claimed by monitors.claimActivation, from the first scan or from the
+    // scheduler when only a later retry got in.
     activatedAt: v.optional(v.number()),
     // The last visit that came after RETURN_AFTER_MS away. See
     // account.touchLastSeen; the daily pulse counts these.

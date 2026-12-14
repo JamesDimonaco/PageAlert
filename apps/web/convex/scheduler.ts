@@ -197,8 +197,8 @@ export const getMonitorsDue = internalQuery({
     // outlasts MAX_RETRIES parks every monitor permanently — which is exactly
     // what happened when the scraper went down on 19 May 2026. One slot is
     // always held for recovery so a busy active queue can't starve it.
-    // The lower bound keeps out monitors with no due time at all (anonymous
-    // scans), which sort before every number in the index.
+    // The lower bound keeps out monitors with no due time at all (legacy
+    // anonymous scans), which sort before every number in the index.
     const recovering = await ctx.db
       .query("monitors")
       .withIndex("by_status_nextCheckAt", (q) =>
@@ -421,7 +421,7 @@ export const recordCheckResult = internalMutation({
     // told "we'll keep trying" has heard nothing since, so they get an email.
     // A product's owner who could still be watching the scan in the app does
     // not; one whose listing only got in after retries does.
-    // Anonymous monitors are outside this: their owner is an anon_ id with no
+    // Legacy anonymous monitors are outside this: their owner is an anon_ id with no
     // account to activate and no dashboard to send them to.
     if (!monitor.checkCount && !monitor.isAnonymous) {
       const watched = monitor.groupId !== undefined && now - monitor.createdAt < PRODUCT_SCAN_WATCHED_MS;

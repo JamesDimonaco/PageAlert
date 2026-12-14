@@ -27,13 +27,13 @@ function planLine(plan: Plan): string {
 export function buildLlmsTxt(): string {
   const sections = [
     "# PageAlert",
-    "> PageAlert watches any web page and alerts you when something you described in plain English shows up: a price drop, an item back in stock, a new listing or job. AI reads the page on every check, so there are no CSS selectors to set up and nothing breaks when a site changes its layout. Free plan, no credit card.",
+    "> PageAlert watches any web page and alerts you when something you described in plain English shows up: a price drop, an item back in stock, a new listing or job. AI learns each page's layout and reads it again from time to time, so there are no CSS selectors to set up and nothing breaks when a site changes its layout. Free plan, no credit card.",
     [
       "PageAlert suits people who want to know when:",
       "- a product comes back in stock (consoles, graphics cards, limited drops)",
       "- a price falls below a target, on one shop or across several",
       "- new items appear on a search page, job board, classifieds or property site",
-      "- a value on a page changes, such as a stock status, a count or a delivery date",
+      "- a value on a page says what they are waiting for, such as a stock status, a count or a delivery date",
       "",
       "Alerts go by email, browser and phone push, Telegram, and text message on paid plans.",
     ].join("\n"),
@@ -51,7 +51,7 @@ export function buildLlmsTxt(): string {
     [
       "## How it differs from Visualping, Distill and ChangeTower",
       "",
-      "- Those tools ask you to select page elements or regions, and the selection breaks when the site redesigns. PageAlert re-reads the page with AI every time.",
+      "- Those tools ask you to select page elements or regions, and the selection breaks when the site redesigns. PageAlert's AI learns the page's layout and reads it again from time to time.",
       "- PageAlert alerts on what you described (a price under a target, a matching listing), not on any pixel or text change, so you get fewer false alarms.",
       "- Find a product watches the same product across several shops from one search.",
       "- It has an MCP server, so AI agents such as Claude can create monitors and read matches.",

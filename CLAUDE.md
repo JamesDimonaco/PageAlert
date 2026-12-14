@@ -55,7 +55,7 @@ Read the last run from the logs instead.
 - `proxyBlockCount` never decays: only success, an interval change or an unpark clears it. Judge park
   logic by votes cast on healthy monitors, not by parks. The schema comment "in a row" is wrong.
 - Log retention is a read window per tier (`packages/shared/src/retention.ts`), applied in the Convex
-  query. Age deletes nothing. Account deletion does.
+  query. Age deletes nothing. Deleting the monitor or the account does.
 - `useConvexAuth().isLoading` is not seeded by the layout's `initialToken`. It waits on the WebSocket,
   so switching the dashboard gate to it saves no round trip.
 - Run LLM changes against the real API before shipping. A model swap once typechecked but returned
