@@ -11,6 +11,7 @@ import {
 } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { isBanned, requireLiveAccount } from "./account";
+import { restoreIfRaised } from "./admin";
 import {
   cancellationAction,
   isStaleSubscriptionEvent,
@@ -162,6 +163,7 @@ export const grantPass = internalMutation({
     } else {
       await ctx.db.insert("userTiers", { userId: args.userId, ...patch });
     }
+    await restoreIfRaised(ctx, args.userId, current, tier);
     await ctx.db.insert("appliedOrders", {
       orderId: args.orderId,
       userId: args.userId,
@@ -352,6 +354,7 @@ export const update = internalMutation({
       if (TIER_RANK[tier] < TIER_RANK[existing.tier]) {
         await ctx.scheduler.runAfter(0, internal.admin.slowMonitors, { userId: args.userId });
       }
+      await restoreIfRaised(ctx, args.userId, effectiveTier(existing, Date.now()), tier);
       const liveGrant = !!existing.grantUntil && existing.grantUntil > Date.now();
       await announce(ctx, args.userId, {
         before: effectiveTier(existing, Date.now()),
@@ -370,6 +373,7 @@ export const update = internalMutation({
       if (args.polarSubscriptionId != null) doc.polarSubscriptionId = args.polarSubscriptionId;
       if (args.subscriptionModifiedAt != null) doc.subscriptionModifiedAt = args.subscriptionModifiedAt;
       await ctx.db.insert("userTiers", doc as any);
+      await restoreIfRaised(ctx, args.userId, "free", args.tier);
       await announce(ctx, args.userId, { before: "free", after: args.tier, keptGrant: false }, { silent: args.silent });
     }
     return true;

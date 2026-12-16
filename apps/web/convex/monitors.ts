@@ -211,6 +211,8 @@ export async function createMonitorForUser(
     notificationChannels?: ChannelList;
     /** The product this monitor watches a listing of. */
     groupId?: Id<"monitorGroups">;
+    /** The product's own, when a plan drop holds it slower. */
+    slowedFrom?: CheckInterval;
     alertOn?: Infer<typeof alertOnValidator>;
   }
 ): Promise<Id<"monitors">> {
@@ -261,6 +263,7 @@ export async function createMonitorForUser(
     host: displayHost(args.url.trim()),
     prompt: args.prompt.trim(),
     checkInterval: checkInterval,
+    ...(args.slowedFrom !== undefined && args.slowedFrom !== checkInterval ? { slowedFrom: args.slowedFrom } : {}),
     notificationChannels: channels,
     groupId: args.groupId,
     alertOn: args.alertOn,
@@ -741,6 +744,9 @@ export async function updateMonitorForUser(
 
   // Recompute nextCheckAt when interval changes so it takes effect immediately
   if (fields.checkInterval !== undefined) {
+    // A pace the owner moved to themselves replaces the one a plan drop kept.
+    // One the plan clamped back to where it was is no new choice.
+    if (fields.checkInterval !== existing.checkInterval) updates.slowedFrom = undefined;
     updates.nextCheckAt = now + effectiveIntervalMs({
       checkInterval: fields.checkInterval,
       proxyPreferred: existing.proxyPreferred,
