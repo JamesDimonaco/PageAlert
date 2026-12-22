@@ -3,7 +3,7 @@ import { PostHog } from "posthog-node";
 import { Anthropic as PostHogAnthropic } from "@posthog/ai";
 import type { ExtractionSchema, ExtractedItem } from "@prowl/shared";
 import { applyMatchConditions, toMinorUnits } from "@prowl/shared";
-import { DEFAULT_MODEL, SCORER_MODEL, modelSettings, type ClaudeModel } from "./model-settings.js";
+import { EXTRACTOR_MODEL, SCORER_MODEL, modelSettings, type ClaudeModel } from "./model-settings.js";
 
 // PostHog LLM observability — tracks token usage, cost, latency per generation
 const posthogKey = process.env.POSTHOG_KEY;
@@ -114,7 +114,7 @@ export async function extractWithAI(
   baseUrl?: string,
   monitorName?: string,
   userId?: string,
-  model: ClaudeModel = DEFAULT_MODEL
+  model: ClaudeModel = EXTRACTOR_MODEL
 ): Promise<{ schema: ExtractionSchema; matches: ExtractedItem[] }> {
   const client = getClient();
 
