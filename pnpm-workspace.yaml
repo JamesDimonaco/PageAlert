@@ -48,7 +48,7 @@ overrides:
   # direct zod deps are already >=4.6.6 / ^3.25.76).
   "zod@<4.6.6": ">=4.6.6"
   # pnpm audit 2026-12-22 — all within the major already installed:
-  # cross-spawn (Windows command injection, dev-only via eslint), mongodb
+  # cross-spawn (Windows command injection, via eslint and shadcn), mongodb
   # (unused optional driver via better-auth), dompurify (via posthog-js),
   # ws (memory exhaustion, via @posthog/ai).
   "cross-spawn@<7.1.1": "^7.1.1"

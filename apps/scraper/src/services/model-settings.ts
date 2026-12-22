@@ -17,7 +17,7 @@ export const SEARCH_MODEL: ClaudeModel = "claude-sonnet-5-6";
 /**
  * Judging entries against the prompt, and reading a product's stock and price.
  * Opus, not Sonnet: in the 15/11/2026 eval only Opus 5.5 broke no price limit,
- * and Opus 5.6 tied with it on 22/12/2026.
+ * and Opus 5.6 tied with it on 22/12/2026, including on stock and price.
  */
 export const SCORER_MODEL: ClaudeModel = "claude-opus-5-6";
 
