@@ -114,7 +114,7 @@ export function withProductRead(
   const next: FreshRead = {
     ...reads.find((r) => r.key === key),
     key,
-    // Nothing else asks the AI about this product again.
+    // A read the AI could not score, or scored low, leaves its no in place.
     ...(read.matched ? { turnedDown: undefined } : {}),
     ...(price !== null ? { price, currency: read.currency } : {}),
     ...(read.inStock !== undefined ? { inStock: read.inStock } : {}),
