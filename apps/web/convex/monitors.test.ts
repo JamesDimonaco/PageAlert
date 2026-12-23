@@ -5,7 +5,7 @@ import schema from "./schema";
 import { api, components, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
 import crons from "./crons";
-import { MAX_NEVER_SUCCEEDED_RETRIES, MAX_PROXY_BLOCKS, MAX_RETRIES } from "./shared";
+import { FIRST_PRODUCT_READ_DELAY_MS, MAX_NEVER_SUCCEEDED_RETRIES, MAX_PROXY_BLOCKS, MAX_RETRIES } from "./shared";
 
 const modules = import.meta.glob("./**/*.*s");
 const betterAuthModules = import.meta.glob("./betterAuth/**/*.*s");
@@ -465,24 +465,56 @@ test("price history is the owner's own, oldest first, in the currency read last"
   expect(await stranger.query(api.monitors.priceHistory, { monitorId: id })).toBeNull();
 });
 
-// Someone who pastes a product link and types "tell me when the price drops"
-// got a monitor with every price alert off, so no drop ever reached them.
-test.each([
-  ["tell me when the price drops", { priceDrop: true }],
-  ["RTX 5080 under £1,500", { priceBelow: { amount: 150000, currency: "GBP" } }],
-  ["when it's back in stock", { backInStock: true }],
-  ["any Feb start date", undefined],
-])("a monitor made on the site for %j starts with the alerts it asks for", async (prompt, alertOn) => {
+const CARD = { title: "RTX 5080", url: MONITOR.url, price: 1679, currency: "GBP" };
+const firstScan = async (prompt: string, items: object[] = [CARD], fields: object = {}) => {
   const t = setup();
   const owner = await seedUser(t, "a@example.com");
   const id = await owner.mutation(api.monitors.create, { ...MONITOR, prompt });
-  expect((await t.run((ctx) => ctx.db.get(id)))?.alertOn).toEqual(alertOn);
+  await t.run((ctx) => ctx.db.patch(id, fields));
+  await owner.mutation(api.monitors.saveScanResult, { id, schema: { items }, matchCount: 0 });
+  const monitor = async () => (await t.run((ctx) => ctx.db.get(id)))!;
+  return { owner, id, monitor };
+};
+const under = (amount: number) => ({ priceBelow: { amount, currency: "GBP" } });
+
+// Someone who pastes a product link and types "tell me when the price drops"
+// got a monitor with every price alert off, so no drop ever reached them.
+test("the first scan of a product page turns on the alerts the prompt asks for, and reads the price soon", async () => {
+  const { monitor } = await firstScan("tell me when the price drops");
+  const { alertOn, nextCheckAt, lastCheckedAt } = await monitor();
+  expect(alertOn).toEqual({ priceDrop: true });
+  expect(nextCheckAt! - lastCheckedAt!).toBe(FIRST_PRODUCT_READ_DELAY_MS);
 });
 
-// Its items are other shops' offers, so a price alert there never runs.
-test("a monitor on a price comparison page starts with no price alert", async () => {
-  const t = setup();
-  const owner = await seedUser(t, "a@example.com");
-  const id = await owner.mutation(api.monitors.create, { ...MONITOR, url: "https://pricespy.co.nz/product.php?p=1", prompt: "under £380" });
-  expect((await t.run((ctx) => ctx.db.get(id)))?.alertOn).toBeUndefined();
+test("a listing page gets no product alerts, which would never run there", async () => {
+  const { monitor } = await firstScan("tell me when the price drops", [
+    { ...CARD, url: "https://example.com/1" },
+    { ...CARD, url: "https://example.com/2" },
+  ]);
+  expect((await monitor()).alertOn).toBeUndefined();
+});
+
+// Alerts the owner turned off, or a monitor from before this, must not come
+// back on by themselves after a rescan.
+test.each([
+  ["turned off by the owner", { alertOn: {} }, {}],
+  ["left off on a monitor scanned before", { lastAiExtractAt: 1 }, undefined],
+])("a scan keeps alerts %s off", async (_, fields, alertOn) => {
+  const { monitor } = await firstScan("tell me when the price drops", [CARD], fields);
+  expect((await monitor()).alertOn).toEqual(alertOn);
+});
+
+// The old target would alert at a price they no longer want.
+test("editing the prompt moves the target it set, but not one the owner set", async () => {
+  const guessed = await firstScan("RTX 5080 under £1,500");
+  expect((await guessed.monitor()).alertOn).toEqual(under(150000));
+  await guessed.owner.mutation(api.monitors.update, { id: guessed.id, prompt: "RTX 5080 under £1,200" });
+  expect((await guessed.monitor()).alertOn).toEqual(under(120000));
+  await guessed.owner.mutation(api.monitors.update, { id: guessed.id, prompt: "any RTX 5080" });
+  expect((await guessed.monitor()).alertOn).toEqual({});
+
+  const chosen = await firstScan("RTX 5080 under £1,500");
+  await chosen.owner.mutation(api.monitors.update, { id: chosen.id, alertOn: under(140000) });
+  await chosen.owner.mutation(api.monitors.update, { id: chosen.id, prompt: "RTX 5080 under £1,200" });
+  expect((await chosen.monitor()).alertOn).toEqual(under(140000));
 });

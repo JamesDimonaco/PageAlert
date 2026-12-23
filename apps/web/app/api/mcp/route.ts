@@ -193,7 +193,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         prompt,
         name: z.string().min(1).max(200).describe("A short name the user will recognise in alerts."),
         checkInterval: intervals.optional().describe("How often to check. Defaults to 1h, or 6h on the free plan."),
-        alertOn: alertOn.optional().describe("Stock and price alerts. Left out, they are guessed from the prompt."),
+        alertOn: alertOn.optional().describe("Stock and price alerts. Left out, the first scan of a product page sets them from the prompt."),
         folderId: folderId.optional(),
       }),
     },

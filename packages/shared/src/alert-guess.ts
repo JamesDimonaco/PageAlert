@@ -1,4 +1,5 @@
-import { currencyExponent } from "./money";
+import { currencyExponent, formatMinorUnits, toMinorUnits } from "./money";
+import type { AlertChoices } from "./product";
 
 export interface GuessedAlertOn {
   backInStock: boolean;
@@ -71,5 +72,26 @@ export function guessAlertOn(prompt: string): GuessedAlertOn {
     backInStock: RESTOCK.test(prompt) && !NEGATED.test(prompt),
     priceDrop: !priceBelow && DROP.test(prompt),
     priceBelow,
+  };
+}
+
+/**
+ * The alerts a prompt asks for on a page priced in `currency`. None when it
+ * names a target those prices can't be compared with: the target would never
+ * fire, and any product alert turns off the match check that still covers it.
+ */
+export function alertsFromPrompt(prompt: string, currency: string | undefined): AlertChoices | undefined {
+  const { backInStock, priceDrop, priceBelow: target } = guessAlertOn(prompt);
+  const comparable =
+    target &&
+    currency &&
+    (target.currency ? target.currency === currency : !!formatMinorUnits(0, currency)?.includes(target.symbol!));
+  const amount = comparable ? toMinorUnits(target.amount, currency) : null;
+  if (target && !amount) return undefined;
+  if (!backInStock && !priceDrop && !amount) return undefined;
+  return {
+    ...(backInStock ? { backInStock } : {}),
+    ...(priceDrop ? { priceDrop } : {}),
+    ...(amount && currency ? { priceBelow: { amount, currency } } : {}),
   };
 }

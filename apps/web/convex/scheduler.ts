@@ -56,6 +56,7 @@ import {
   alertsOnScore,
   canonicalUrl,
   PROXY_REPROBE_EVERY,
+  alertsAfterRead,
   wantsProductRead,
   FIRST_PRODUCT_READ_DELAY_MS,
   scanStuck,
@@ -509,7 +510,10 @@ export const recordCheckResult = internalMutation({
     // allows, once per product.
     // First full read only: a page that never yields a reading would
     // otherwise book an early check after every full read, forever.
-    if (args.aiExtracted && !monitor.lastAiExtractAt && monitor.lastSeen === undefined && wantsProductRead({ ...monitor, schema: args.schema ?? monitor.schema })) {
+    const read = { ...monitor, schema: args.schema ?? monitor.schema };
+    const alertOn = args.aiExtracted ? alertsAfterRead(read) : monitor.alertOn;
+    updates.alertOn = alertOn;
+    if (args.aiExtracted && !monitor.lastAiExtractAt && monitor.lastSeen === undefined && wantsProductRead({ ...read, alertOn })) {
       updates.nextCheckAt = now + FIRST_PRODUCT_READ_DELAY_MS;
     }
 

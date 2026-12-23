@@ -1,5 +1,5 @@
 import { ConvexError } from "convex/values";
-import { applyMatchConditions, canonicalUrl, DAY_MS, isProductMonitor, PAGE_NOT_FOUND, wantsProductAlerts, type ExtractedItem, type MatchConditions } from "@prowl/shared";
+import { alertsFromPrompt, applyMatchConditions, canonicalUrl, DAY_MS, isProductMonitor, PAGE_NOT_FOUND, productItem, wantsProductAlerts, type AlertChoices, type ExtractedItem, type MatchConditions } from "@prowl/shared";
 import type { Doc } from "./_generated/dataModel";
 
 export { MATCH_SCORE_THRESHOLD, alertsOnScore, matchConfidence, MATCH_CONFIDENCE_LABEL, canonicalUrl, wantsProductAlerts } from "@prowl/shared";
@@ -7,6 +7,29 @@ export { MATCH_SCORE_THRESHOLD, alertsOnScore, matchConfidence, MATCH_CONFIDENCE
 /** A product monitor whose owner wants a stock or price alert. */
 export function wantsProductRead(monitor: Pick<Doc<"monitors">, "alertOn" | "schema" | "groupId" | "url">): boolean {
   return wantsProductAlerts(monitor.alertOn) && isProductMonitor(monitor);
+}
+
+/** The alerts a monitor's prompt asks for, once its page is read as one product. A listing in a product has the product's. */
+export function promptAlerts(monitor: Pick<Doc<"monitors">, "prompt" | "schema" | "groupId" | "url">): AlertChoices | undefined {
+  const product = monitor.groupId === undefined ? productItem(monitor.schema, monitor.url) : null;
+  if (!product) return undefined;
+  return alertsFromPrompt(monitor.prompt, typeof product.currency === "string" ? product.currency.toUpperCase() : undefined);
+}
+
+/** A monitor's alerts after a full read. Its first one turns on what the prompt asks for, unless the owner has chosen. */
+export function alertsAfterRead(
+  monitor: Pick<Doc<"monitors">, "alertOn" | "lastAiExtractAt" | "prompt" | "schema" | "groupId" | "url">
+): AlertChoices | undefined {
+  return monitor.alertOn ?? (monitor.lastAiExtractAt ? undefined : promptAlerts(monitor));
+}
+
+export function sameAlerts(a: AlertChoices = {}, b: AlertChoices = {}): boolean {
+  return (
+    (a.backInStock ?? false) === (b.backInStock ?? false) &&
+    (a.priceDrop ?? false) === (b.priceDrop ?? false) &&
+    a.priceBelow?.amount === b.priceBelow?.amount &&
+    a.priceBelow?.currency === b.priceBelow?.currency
+  );
 }
 
 /** After a product's first full read, how soon its first price and stock read runs. */

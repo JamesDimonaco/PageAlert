@@ -1969,6 +1969,21 @@ describe("the monitor page after a routine check", () => {
     expect((await check()).matches).toHaveLength(1);
   });
 
+  // When the scan on the site fails, the scheduler makes the first full read.
+  test("the scheduler's first full read turns on the alerts the prompt asks for", async () => {
+    const { t, id } = await seedProductMonitor();
+    const read = async (fields: object) => {
+      await t.run((ctx) => ctx.db.patch(id, { prompt: "under £250", alertOn: undefined, lastSeen: undefined, ...fields }));
+      await t.mutation(internal.scheduler.recordCheckResult, {
+        monitorId: id, hasNewMatches: false, matchCount: 0, totalItems: 1, matches: [], aiExtracted: true,
+        schema: { items: [{ title: "Sony WH-1000XM5", price: 299, currency: "GBP" }] },
+      });
+      return (await t.run((ctx) => ctx.db.get(id)))?.alertOn;
+    };
+    expect(await read({ lastAiExtractAt: undefined })).toEqual({ priceBelow: { amount: 25000, currency: "GBP" } });
+    expect(await read({ lastAiExtractAt: 1 })).toBeUndefined();
+  });
+
   test("the next full read replaces what the checks read", async () => {
     const { t, id } = await seedProductMonitor();
     await t.run((ctx) => ctx.db.patch(id, { freshReads: [{ key: "shop.test/xm5", price: 279 }] }));

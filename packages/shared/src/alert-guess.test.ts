@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { guessAlertOn } from "./alert-guess";
+import { alertsFromPrompt, guessAlertOn } from "./alert-guess";
 
 // A clone pre-fills a product's alerts from these guesses. A wrong one sets
 // the wrong alert, and the user may never notice.
@@ -85,5 +85,26 @@ describe("guessAlertOn", () => {
       priceDrop: false,
       priceBelow: null,
     });
+  });
+});
+
+// A saved target the page's prices can't be compared with never fires, and it
+// turns off the match check that would have caught the price.
+describe("alertsFromPrompt", () => {
+  it.each([
+    ["tell me when the price drops", "GBP", { priceDrop: true }],
+    ["when it's back in stock", undefined, { backInStock: true }],
+    ["RTX 5080 under £1,500", "GBP", { priceBelow: { amount: 150000, currency: "GBP" } }],
+    ["MacBook under $1500", "USD", { priceBelow: { amount: 150000, currency: "USD" } }],
+    ["MacBook under $1500", "NZD", { priceBelow: { amount: 150000, currency: "NZD" } }],
+    ["back in stock, under $500", "USD", { backInStock: true, priceBelow: { amount: 50000, currency: "USD" } }],
+    ["MacBook under $1500", "GBP", undefined],
+    ["under £300", "USD", undefined],
+    ["back in stock, under £300", "USD", undefined],
+    ["under £300", undefined, undefined],
+    ["under £0", "GBP", undefined],
+    ["any 2-bed flat in Leith", "GBP", undefined],
+  ])("reads %j on a page priced in %s", (prompt, currency, alertOn) => {
+    expect(alertsFromPrompt(prompt, currency)).toEqual(alertOn);
   });
 });
