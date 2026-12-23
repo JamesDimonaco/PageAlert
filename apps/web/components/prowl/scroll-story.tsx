@@ -6,7 +6,8 @@ import { cn } from "@/lib/utils";
 import { STAGE_HEIGHT, StoryStage } from "./story-stage";
 
 // Same query as the `still` variant in globals.css.
-const STILL_QUERY = "(prefers-reduced-motion: reduce), (max-height: 39.25rem)";
+const STILL_QUERY =
+  "(prefers-reduced-motion: reduce), (max-height: 30rem), (pointer: fine) and (max-height: 39.25rem), (pointer: coarse) and (max-device-height: 47.5rem)";
 const START = -0.5;
 /** How far into its step each still is taken: that step done, the next not begun. */
 const STILL_AT = 0.85;

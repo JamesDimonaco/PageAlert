@@ -73,7 +73,7 @@ export function PriceChart({
             </>
           ) : (
             <>
-              {now === undefined ? "Last read" : "Now"} <span className="font-semibold text-foreground">{money(last.price)}</span> · lowest {money(Math.min(...prices))} ·
+              {now === undefined ? "Last price" : "Now"} <span className="font-semibold text-foreground">{money(last.price)}</span> · lowest {money(Math.min(...prices))} ·
               highest {money(Math.max(...prices))}
             </>
           )}

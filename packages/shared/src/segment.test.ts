@@ -271,16 +271,21 @@ describe("a shop that prints finance and struck-out prices", () => {
     ["£1,250 pcm Deposit £1,442", [1250]],
     ["£20/mo Save £50", [20]],
     ["Black Friday Savings £50 £100", [50, 100]],
+    ["Black Friday Savings £1,449 £1,679 Save £230", [1449, 1679]],
+    ["£1,679 Black Friday Savings £1,449", [1679, 1449]],
+    ["£4.99 or £9.49 a month with Unlimited", [4.99]],
+    ["Was £3,449 Now £1,449 Savings £2,000", [1449]],
     ["$299.992 Free Items  Included ($89.00) Add to Cart", [299.99]],
     // The payment alone would replace the known price with £36.
     ["RRP £1,679 From £36/mo", [1679, 36]],
+    ["From £36/mo RRP £1,679", [36, 1679]],
   ])("reads the price of %j", (line, prices) => {
     expect(entryPrices(`[Thing](https://s.test/a) ${line}`)[0]!.prices).toEqual(prices);
   });
 
   // Any page can be watched. This took minutes when each link redid the sums.
   it("reads a page that repeats one listing's link and price without stalling", () => {
-    const page = "[Card](https://s.test/a) Save £9 £10 ".repeat(500) + "Save £9 £10 ".repeat(20_000);
+    const page = "[Card](https://s.test/a) Save £9 £10 ".repeat(500) + "Savings £9 £10 ".repeat(20_000);
     const start = performance.now();
     entryPrices(page);
     expect(performance.now() - start).toBeLessThan(2000);
@@ -311,7 +316,7 @@ describe("a shop that prints finance and struck-out prices", () => {
     expect(matchPageSegments(rental, { priceMax: 1300, priceMin: 1000 })).toHaveLength(1);
   });
 
-  it.each(["£1,449 £36/mo", "£1,449 £36 a month", "£1,449 £36 pm", "£1,449 RRP £1,679", "Save £230 £1,449", "£1,449 Holiday Savings £90.00", "£1,449 Save £800", "Was £3,649 Save £2,200 Now £1,449", "Was £1,679 Black Friday Savings £1,449", "£1,449 Deposit £145", "£1,449 Deposit (10%) £145", "Was £3,449 Now £1,449 Save £2,000", "Was £1,679 Now £1,449"])("reads 1449 from %j", (line) => {
+  it.each(["£1,449 £36/mo", "£1,449 £36 a month", "£1,449 £36 pm", "£1,449 RRP £1,679", "Save £230 £1,449", "£1,449 Holiday Savings £90.00", "£1,449 Save £800", "Was £3,649 Save £2,200 Now £1,449", "Was £1,679 Black Friday Savings £1,449", "£1,449 Deposit £145", "From £36/mo Black Friday Savings £1,449", "£1,449 Deposit (10%) £145", "Was £3,449 Now £1,449 Save £2,000", "Was £1,679 Now £1,449"])("reads 1449 from %j", (line) => {
     expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toEqual([{ url: "https://s.test/a", prices: [1449], currency: "GBP" }]);
   });
 });

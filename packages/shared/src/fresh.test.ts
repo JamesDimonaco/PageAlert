@@ -186,10 +186,11 @@ describe("a page about one product", () => {
   });
 
   // Its restock alerts, but a product page's entry is never judged again.
-  it("forgets the AI's no once the product read finds it changed", () => {
+  it("forgets the AI's no once the product read says yes", () => {
     const down = readFresh(page, { entries: [], judged: [judged("triple", { matched: false, turnedDown: true })], productRead: true }).reads;
-    const freshReads = withProductRead({ ...page, freshReads: down }, { inStock: true });
-    expect(currentItems({ ...page, freshReads })[0]).not.toHaveProperty("turnedDown");
+    const after = (matched: boolean) => currentItems({ ...page, freshReads: withProductRead({ ...page, freshReads: down }, { inStock: true, matched }) })[0];
+    expect(after(true)).not.toHaveProperty("turnedDown");
+    expect(after(false)).toHaveProperty("turnedDown", true);
   });
 
   // Monitors from before checks kept what they read. The full read can be 14 days older.

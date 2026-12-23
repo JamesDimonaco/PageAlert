@@ -4,9 +4,10 @@
 
 @custom-variant dark (&:is(.dark *));
 /* The homepage story as still pictures: reduced motion, or a screen too short to pin the
-   demo and still read a caption. Same query as STILL_QUERY in scroll-story.tsx. */
+   demo and still read a caption. A phone goes by its screen, not its window: the address
+   bar hides mid-scroll, and the layout would jump. Same query as STILL_QUERY in scroll-story.tsx. */
 @custom-variant still {
-  @media (prefers-reduced-motion: reduce), (max-height: 39.25rem) {
+  @media (prefers-reduced-motion: reduce), (max-height: 30rem), (pointer: fine) and (max-height: 39.25rem), (pointer: coarse) and (max-device-height: 47.5rem) {
     @slot;
   }
 }
