@@ -10,10 +10,13 @@ export const STORY_MINUTES = 24 * 60;
 export const STORY_CHECKS = STORY_MINUTES / CHECK_MINUTES + 1;
 
 const TARGET_CARD = "RTX 5080";
-const TARGET_PRICE = 900;
+const TARGET_PRICE = 1500;
 
-// COPY: the demo prompt, monitor name and shop
-export const STORY_PROMPT = "RTX 5080 under £900, in stock";
+export function pounds(amount: number): string {
+  return `£${amount.toLocaleString("en-GB")}`;
+}
+
+export const STORY_PROMPT = `${TARGET_CARD} under ${pounds(TARGET_PRICE)}, in stock`;
 export const STORY_MONITOR_NAME = "RTX 5080";
 export const STORY_SHOP = "Pixel Parts";
 export const STORY_HOST = "pixelparts.example";
@@ -28,43 +31,42 @@ export interface StoryItem {
   colour: string;
 }
 
-// COPY: demo listings
+// Priced like UK shops in December 2026, when a 5080 sold for about £1,680.
 export const STORY_ITEMS: StoryItem[] = [
   {
     title: "RTX 5080 Triple Fan",
-    price: 949,
+    price: 1679,
     inStock: true,
     priceChanges: [
-      { minute: 600, price: 979 },
-      { minute: 1300, price: 879 },
+      { minute: 600, price: 1729 },
+      { minute: 1300, price: 1449 },
     ],
     fans: 3,
     colour: "#27272a",
   },
-  { title: "RTX 5070 Ti Twin Fan", price: 729, inStock: true, fans: 2, colour: "#3f3f46" },
-  { title: "RTX 5090 Triple Fan", price: 1899, inStock: true, fans: 3, colour: "#57534e" },
-  { title: "RTX 5080 Twin Fan", price: 889, inStock: true, fans: 2, colour: "#1e3a5f" },
-  { title: "RTX 5080 Compact", price: 865, inStock: false, fans: 1, colour: "#3f3f46" },
-  { title: "RTX 5080 White", price: 1049, inStock: true, fans: 3, colour: "#d4d4d8" },
+  { title: "RTX 5070 Ti Twin Fan", price: 1249, inStock: true, fans: 2, colour: "#3f3f46" },
+  { title: "RTX 5090 Triple Fan", price: 6499, inStock: true, fans: 3, colour: "#57534e" },
+  { title: "RTX 5080 Twin Fan", price: 1499, inStock: true, fans: 2, colour: "#1e3a5f" },
+  { title: "RTX 5080 Compact", price: 1459, inStock: false, fans: 1, colour: "#3f3f46" },
+  { title: "RTX 5080 White", price: 1799, inStock: true, fans: 3, colour: "#d4d4d8" },
 ];
 
-// COPY: scroll captions, one per stage
 export const STORY_STEPS = [
   {
     title: "Say what you want",
-    body: "Paste a link and describe it in your own words. PageAlert works out the rest.",
+    body: "Paste a link to the page. Then describe what you want in plain English.",
   },
   {
-    title: "It reads the whole page",
-    body: "Every listing gets checked against what you asked for. Wrong card, too dear or sold out? Ruled out.",
+    title: "It reads the page for you",
+    body: "PageAlert checks each listing against what you asked for. It rules out the wrong card, anything over your price and anything out of stock.",
   },
   {
-    title: "It keeps checking for you",
-    body: "Prices jump around. Set yours and stop refreshing: it checks every 6 hours on the free plan, and as often as every 5 minutes on Max.",
+    title: "It keeps checking",
+    body: "Prices go up as well as down. PageAlert checks the page every 6 hours on the free plan. On Max it can check every 5 minutes.",
   },
   {
-    title: "You hear when it matches",
-    body: "By email, push or Telegram, and by text message on paid plans. The email links straight to the shop.",
+    title: "It tells you when there is a match",
+    body: "You get an email, a push notification or a Telegram message. On a paid plan you can also get a text. The email links to the shop.",
   },
 ];
 
@@ -75,9 +77,8 @@ export function itemPrice(item: StoryItem, minute: number): number {
 
 /** Why a listing is not a match, or null when it is one. */
 export function ruledOut(item: StoryItem, price: number): string | null {
-  // COPY: reasons on ruled-out listings
   if (!item.title.includes(TARGET_CARD)) return "Not a 5080";
-  if (price > TARGET_PRICE) return "Over £900";
+  if (price > TARGET_PRICE) return `Over ${pounds(TARGET_PRICE)}`;
   if (!item.inStock) return "Out of stock";
   return null;
 }
@@ -133,7 +134,6 @@ export function storyClock(minute: number): string {
 
 /** One line saying what PageAlert is doing. */
 export function storyStatus({ typed, read, reading, checks }: StoryFrame): string {
-  // COPY: status line under the demo prompt
   if (typed < STORY_PROMPT.length) return `Checks every ${STORY_CHECK_HOURS} hours`;
   if (reading !== null) return `Reading listing ${read + 1} of ${STORY_ITEMS.length}`;
   switch (checks) {
@@ -142,11 +142,11 @@ export function storyStatus({ typed, read, reading, checks }: StoryFrame): strin
     case 1:
       return "1 match, 5 ruled out";
     case 3:
-      return "Up to £979, so no alert";
+      return "Price rose to £1,729. No alert.";
     case STORY_CHECKS:
-      return "New match at £879";
+      return "New match at £1,449";
     default:
-      return "Nothing new";
+      return "No new match";
   }
 }
 
@@ -158,19 +158,19 @@ export interface Example {
   results: { title: string; value: string; ruledOut: string | null }[];
 }
 
-// COPY: the examples a visitor can pick
+// PC part prices are as of December 2026.
 export const EXAMPLES: Example[] = [
   {
     id: "ram",
     label: "RAM",
     page: "A PC parts shop",
-    prompt: "32GB DDR5-6000 kit under £300",
+    prompt: "32GB DDR5-6000 kit under £450",
     results: [
-      { title: "16GB DDR5-6000 kit", value: "£159", ruledOut: "Only 16GB" },
-      { title: "32GB DDR5-6000 CL36 kit", value: "£274", ruledOut: null },
-      { title: "32GB DDR5-5200 kit", value: "£249", ruledOut: "Too slow" },
-      { title: "32GB DDR5-6000 CL30 kit", value: "£289", ruledOut: null },
-      { title: "64GB DDR5-6000 kit", value: "£589", ruledOut: "Over £300" },
+      { title: "16GB DDR5-6000 kit", value: "£219", ruledOut: "Only 16GB" },
+      { title: "32GB DDR5-6000 CL36 kit", value: "£419", ruledOut: null },
+      { title: "32GB DDR5-5200 kit", value: "£389", ruledOut: "Only 5200" },
+      { title: "32GB DDR5-6000 CL30 kit", value: "£439", ruledOut: null },
+      { title: "64GB DDR5-6000 kit", value: "£849", ruledOut: "Over £450" },
     ],
   },
   {
@@ -179,11 +179,11 @@ export const EXAMPLES: Example[] = [
     page: "A graphics card page",
     prompt: "RTX 5090 back in stock",
     results: [
-      { title: "RTX 5090 Triple Fan", value: "£1,899", ruledOut: "Out of stock" },
-      { title: "RTX 5090 White", value: "£1,999", ruledOut: "Out of stock" },
-      { title: "RTX 5090 Liquid Cooled", value: "£2,149", ruledOut: null },
-      { title: "RTX 5080 Triple Fan", value: "£949", ruledOut: "Not a 5090" },
-      { title: "RTX 5090 Compact", value: "£1,929", ruledOut: "Out of stock" },
+      { title: "RTX 5090 Triple Fan", value: "£6,499", ruledOut: "Out of stock" },
+      { title: "RTX 5090 White", value: "£6,749", ruledOut: "Out of stock" },
+      { title: "RTX 5090 Liquid Cooled", value: "£6,999", ruledOut: null },
+      { title: "RTX 5080 Triple Fan", value: "£1,679", ruledOut: "Not a 5090" },
+      { title: "RTX 5090 Compact", value: "£6,599", ruledOut: "Out of stock" },
     ],
   },
   {
@@ -206,7 +206,7 @@ export const EXAMPLES: Example[] = [
     prompt: "3 bed house under £400k",
     results: [
       { title: "3 bed terrace, Mill Lane", value: "£385,000", ruledOut: null },
-      { title: "2 bed terrace, Park Street", value: "£310,000", ruledOut: "2 beds" },
+      { title: "2 bed terrace, Park Street", value: "£310,000", ruledOut: "Only 2 beds" },
       { title: "3 bed detached, The Green", value: "£465,000", ruledOut: "Over £400k" },
       { title: "3 bed flat, Dock Road", value: "£340,000", ruledOut: "Not a house" },
       { title: "3 bed semi, Station Road", value: "£395,000", ruledOut: null },

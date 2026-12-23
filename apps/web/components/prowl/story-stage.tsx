@@ -9,6 +9,7 @@ import {
   STORY_SHOP,
   checkedPrice,
   itemPrice,
+  pounds,
   ruledOut,
   storyClock,
   storyStatus,
@@ -31,12 +32,10 @@ export function StoryStage({ frame }: { frame: StoryFrame }) {
       <div className="flex min-h-0 flex-1 flex-col overflow-hidden rounded-xl border bg-white text-zinc-900 shadow-lg shadow-black/10">
         <div className="flex shrink-0 items-center justify-between gap-3 bg-zinc-200 px-3 py-1.5 text-[11px] text-zinc-600 lg:py-2 lg:text-xs">
           <span className="truncate rounded-md bg-white px-2.5 py-0.5">{STORY_HOST}/graphics-cards</span>
-          {/* COPY: label that marks the shop as made up */}
           <span className="shrink-0">Demo shop</span>
         </div>
         <div className="flex shrink-0 items-baseline justify-between bg-amber-300 px-3 py-1.5 lg:px-4 lg:py-2.5">
           <span className="text-sm font-extrabold tracking-tight lg:text-lg">{STORY_SHOP}</span>
-          {/* COPY: demo shop menu */}
           <span className="text-[11px] font-medium lg:text-xs">Graphics cards</span>
         </div>
         <ul className="grid min-h-0 flex-1 grid-rows-6 gap-px bg-zinc-200 pb-3 lg:grid-cols-3 lg:grid-rows-2">
@@ -81,16 +80,14 @@ function Listing({ item, index, frame }: { item: StoryItem; index: number; frame
           )}
         >
           {matched && <Check className="size-3" strokeWidth={3} />}
-          {/* COPY: tag on a matching listing */}
           {reason ?? (newMatch ? "New match" : "Match")}
         </span>
       )}
       <div className={cn("w-12 shrink-0 text-right leading-none lg:flex lg:w-full lg:items-baseline lg:gap-1.5 lg:text-left", faded)}>
-        <span className="block text-sm/none font-bold tabular-nums lg:text-lg">£{price.toLocaleString("en-GB")}</span>
+        <span className="block text-sm/none font-bold tabular-nums lg:text-lg">{pounds(price)}</span>
         {price < item.price ? (
-          <s className="block text-[10px] text-zinc-500 tabular-nums lg:text-xs">£{item.price}</s>
+          <s className="block text-[10px] text-zinc-500 tabular-nums lg:text-xs">{pounds(item.price)}</s>
         ) : (
-          // COPY: stock text on demo listings
           <span className={cn("block text-[10px] lg:text-xs", item.inStock ? "text-emerald-700" : "text-red-700")}>
             {item.inStock ? "In stock" : "Sold out"}
           </span>
@@ -134,7 +131,6 @@ function MonitorPanel({ frame }: { frame: StoryFrame }) {
         <span className="truncate">
           {STORY_PROMPT.slice(0, frame.typed)}
           {typing && <span className="-mr-0.5 inline-block h-[1em] w-0.5 animate-pulse bg-primary align-[-0.125em]" />}
-          {/* COPY: placeholder before the prompt is typed */}
           {frame.typed === 0 && <span className="ml-1.5 text-muted-foreground">What are you looking for?</span>}
         </span>
       </p>
@@ -173,7 +169,6 @@ function Phone({ shown }: { shown: boolean }) {
     >
       <div className="flex items-baseline justify-center gap-2 lg:flex-col lg:items-center">
         <p className="text-lg leading-none font-semibold tabular-nums lg:text-5xl">09:00</p>
-        {/* COPY: day on the demo phone */}
         <p className="text-xs lg:text-sm">Tuesday</p>
       </div>
       <div className="mt-2 space-y-1.5 lg:mt-6 lg:space-y-2">

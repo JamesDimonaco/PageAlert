@@ -21,13 +21,11 @@ export function ExamplePicker() {
     <section className="border-t border-border/30">
       <div className="mx-auto max-w-3xl px-4 sm:px-6 py-16 sm:py-28">
         <h2 className="text-2xl sm:text-3xl font-bold tracking-tight leading-tight">See what PageAlert finds</h2>
-        {/* COPY: example picker intro */}
         <p className="mt-4 text-muted-foreground leading-relaxed">
-          It isn&apos;t only for PC parts. Pick something to watch and see what it keeps and what it rules out. These are made-up examples.
+          PageAlert works on more than PC parts. Pick an example to see what it keeps and what it rules out. We made these examples up.
         </p>
 
         <Tabs defaultValue={EXAMPLES[0].id} className="mt-8 gap-4">
-          {/* COPY: label for screen readers */}
           <TabsList className="w-full" aria-label="Examples">
             {EXAMPLES.map((example) => (
               <TabsTrigger key={example.id} value={example.id} className="px-1">
@@ -60,7 +58,6 @@ export function ExamplePicker() {
                         {result.ruledOut === null ? (
                           <p className="flex shrink-0 items-center gap-1 text-xs font-medium text-success">
                             <Check className="size-3.5" />
-                            {/* COPY: tag on a matching example */}
                             Match
                           </p>
                         ) : (

@@ -9,6 +9,7 @@ import {
   STORY_STEPS,
   checkedPrice,
   itemPrice,
+  pounds,
   ruledOut,
   storyFrame,
   storyStatus,
@@ -17,7 +18,11 @@ import {
 const PROGRESS = Array.from({ length: (STORY_STEPS.length + 1) * 100 }, (_, i) => i / 100 - 0.5);
 
 // What the scraper pulls out of STORY_PROMPT.
-const CONDITIONS: MatchConditions = { titleContains: ["RTX 5080"], priceMax: 900, inStockOnly: true };
+const CONDITIONS: MatchConditions = { titleContains: ["RTX 5080"], priceMax: 1500, inStockOnly: true };
+
+test("the prompt asks for what the demo rules on", () => {
+  expect(STORY_PROMPT).toBe("RTX 5080 under £1,500, in stock");
+});
 
 // The homepage must not show a match the product would not make.
 test("the demo rules items in and out the way the real matcher does", () => {
@@ -43,15 +48,16 @@ test("only the last check finds a new match, and the alert waits for it", () => 
   }
 });
 
-// PC part prices are not falling overall (Dec 2026), so the demo must not imply it.
+// PC part prices are high and not falling overall (Dec 2026), so the demo must not imply it.
+// The start and the dip are the promo video's: £1,679 down to £1,449.
 test("the card goes up before it dips, and the status line quotes the price just checked", () => {
   const card = STORY_ITEMS.find((item) => item.priceChanges)!;
   const [first, third, fifth] = [1, 3, 5].map((checks) => checkedPrice(card, checks));
+  expect([first, fifth]).toEqual([1679, 1449]);
   expect(third).toBeGreaterThan(first);
-  expect(fifth).toBeLessThan(first);
   const status = (checks: number) => storyStatus({ ...storyFrame(STORY_STEPS.length), checks });
-  expect(status(3)).toContain(`£${third}`);
-  expect(status(5)).toContain(`£${fifth}`);
+  expect(status(3)).toContain(pounds(third));
+  expect(status(5)).toContain(pounds(fifth));
 });
 
 test("each stage finishes before the next one starts, and all of them finish", () => {
