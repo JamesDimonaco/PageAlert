@@ -2,7 +2,8 @@ import type { PriceChange } from "./ui/PriceHistory";
 
 /**
  * A true story, from James's own monitor. Prices are in cents.
- * Only the days are known, so the hours here just set the order.
+ * The days are UTC and the gaps are real. The hours are drawn about 5.5 early:
+ * the second drop came at 23:35, and the chart would show it as the 27th.
  */
 const change = (day: number, hour: number, price: number): PriceChange => ({ price, drawn: price, at: Date.UTC(2026, 10, day, hour) });
 
