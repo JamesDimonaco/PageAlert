@@ -29,7 +29,7 @@ const ask: Scene = { name: "Ask", seconds: ASK_SECONDS, component: AskScene };
 const end: Scene = { name: "End", seconds: END_SECONDS, component: EndScene };
 
 export const WIDE = [refresh, describe, target, watch, phone, find, ask, end];
-export const VERTICAL = [refresh, describe, watch, phone, end];
+export const VERTICAL = [refresh, describe, target, watch, phone, end];
 
 const overlap = (scene: Scene | undefined) => (scene?.joins ? 0.35 : 0);
 

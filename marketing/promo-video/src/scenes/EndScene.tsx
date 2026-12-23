@@ -5,7 +5,7 @@ import { Captions } from "../ui/Captions";
 import { ease, tween, useTime, useVertical } from "../motion";
 import { C, FONT } from "../theme";
 
-export const END_SECONDS = 4.7;
+export const END_SECONDS = 4.3;
 
 /** The last frame is also the poster, so everything here must be settled by then. */
 export function EndScene() {

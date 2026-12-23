@@ -16,6 +16,7 @@ export const C = {
   mutedForeground: "oklch(0.72 0.01 260)",
   primary: "oklch(0.65 0.2 265)",
   primaryForeground: "oklch(0.16 0.03 265)",
+  destructive: "oklch(0.72 0.17 25)",
   success: "oklch(0.765 0.177 163.223)",
   info: "oklch(0.707 0.165 254.624)",
   border: "oklch(0.90 0.01 260 / 14%)",
@@ -41,6 +42,7 @@ export const money = (amount: number) => `${pounds(amount)}.00`;
 export const DEMO = {
   shop: "pcshop.example",
   url: "https://pcshop.example/rtx-5080",
+  name: "RTX 5080",
   product: "RTX 5080 16GB Graphics Card",
   prompt: `RTX 5080 under ${pounds(PRICE.target)}, in stock`,
 } as const;

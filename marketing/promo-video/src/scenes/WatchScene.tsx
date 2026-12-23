@@ -1,155 +1,191 @@
-import { Activity, Clock, Globe, LoaderCircle, TrendingDown, Zap } from "lucide-react";
-import { AbsoluteFill } from "remotion";
+import { Activity, ArrowLeft, Bell, CheckCircle2, Clock, EllipsisVertical, ExternalLink, History, LayoutDashboard, List, SlidersHorizontal, Store, XCircle } from "lucide-react";
+import type { ReactNode } from "react";
 import { Captions } from "../ui/Captions";
-import { Badge, Panel } from "../ui/kit";
+import { Badge, Button, Screen, Tabs } from "../ui/kit";
+import { dotInset, PriceHistory, type PriceChange } from "../ui/PriceHistory";
 import { ease, presence, tween, useTime, useVertical } from "../motion";
-import { alpha, C, DEMO, FONT, money, pounds, PRICE } from "../theme";
+import { C, DEMO, money, pounds, PRICE } from "../theme";
 import { alertAnchor } from "./PhoneScene";
 
-export const WATCH_SECONDS = 6.6;
+export const WATCH_SECONDS = 6.3;
 
-/** The price at each check. It moves around, then the last check finds the dip. */
-const MOVES = [0, 50, 50, 20, -30, -30, 20, 70, 70, 30, 0, 0];
-const READS = [...MOVES.map((move) => PRICE.old + move), PRICE.new];
-const HIGHEST = Math.max(...READS);
-const DROP_PERCENT = Math.round((1 - PRICE.new / PRICE.old) * 100);
-const FIRST_CHECK = 0.7;
-const GAP = 0.3;
-const DROP = FIRST_CHECK + (READS.length - 1) * GAP;
+const DAY = 24 * 60 * 60 * 1000;
+/** Three weeks before the date on the phone in the next scene. */
+const START = Date.UTC(2026, 11, 24);
+const DAYS = 21;
+const CHECKS_A_DAY = 4;
+const MOVES = [
+  { day: 0, price: PRICE.old },
+  { day: 3, price: 1699 },
+  { day: 6.5, price: 1659 },
+  { day: 9.5, price: 1629 },
+  { day: 12.5, price: 1659 },
+  { day: 15.5, price: 1699 },
+  { day: 18.5, price: PRICE.old },
+  { day: DAYS, price: PRICE.new },
+];
+/** The space left under the chart, where the page scrolls to. */
+const END_GAP = 12;
+const FAST = 1.1;
+const DROP = 4;
+/** When the video reaches a day. The first day has already passed when the scene starts. */
+const timeOf = (day: number) => FAST + ((day - 1) / (DAYS - 1)) * (DROP - FAST);
 
+/** The monitor page, from monitors/[id]/page.tsx and overview-tab.tsx: desktop in 16:9, phone width in 9:16. */
 export function WatchScene() {
   const t = useTime();
   const vertical = useVertical();
+  const day = tween(t, FAST, DROP - FAST, 1, DAYS, ease.linear);
+  const now = START + day * DAY;
   const dropped = t >= DROP;
-  const done = READS.filter((_, i) => t >= FIRST_CHECK + i * GAP).length;
-  const lastCheck = FIRST_CHECK + (done - 1) * GAP;
+  const changes: PriceChange[] = MOVES.filter((move) => move.day === 0 || t >= timeOf(move.day)).map(({ day: at, price }, i) => ({
+    price,
+    drawn: i === 0 ? price : tween(t, timeOf(at), i === MOVES.length - 1 ? 0.35 : 0.15, MOVES[i - 1]?.price ?? price, price, ease.move),
+    at: START + at * DAY,
+  }));
+
+  const screen = vertical ? { left: 70, top: 650, width: 448, height: 580, zoom: 2.1, padding: 16 } : { left: 120, top: 250, width: 884, height: 379, zoom: 1.9, padding: 24 };
+  const scroll = tween(t, 0.75, 0.8, vertical ? -166 : -430, 0, ease.move);
+  const visible = presence(t, 0, WATCH_SECONDS - 0.4, 0.7, 0.25);
+
+  // At the end the green dot leaves the chart and becomes the alert on the phone.
+  const inset = dotInset(changes, PRICE.target, now);
+  const fly = tween(t, WATCH_SECONDS - 0.6, 0.6, 0, 1, ease.move);
+  const anchor = alertAnchor(vertical);
+  const from = {
+    x: screen.left + (screen.width - screen.padding - inset.right) * screen.zoom,
+    y: screen.top + (screen.height - END_GAP - inset.bottom) * screen.zoom,
+  };
 
   return (
     <>
-      <PriceLine />
       <Captions
         position="top"
         items={[
-          { from: 0.15, to: DROP - 0.1, lines: ["PageAlert", "keeps checking."], note: "Day and night, on the schedule you pick." },
-          { from: DROP + 0.05, to: WATCH_SECONDS - 0.35, lines: ["Then it dips", `under ${pounds(PRICE.target)}.`] },
+          { from: 0.1, to: DROP - 0.1, lines: vertical ? ["PageAlert", "keeps checking."] : ["PageAlert keeps checking."], note: "Day and night, on the schedule you pick." },
+          { from: DROP + 0.05, to: WATCH_SECONDS - 0.3, lines: vertical ? ["Then it dips", `under ${pounds(PRICE.target)}.`] : [`Then it dips under ${pounds(PRICE.target)}.`] },
         ]}
       />
-      <div style={{ position: "absolute", ...(vertical ? { left: 70, top: 650 } : { left: 990, top: 118 }), opacity: presence(t, 0, WATCH_SECONDS - 0.3) }}>
-        {/* A row of the dashboard, from monitor-card.tsx */}
-        <Panel width={420} zoom={vertical ? 2.24 : 1.95} style={{ gap: 10, padding: 16, transform: `translateY(${tween(t, 0, 0.8, 50, 0)}px)` }}>
-          <div style={{ display: "flex", alignItems: "center", gap: 10 }}>
-            <span style={{ fontSize: 17, fontWeight: 600 }}>RTX 5080</span>
-            {!dropped && done > 0 && t < lastCheck + 0.16 ? (
-              <Badge tone="info">
-                <LoaderCircle size={12} style={{ transform: `rotate(${t * 500}deg)` }} /> Scanning
-              </Badge>
-            ) : (
-              <Badge tone="success" icon={Activity}>Active</Badge>
-            )}
-            {dropped && (
-              <Badge tone="success" icon={TrendingDown} style={{ transform: `scale(${tween(t, DROP + 0.1, 0.5, 0.6, 1)})`, opacity: tween(t, DROP + 0.1, 0.2, 0, 1) }}>
-                Price down {DROP_PERCENT}%
-              </Badge>
-            )}
+      <div style={{ position: "absolute", left: screen.left, top: screen.top, opacity: visible, transform: `translateY(${tween(t, 0, 0.8, 70, 0)}px)` }}>
+        <Screen {...screen} fromEnd scroll={scroll} style={{ left: 0, top: 0 }}>
+          {!vertical && <PageHeader checks={Math.floor(day * CHECKS_A_DAY) + 1} />}
+          <div style={{ marginBottom: 8 }}>
+            <Tabs active={0} height={vertical ? 50 : 36}>
+              {[
+                <>{!vertical && <LayoutDashboard size={16} />} Overview</>,
+                <>{!vertical && <List size={16} />} Items <Count>1</Count></>,
+                <>{!vertical && <History size={16} />} History <Count>{changes.length}</Count></>,
+              ]}
+            </Tabs>
           </div>
-          <div style={{ color: C.mutedForeground, fontSize: 14.5 }}>&ldquo;{DEMO.prompt}&rdquo;</div>
-          <div style={{ display: "flex", flexWrap: "wrap", gap: "6px 16px", color: C.mutedForeground, fontSize: 12.5, fontVariantNumeric: "tabular-nums", minHeight: 42 }}>
-            <Meta icon={Globe}>{DEMO.shop}</Meta>
-            <Meta icon={Clock}>Every 6 hours</Meta>
-            <Meta icon={Zap}>Checked just now</Meta>
-            {dropped ? (
-              <span>
-                <span style={{ color: C.success, fontWeight: 600 }}>{money(PRICE.new)}</span>, was <s>{money(PRICE.old)}</s>
-              </span>
-            ) : (
-              <span>{done > 1 ? `${done} checks` : "1 check"}</span>
-            )}
+          <Matches matched={dropped} price={dropped ? PRICE.new : (changes.at(-1)?.price ?? PRICE.old)} />
+          <div style={{ marginBottom: END_GAP - screen.padding }}>
+            <PriceHistory changes={changes} target={PRICE.target} now={now} dot={fly === 0} />
           </div>
-        </Panel>
+        </Screen>
+      </div>
+      {fly > 0 && (
+        <div
+          style={{
+            position: "absolute",
+            left: from.x + fly * (anchor.x - from.x),
+            top: from.y + fly * (anchor.y - from.y),
+            width: 10 * screen.zoom,
+            height: 10 * screen.zoom,
+            transform: `translate(-50%, -50%) scale(${1 + fly * 1.8})`,
+            borderRadius: 999,
+            background: C.success,
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function PageHeader({ checks }: { checks: number }) {
+  return (
+    <>
+      <div style={{ display: "flex", alignItems: "center", gap: 6, marginBottom: 12, color: C.mutedForeground }}>
+        <ArrowLeft size={16} /> Back to dashboard
+      </div>
+      <div style={{ display: "flex", alignItems: "flex-start", gap: 8 }}>
+        <div style={{ flex: 1, minWidth: 0 }}>
+          <div style={{ display: "flex", alignItems: "center", gap: 12 }}>
+            <span style={{ fontSize: 24, lineHeight: "32px", fontWeight: 700, letterSpacing: "-0.025em" }}>{DEMO.name}</span>
+            <Badge color={C.success} icon={Activity}>Active</Badge>
+          </div>
+          <div style={{ marginTop: 6, color: C.mutedForeground }}>&ldquo;{DEMO.prompt}&rdquo;</div>
+          <div style={{ display: "flex", flexWrap: "wrap", gap: "4px 16px", marginTop: 8, whiteSpace: "nowrap", fontSize: 12, lineHeight: "16px", color: C.mutedForeground, fontVariantNumeric: "tabular-nums" }}>
+            <Meta>{DEMO.shop}/rtx-5080 <ExternalLink size={12} /></Meta>
+            <Meta><Clock size={12} /> Every 6 hours</Meta>
+            <span>Checked just now</span>
+            <span>{checks} checks</span>
+            <Meta><Bell size={12} /> email, browser, Telegram</Meta>
+          </div>
+        </div>
+        <Button variant="outline" height={32}><Store size={16} /> Find other stores</Button>
+        <Button variant="outline"><ExternalLink size={16} /> Visit page</Button>
+        <Button variant="outline" style={{ width: 36, padding: 0, background: "none", borderColor: C.border }}><EllipsisVertical size={16} /></Button>
       </div>
     </>
   );
 }
 
-function Meta({ icon: Icon, children }: { icon: typeof Globe; children: string }) {
+const Meta = ({ children }: { children: ReactNode }) => <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>{children}</span>;
+const Count = ({ children }: { children: ReactNode }) => <span style={{ marginLeft: 6, fontSize: 12, color: C.mutedForeground }}>{children}</span>;
+
+function Matches({ matched, price }: { matched: boolean; price: number }) {
+  const vertical = useVertical();
+  const buttons = { variant: "outline", height: vertical ? 44 : 32 } as const;
   return (
-    <span style={{ display: "inline-flex", alignItems: "center", gap: 6 }}>
-      <Icon size={14} /> {children}
-    </span>
+    <div>
+      <div style={{ display: "flex", alignItems: "center", gap: 8, marginBottom: 12, fontSize: 18, lineHeight: "28px", fontWeight: 600 }}>
+        <CheckCircle2 size={16} color={matched ? C.success : C.mutedForeground} />
+        Matches
+        <Badge color={matched ? C.success : undefined}>{matched ? 1 : 0}</Badge>
+        <span style={{ fontSize: 12, fontWeight: 400, color: C.mutedForeground }}>of 1 item</span>
+      </div>
+      <div style={{ marginBottom: 12, borderRadius: 16.8, border: `1px solid ${C.border}`, background: C.card, padding: "12px 16px" }}>
+        <div style={{ fontWeight: 500, marginBottom: 8 }}>To count as a match, it needs:</div>
+        <div style={{ display: "flex", flexDirection: "column", gap: 6, fontVariantNumeric: "tabular-nums" }}>
+          <Check pass={matched} label={`Price ${money(PRICE.target)} or less`} detail={`now ${money(price)}`} />
+          <Check pass label="In stock" detail="in stock now" />
+          <Check pass label="Mentions “5080”" />
+        </div>
+      </div>
+      <div style={{ borderRadius: 16.8, border: `1px solid ${C.border}`, background: C.card, padding: matched ? "12px 16px" : "20px 16px" }}>
+        {matched ? (
+          <div style={{ display: "flex", alignItems: "center", gap: 16 }}>
+            <div style={{ flex: 1, display: "flex", flexDirection: vertical ? "column" : "row", justifyContent: "space-between", gap: 4, fontWeight: 500 }}>
+              {DEMO.product}
+              <span style={{ fontSize: 16, lineHeight: "24px", fontWeight: 600, fontVariantNumeric: "tabular-nums" }}>{money(price)}</span>
+            </div>
+            <span style={{ display: "inline-flex", alignItems: "center", gap: 4, height: 26, padding: "0 8px", borderRadius: 9.6, border: `1px solid ${C.border}`, fontSize: 12, fontWeight: 500, color: C.mutedForeground }}>
+              Open <ExternalLink size={14} />
+            </span>
+          </div>
+        ) : (
+          <>
+            <div style={{ fontWeight: 500 }}>Not a match yet.</div>
+            <div style={{ marginTop: 4, color: C.mutedForeground }}>We check every 6h, next in 5h, and alert you as soon as it matches.</div>
+            <div style={{ display: "flex", flexDirection: vertical ? "column" : "row", gap: 8, marginTop: 16 }}>
+              <Button {...buttons}><List size={14} /> See the item we&apos;re watching</Button>
+              <Button {...buttons} variant="ghost"><SlidersHorizontal size={14} /> Adjust filters</Button>
+            </div>
+          </>
+        )}
+      </div>
+    </div>
   );
 }
 
-/** The price over time. It is an illustration around the product, not a chart the app has. */
-function PriceLine() {
-  const t = useTime();
-  const vertical = useVertical();
-  const width = vertical ? 1080 : 1920;
-  const height = vertical ? 1920 : 1080;
-  const end = vertical ? 560 : 1330;
-  const step = end / (READS.length - 0.5);
-  const x = (i: number) => (i + 0.5) * step;
-  const top = vertical ? 1110 : 560;
-  const y = (price: number) => top + (HIGHEST - price) * 1.4;
-
-  const fall = tween(t, DROP, 0.5, 0, 1, ease.move);
-  const dropped = t >= DROP + 0.2;
-  const headX = tween(t, FIRST_CHECK - GAP, DROP - FIRST_CHECK + GAP, x(-1), end, ease.linear);
-  const reached = READS.slice(0, -1).filter((_, i) => x(i) <= headX);
-  const flat = reached[reached.length - 1] ?? PRICE.old;
-  const headY = y(flat) + fall * (y(PRICE.new) - y(flat));
-  const path = reached.reduce((d, price, i) => `${d}H${x(i)}V${y(price)}`, `M0 ${y(PRICE.old)}`) + `H${headX}V${headY}`;
-
-  // At the end the dot leaves the chart and becomes the alert on the phone.
-  const fly = tween(t, WATCH_SECONDS - 0.6, 0.6, 0, 1, ease.move);
-  const anchor = alertAnchor(vertical);
-  const dotX = headX + fly * (anchor.x - headX);
-  const dotY = headY + fly * (anchor.y - headY);
-
-  const chart = tween(t, 0, 0.6, 0, 1) * tween(t, WATCH_SECONDS - 0.6, 0.35, 1, 0, ease.linear);
-  const color = dropped ? C.success : C.primary;
-  const label = Math.round(flat + fall * (PRICE.new - flat));
-
+function Check({ pass, label, detail }: { pass: boolean; label: string; detail?: string }) {
+  const Icon = pass ? CheckCircle2 : XCircle;
   return (
-    <AbsoluteFill>
-      <svg width={width} height={height} style={{ position: "absolute", inset: 0, fontFamily: FONT }}>
-        <g opacity={chart}>
-          <line x1="0" x2={width} y1={y(PRICE.target)} y2={y(PRICE.target)} stroke={C.mutedForeground} strokeWidth="3" strokeDasharray="4 14" strokeLinecap="round" />
-          <text x={vertical ? 80 : 120} y={y(PRICE.target) + 54} fill={C.mutedForeground} fontSize={vertical ? 40 : 34} fontWeight="500">
-            Your price: {money(PRICE.target)}
-          </text>
-          <path d={path} fill="none" stroke={C.primary} strokeWidth="7" strokeLinejoin="round" />
-          {fall > 0 && <path d={`M${end} ${y(flat)}V${headY}`} stroke={C.success} strokeWidth="7" strokeLinecap="round" />}
-          {READS.map((price, i) => {
-            const at = FIRST_CHECK + i * GAP;
-            const ping = tween(t, at, 0.7, 0, 1);
-            if (t < at || i === READS.length - 1) return null;
-            const cy = y(price);
-            return (
-              <g key={i}>
-                <circle cx={x(i)} cy={cy} r={12 + ping * 44} fill="none" stroke={C.primary} strokeWidth="3" opacity={(1 - ping) * 0.8} />
-                <circle cx={x(i)} cy={cy} r="9" fill={C.background} stroke={C.primary} strokeWidth="5" />
-              </g>
-            );
-          })}
-          <text
-            x={headX + 44}
-            y={headY + (vertical ? 32 : 36)}
-            fill={dropped ? C.success : C.foreground}
-            fontSize={(vertical ? 84 : 96) * (1 + tween(t, DROP + 0.2, 0.18, 0, 0.08) * tween(t, DROP + 0.38, 0.3, 1, 0))}
-            fontWeight="700"
-            letterSpacing="-0.035em"
-            style={{ fontVariantNumeric: "tabular-nums" }}
-          >
-            {money(label)}
-          </text>
-        </g>
-        {[0, 0.16].map((delay) => {
-          const ring = tween(t, DROP + 0.4 + delay, 1.1, 0, 1);
-          return <circle key={delay} cx={headX} cy={headY} r={16 + ring * 170} fill="none" stroke={C.success} strokeWidth="4" opacity={ring > 0 ? (1 - ring) * 0.7 : 0} />;
-        })}
-        <circle cx={dotX} cy={dotY} r={(dropped ? 19 : 14) + fly * 12} fill={color} opacity={tween(t, 0.2, 0.3, 0, 1)} />
-        <circle cx={dotX} cy={dotY} r={34} fill={alpha(color, 25)} opacity={(1 - fly) * tween(t, 0.2, 0.3, 0, 1)} />
-      </svg>
-    </AbsoluteFill>
+    <div style={{ display: "flex", alignItems: "center", gap: 8 }}>
+      <Icon size={16} color={pass ? C.success : C.destructive} />
+      {label}
+      {detail && <span style={{ color: pass ? C.mutedForeground : C.destructive }}>· {detail}</span>}
+    </div>
   );
 }

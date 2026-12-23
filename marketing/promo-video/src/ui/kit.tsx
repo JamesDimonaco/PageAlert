@@ -1,4 +1,4 @@
-import { Check, type LucideIcon } from "lucide-react";
+import { Check, ChevronDown, type LucideIcon } from "lucide-react";
 import type { CSSProperties, ReactNode } from "react";
 import { alpha, C, FONT } from "../theme";
 
@@ -7,40 +7,80 @@ import { alpha, C, FONT } from "../theme";
  * Scenes enlarge them with CSS zoom, so proportions stay true to the product.
  */
 
-export function Panel({ width, zoom, style, children }: { width: number; zoom: number; style?: CSSProperties; children: ReactNode }) {
+interface ScreenProps {
+  width: number;
+  height: number;
+  zoom: number;
+  padding: number;
+  /** How far down the page it is scrolled. */
+  scroll?: number;
+  /** Measures `scroll` from the end of the page, so growth above the fold moves nothing on screen. */
+  fromEnd?: boolean;
+  gap?: number;
+  /** Stays in view at the bottom, as the forms' button row does. */
+  footer?: ReactNode;
+  /** Drawn over the page, in the screen's own pixels. */
+  overlay?: ReactNode;
+  style?: CSSProperties;
+  children: ReactNode;
+}
+
+/** A window onto one screen of the app. */
+export function Screen({ width, height, zoom, padding, scroll = 0, fromEnd = false, gap = 24, footer, overlay, style, children }: ScreenProps) {
   return (
     <div
       style={{
+        position: "relative",
         width,
+        height,
         zoom,
+        flexShrink: 0,
         fontFamily: FONT,
         fontSize: 14,
-        lineHeight: 1.43,
+        lineHeight: "20px",
         color: C.foreground,
-        background: C.card,
+        background: C.background,
         borderRadius: 14,
         boxShadow: `0 0 0 1px ${C.border}, 0 24px 60px -12px rgb(0 0 0 / 55%)`,
-        padding: 20,
-        display: "flex",
-        flexDirection: "column",
-        gap: 16,
-        flexShrink: 0,
         ...style,
       }}
     >
-      {children}
-    </div>
-  );
-}
-
-export function PanelHeader({ icon: Icon, title, children }: { icon: LucideIcon; title: string; children?: ReactNode }) {
-  return (
-    <div style={{ display: "flex", alignItems: "center", gap: 10, fontSize: 16, fontWeight: 600 }}>
-      <div style={{ width: 32, height: 32, borderRadius: 12, background: alpha(C.primary, 10), display: "grid", placeItems: "center" }}>
-        <Icon size={16} color={C.primary} />
+      <div style={{ position: "absolute", inset: 0, overflow: "hidden", borderRadius: 14 }}>
+        <div
+          style={{
+            position: "absolute",
+            left: 0,
+            right: 0,
+            ...(fromEnd ? { bottom: 0 } : { top: 0 }),
+            padding,
+            display: "flex",
+            flexDirection: "column",
+            gap,
+            transform: `translateY(${-scroll}px)`,
+          }}
+        >
+          {children}
+        </div>
+        {footer && (
+          <div
+            style={{
+              position: "absolute",
+              left: 0,
+              right: 0,
+              bottom: 0,
+              display: "flex",
+              alignItems: "center",
+              gap: 12,
+              padding: `12px ${padding}px`,
+              borderTop: `1px solid ${C.border}`,
+              background: C.background,
+            }}
+          >
+            {footer}
+          </div>
+        )}
       </div>
-      {title}
-      {children}
+      {overlay}
     </div>
   );
 }
@@ -54,22 +94,48 @@ export function Field({ label, children }: { label: string; children: ReactNode 
   );
 }
 
-export function Input({ focused = false, height = 38, style, children }: { focused?: boolean; height?: number; style?: CSSProperties; children?: ReactNode }) {
+interface InputProps {
+  focused?: boolean;
+  height?: number;
+  style?: CSSProperties;
+  children?: ReactNode;
+}
+
+export function Input({ focused = false, height = 36, style, children }: InputProps) {
   return (
     <div
       style={{
-        minHeight: height,
+        height,
         borderRadius: 12,
         border: `1px solid ${focused ? C.primary : C.input}`,
-        boxShadow: focused ? `0 0 0 3px ${alpha(C.primary, 40)}` : "none",
+        boxShadow: focused ? `0 0 0 3px ${alpha(C.primary, 50)}` : "none",
         background: C.inputFill,
-        padding: "8px 12px",
-        fontSize: 15,
+        padding: "0 12px",
+        fontSize: 16,
+        lineHeight: `${height - 2}px`,
+        whiteSpace: "nowrap",
         ...style,
       }}
     >
       {children}
     </div>
+  );
+}
+
+/** Three rows, as every prompt box in the app has. */
+export function Textarea({ focused = false, children }: { focused?: boolean; children?: ReactNode }) {
+  return (
+    <Input focused={focused} height={90} style={{ padding: "8px 10px", lineHeight: "24px", whiteSpace: "normal" }}>
+      {children}
+    </Input>
+  );
+}
+
+export function Select({ width, height = 36, fontSize = 14, children }: { width?: number; height?: number; fontSize?: number; children: string }) {
+  return (
+    <Input height={height} style={{ width: width ?? "fit-content", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "0 8px 0 10px", fontSize }}>
+      {children} <ChevronDown size={16} color={C.mutedForeground} />
+    </Input>
   );
 }
 
@@ -81,26 +147,22 @@ export function Caret({ on }: { on: boolean }) {
   );
 }
 
-type Tone = "success" | "primary" | "info" | "neutral";
-const TONES: Record<Tone, string> = { success: C.success, primary: C.primary, info: C.info, neutral: C.mutedForeground };
-
-export function Badge({ tone, icon: Icon, children, style }: { tone: Tone; icon?: LucideIcon; children: ReactNode; style?: CSSProperties }) {
-  const color = TONES[tone];
+export function Badge({ color, icon: Icon, children, style }: { color?: string; icon?: LucideIcon; children: ReactNode; style?: CSSProperties }) {
   return (
     <span
       style={{
         display: "inline-flex",
         alignItems: "center",
         gap: 4,
-        height: 21,
+        height: 20,
         padding: "0 8px",
         borderRadius: 99,
         fontSize: 12,
         fontWeight: 500,
         whiteSpace: "nowrap",
-        color: tone === "neutral" ? C.foreground : color,
-        background: tone === "neutral" ? "transparent" : alpha(color, 10),
-        border: `1px solid ${tone === "neutral" ? C.border : alpha(color, 20)}`,
+        color: color ?? C.foreground,
+        background: color ? alpha(color, 10) : "transparent",
+        border: `1px solid ${color ? alpha(color, 20) : C.border}`,
         ...style,
       }}
     >
@@ -110,52 +172,122 @@ export function Badge({ tone, icon: Icon, children, style }: { tone: Tone; icon?
   );
 }
 
-export function Chip({ icon: Icon, active, children }: { icon: LucideIcon; active: boolean; children: ReactNode }) {
+interface ChipProps {
+  icon: LucideIcon;
+  height: number;
+  active?: boolean;
+  soon?: boolean;
+  children: ReactNode;
+}
+
+export function Chip({ icon: Icon, height, active = false, soon = false, children }: ChipProps) {
   return (
     <span
       style={{
         display: "inline-flex",
         alignItems: "center",
         gap: 6,
-        height: 32,
+        height,
         padding: "0 12px",
         borderRadius: 99,
-        fontSize: 12.5,
+        fontSize: 12,
         fontWeight: 500,
         color: active ? C.primary : C.mutedForeground,
-        background: active ? alpha(C.primary, 10) : C.card,
-        border: `1px solid ${active ? alpha(C.primary, 30) : C.border}`,
+        background: active ? alpha(C.primary, 10) : soon ? "transparent" : C.card,
+        border: `1px ${soon ? "dashed" : "solid"} ${active ? alpha(C.primary, 30) : C.border}`,
       }}
     >
       <Icon size={13} />
       {children}
-      {active && <Check size={13} />}
+      {active && <Check size={12} />}
+      {soon && <Badge style={{ padding: "0 4px" }}>Soon</Badge>}
     </span>
   );
 }
 
-export function Button({ icon: Icon, press = 0, children }: { icon?: LucideIcon; press?: number; children: ReactNode }) {
+interface ButtonProps {
+  variant?: "primary" | "outline" | "ghost";
+  height?: number;
+  press?: number;
+  style?: CSSProperties;
+  children: ReactNode;
+}
+
+const BUTTON: Record<NonNullable<ButtonProps["variant"]>, CSSProperties> = {
+  primary: { color: C.primaryForeground, background: C.primary },
+  outline: { border: `1px solid ${C.input}`, background: C.inputFill },
+  ghost: {},
+};
+
+export function Button({ variant = "primary", height = 36, press = 0, style, children }: ButtonProps) {
   return (
     <span
       style={{
         display: "inline-flex",
         alignItems: "center",
         justifyContent: "center",
-        gap: 8,
-        height: 38,
-        padding: "0 16px",
+        gap: 6,
+        height,
+        flexShrink: 0,
+        padding: "0 12px",
         borderRadius: 12,
         fontSize: 14,
-        fontWeight: 600,
+        fontWeight: 500,
         whiteSpace: "nowrap",
-        color: C.primaryForeground,
-        background: C.primary,
+        ...BUTTON[variant],
         transform: `scale(${1 - press * 0.06})`,
         filter: `brightness(${1 + press * 0.15})`,
+        ...style,
       }}
     >
-      {Icon && <Icon size={16} />}
       {children}
+    </span>
+  );
+}
+
+export function Tabs({ active, height, fill = false, children }: { active: number; height: number; fill?: boolean; children: ReactNode[] }) {
+  return (
+    <div style={{ display: "flex", width: fill ? "100%" : "fit-content", height, padding: 3, borderRadius: 12, background: C.muted }}>
+      {children.map((tab, i) => (
+        <span
+          key={i}
+          style={{
+            flex: fill ? 1 : "none",
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "center",
+            gap: 6,
+            padding: "0 12px",
+            borderRadius: 9.6,
+            fontWeight: 500,
+            color: i === active ? C.foreground : C.mutedForeground,
+            background: i === active ? C.inputFill : "transparent",
+            border: `1px solid ${i === active ? C.input : "transparent"}`,
+          }}
+        >
+          {tab}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+/** A browser's own checkbox or radio button, in the app's accent colour. */
+export function Tick({ on, size = 16, round = false }: { on: boolean; size?: number; round?: boolean }) {
+  return (
+    <span
+      style={{
+        width: size,
+        height: size,
+        flexShrink: 0,
+        borderRadius: round ? 99 : 3,
+        display: "grid",
+        placeItems: "center",
+        background: on && !round ? C.primary : C.muted,
+        boxShadow: on && !round ? "none" : `inset 0 0 0 ${on ? 1.5 : 1}px ${on ? C.primary : "#858585"}`,
+      }}
+    >
+      {on && (round ? <span style={{ width: size * 0.56, height: size * 0.56, borderRadius: 99, background: C.primary }} /> : <Check size={size * 0.8} strokeWidth={3.5} color={C.primaryForeground} />)}
     </span>
   );
 }

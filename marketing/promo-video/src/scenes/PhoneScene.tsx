@@ -3,9 +3,9 @@ import type { ReactNode } from "react";
 import { Captions } from "../ui/Captions";
 import { RadarMark } from "../ui/RadarMark";
 import { ease, tween, useTime, useVertical } from "../motion";
-import { C, DEMO, FONT, money, PRICE } from "../theme";
+import { DEMO, FONT, money, PRICE } from "../theme";
 
-export const PHONE_SECONDS = 6;
+export const PHONE_SECONDS = 5.1;
 
 const PHONE_WIDTH = 350;
 const ALERT_TOP = 196;
@@ -34,8 +34,8 @@ export function PhoneScene() {
     <>
       <Captions
         items={[
-          { from: 0.35, to: 2.95, lines: ["Your phone", "buzzes."] },
-          { from: 3.05, to: 5.7, lines: ["Get alerts", "your way."], note: "Email, push and Telegram on every plan. Texts on paid plans." },
+          { from: 0.35, to: 2.45, lines: ["Your phone", "buzzes."] },
+          { from: 2.55, to: 4.8, lines: ["Get alerts", "your way."], note: "Email, push and Telegram on every plan. Texts on paid plans." },
         ]}
       />
       <div
@@ -62,19 +62,22 @@ export function PhoneScene() {
           <div style={{ textAlign: "center", fontSize: 76, fontWeight: 600, lineHeight: 1.05, letterSpacing: "-0.04em", fontVariantNumeric: "tabular-nums" }}>07:45</div>
           <div style={{ position: "absolute", left: 9, right: 9, top: ALERT_TOP - 9, display: "flex", flexDirection: "column", gap: 8 }}>
             <div style={{ transform: `scale(${0.12 + grow * 0.88})`, opacity: tween(t, 0.32, 0.12, 0, 1), borderRadius: 22, overflow: "hidden" }}>
-              <Alert icon={<RadarMark size={38} />} title="RTX 5080 — below your target price" when="now" minHeight={ALERT_HEIGHT}>
-                {DEMO.product} is now <b style={{ color: C.success, fontWeight: 700 }}>{money(PRICE.new)}</b> on {DEMO.shop}, below your {money(PRICE.target)} target. It was{" "}
+              <Alert icon={<RadarMark size={38} />} title={`${DEMO.name} — below your target price`} when="now" minHeight={ALERT_HEIGHT}>
+                {DEMO.product} is now {money(PRICE.new)} on {DEMO.shop}, below your {money(PRICE.target)} target. It was{" "}
                 {money(PRICE.old)}.
               </Alert>
             </div>
-            <Rise t={t} at={3.1}>
+            <Rise t={t} at={2.6}>
               <Alert icon={<AppIcon icon={Mail} color="#3478f6" />} title="PageAlert" when="now">
                 Below your target price: {DEMO.product}
               </Alert>
             </Rise>
-            <Rise t={t} at={3.4}>
+            <Rise t={t} at={2.85}>
               <Alert icon={<AppIcon icon={Send} color="#2f9fd8" />} title="PageAlert" when="now">
                 Below your target price
+                <div style={{ whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" }}>
+                  {DEMO.product} is now {money(PRICE.new)}
+                </div>
               </Alert>
             </Rise>
           </div>
@@ -100,7 +103,7 @@ function Alert({ icon, title, when, minHeight, children }: { icon: ReactNode; ti
   return (
     <div style={{ display: "flex", gap: 10, padding: 12, minHeight, borderRadius: 22, background: "#333b50" }}>
       <div style={{ flexShrink: 0 }}>{icon}</div>
-      <div style={{ flex: 1, fontSize: 14.5, lineHeight: 1.33 }}>
+      <div style={{ flex: 1, minWidth: 0, fontSize: 14.5, lineHeight: 1.33 }}>
         <div style={{ display: "flex", justifyContent: "space-between", gap: 8, fontWeight: 600 }}>
           {title}
           <span style={{ fontSize: 12.5, fontWeight: 400, opacity: 0.65 }}>{when}</span>

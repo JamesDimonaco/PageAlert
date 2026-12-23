@@ -6,10 +6,10 @@ import { MockArea } from "../ui/MockArea";
 import { click, ease, tween, useTime, useVertical } from "../motion";
 import { DEMO, FONT, money, MONO, pounds, PRICE } from "../theme";
 
-export const REFRESH_SECONDS = 6.7;
+export const REFRESH_SECONDS = 5.7;
 
 /** They speed up, the way people do it. */
-const REFRESHES = [2.45, 3.3, 3.85, 4.25, 4.6, 4.9];
+const REFRESHES = [2, 2.75, 3.2, 3.55, 3.85, 4.1];
 const CLOCK = ["Mon 08:02", "Mon 12:41", "Mon 19:15", "Tue 07:58", "Tue 13:20", "Tue 23:47", "Wed 02:13"];
 const RELOAD = 0.2;
 
@@ -25,16 +25,16 @@ export function RefreshScene() {
   const turns = REFRESHES.reduce((sum, at) => sum + tween(t, at, 0.4, 0, 360), 0);
   const press = REFRESHES.reduce((sum, at) => sum + click(t, at), 0);
   const leave = tween(t, REFRESH_SECONDS - 0.55, 0.55, 0, 1, ease.exit);
-  const reach = tween(t, 1.2, 1, 0, 1, ease.move);
+  const reach = tween(t, 0.9, 0.9, 0, 1, ease.move);
 
   return (
     <>
       <Captions
         items={[
-          { from: -1, to: 2.25, lines: ["GPU prices", "jump around."] },
-          { from: 2.4, to: 3.7, lines: ["So you", "refresh."] },
-          { from: 3.8, to: 5, lines: ["And refresh."] },
-          { from: 5.1, to: 6.4, lines: [`Still ${pounds(PRICE.old)}.`] },
+          { from: -1, to: 1.85, lines: ["GPU prices", "jump around."] },
+          { from: 1.95, to: 3.05, lines: ["So you", "refresh."] },
+          { from: 3.15, to: 4.15, lines: ["And refresh."] },
+          { from: 4.25, to: 5.4, lines: [`Still ${pounds(PRICE.old)}.`] },
         ]}
       />
       <MockArea>

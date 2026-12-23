@@ -25,11 +25,11 @@ export function Captions({ items, position = "center" }: { items: Caption[]; pos
             style={{
               position: "absolute",
               left: vertical ? 80 : 120,
-              width: vertical ? 920 : 800,
+              width: vertical ? 920 : position === "top" ? 1680 : 800,
               ...(vertical
                 ? { top: 200, height: 390, justifyContent: "flex-end" }
                 : position === "top"
-                  ? { top: 110 }
+                  ? { top: 44 }
                   : { top: 0, height: 1080, justifyContent: "center" }),
               display: "flex",
               flexDirection: "column",
@@ -58,7 +58,7 @@ export function Captions({ items, position = "center" }: { items: Caption[]; pos
             {item.note && (
               <div
                 style={{
-                  marginTop: 34,
+                  marginTop: position === "top" && !vertical ? 20 : 34,
                   maxWidth: vertical ? 860 : 720,
                   fontSize: vertical ? 42 : 36,
                   lineHeight: 1.35,
