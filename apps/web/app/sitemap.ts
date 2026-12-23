@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { COMPARE_URL, COMPARISONS } from "@/lib/comparisons";
+import { PC_PARTS_URL, PRICE_FACTS } from "@/lib/pc-parts";
 
 export default function sitemap(): MetadataRoute.Sitemap {
   return [
@@ -14,6 +15,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       lastModified: new Date(),
       changeFrequency: "weekly",
       priority: 0.9,
+    },
+    {
+      url: PC_PARTS_URL,
+      lastModified: new Date(PRICE_FACTS.checked),
+      changeFrequency: "weekly",
+      priority: 0.8,
     },
     {
       url: COMPARE_URL,

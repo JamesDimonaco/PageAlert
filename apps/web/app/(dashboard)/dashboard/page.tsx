@@ -98,6 +98,7 @@ export default function DashboardPage() {
 
   // ?find=<product> opens the sheet on Find a product with that search typed
   // in, one click from running. The first-monitor announcement links here.
+  // The PC parts templates add &prompt=, which ticks the alert boxes as Clone does.
   const lastHandledFindRef = useRef<string | null>(null);
   useEffect(() => {
     const searchTerm = searchParams.get("find")?.trim().slice(0, 200);
@@ -114,13 +115,14 @@ export default function DashboardPage() {
       toast.error("Monitor limit reached", { description: "Upgrade your plan to add more monitors." });
       return;
     }
-    openWithDefaults({ name: "", url: "", prompt: "", searchTerm });
+    openWithDefaults({ name: "", url: "", prompt: searchParams.get("prompt") ?? "", searchTerm });
     trackEvent("onboarding_deeplink_opened", { find: searchTerm });
   }, [searchParams, openWithDefaults, router, atLimit]);
 
   // Handle ?try=<url>&prompt=<prompt> — opens the create-monitor sheet
   // pre-populated. Used by the day-0 onboarding email's "Try this monitor"
-  // button. See PROWL-038 Phase 4e.
+  // button (see PROWL-038 Phase 4e) and by the PC parts templates, which
+  // also name the monitor with &name=.
   const lastHandledTryRef = useRef<string | null>(null);
   useEffect(() => {
     const tryUrl = searchParams.get("try");
@@ -155,7 +157,7 @@ export default function DashboardPage() {
     }
 
     lastHandledTryRef.current = key;
-    openWithDefaults({ name: "", url: tryUrl, prompt: tryPrompt });
+    openWithDefaults({ name: searchParams.get("name")?.trim().slice(0, 200) ?? "", url: tryUrl, prompt: tryPrompt });
     trackEvent("onboarding_deeplink_opened", {
       url_host: parsed.hostname,
     });

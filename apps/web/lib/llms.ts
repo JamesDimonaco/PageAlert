@@ -2,6 +2,7 @@ import { CHANGELOG } from "@prowl/shared";
 import { COMPARE_URL, COMPARISONS } from "@/lib/comparisons";
 import { FAQ } from "@/lib/faq";
 import { MONITOR_MODES } from "@/lib/monitor-modes";
+import { PC_PARTS_URL } from "@/lib/pc-parts";
 import { PLANS, type Plan } from "@/lib/plans";
 
 const SITE_URL = "https://pagealert.io";
@@ -72,6 +73,7 @@ export function buildLlmsTxt(): string {
       `- [Sign up](${SITE_URL}/login): free, no credit card`,
       `- [Pricing](${SITE_URL}/pricing): plans and limits`,
       `- [Example monitor](${SITE_URL}/try/example): what a scan returns`,
+      `- [PC parts](${PC_PARTS_URL}): ready-made monitors for graphics cards, DDR5 memory, SSDs and processors`,
       `- [Changelog](${SITE_URL}/changelog): new features, newest first`,
       `- [Comparisons](${COMPARE_URL}): PageAlert side by side with other website monitors`,
       ...COMPARISONS.map((c) => `- [PageAlert vs ${c.name}](${COMPARE_URL}/${c.slug}): ${c.summary}`),
