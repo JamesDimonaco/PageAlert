@@ -1,4 +1,4 @@
-import { currencyExponent, formatMinorUnits, toMinorUnits } from "./money";
+import { currencyExponent, toMinorUnits, usesSymbol } from "./money";
 import type { AlertChoices } from "./product";
 
 export interface GuessedAlertOn {
@@ -75,23 +75,26 @@ export function guessAlertOn(prompt: string): GuessedAlertOn {
   };
 }
 
+/** A stock read is about the whole page, so it can't say when one of these is back. */
+const VARIANT = /\b(?:sizes?|colou?rs?)\b/i;
+
 /**
- * The alerts a prompt asks for on a page priced in `currency`. None when it
- * names a target those prices can't be compared with: the target would never
- * fire, and any product alert turns off the match check that still covers it.
+ * The alerts a prompt asks for on a page priced in `currency`, or undefined
+ * when that is not known yet. None when it names a target those prices can't
+ * be compared with: the target would never fire, and any product alert turns
+ * off the match check that still covers it.
  */
 export function alertsFromPrompt(prompt: string, currency: string | undefined): AlertChoices | undefined {
-  const { backInStock, priceDrop, priceBelow: target } = guessAlertOn(prompt);
-  const comparable =
-    target &&
-    currency &&
-    (target.currency ? target.currency === currency : !!formatMinorUnits(0, currency)?.includes(target.symbol!));
-  const amount = comparable ? toMinorUnits(target.amount, currency) : null;
+  const { priceDrop, priceBelow: target, ...guess } = guessAlertOn(prompt);
+  const backInStock = guess.backInStock && !VARIANT.test(prompt);
+  const paid = currency ?? target?.currency;
+  const comparable = target && paid && (target.currency ? target.currency === paid : usesSymbol(paid, target.symbol!));
+  const amount = comparable ? toMinorUnits(target.amount, paid) : null;
   if (target && !amount) return undefined;
   if (!backInStock && !priceDrop && !amount) return undefined;
   return {
     ...(backInStock ? { backInStock } : {}),
     ...(priceDrop ? { priceDrop } : {}),
-    ...(amount && currency ? { priceBelow: { amount, currency } } : {}),
+    ...(amount && paid ? { priceBelow: { amount, currency: paid } } : {}),
   };
 }

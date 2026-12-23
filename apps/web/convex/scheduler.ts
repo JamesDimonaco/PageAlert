@@ -1913,11 +1913,13 @@ export const recordProductRead = internalMutation({
         }
         const price = { kind: "price" as const, oldPrice, newPrice, currency };
         const target = on.priceBelow;
+        // The scan judged the same prompt and has already sent the match.
+        const toldByScan = monitor.alertsFollowPrompt === true && monitor.matchCount > 0;
         if (on.priceDrop === true && oldPrice !== undefined && newPrice < oldPrice) {
           alerts.push({ ...price, reason: "drop" });
         } else if (target && target.currency !== currency) {
           console.warn(`[scheduler] ${monitor._id}: target is in ${target.currency} but the price read in ${currency}, not compared`);
-        } else if (target && newPrice <= target.amount && (oldPrice === undefined || oldPrice > target.amount)) {
+        } else if (target && newPrice <= target.amount && (oldPrice === undefined ? !toldByScan : oldPrice > target.amount)) {
           alerts.push({ ...price, reason: "below", target: target.amount });
         }
       }

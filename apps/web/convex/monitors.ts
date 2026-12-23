@@ -2,7 +2,7 @@ import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
 import { mutation, query, internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { alertsAfterRead, displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, promptAlerts, sameAlerts, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_PRODUCT_READ_DELAY_MS, isPausedOrPausing, scanStuck } from "./shared";
+import { alertsAfterRead, displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, promptAlerts, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_PRODUCT_READ_DELAY_MS, isPausedOrPausing, scanStuck } from "./shared";
 import { currencyExponent, itemIdentity, RESUME_TOKEN_TTL_MS, stockNotShownNote, type ExtractedItem, type MatchConditions } from "@prowl/shared";
 import { effectiveTier, spendScan, type ScanSpend, type Tier } from "./tiers";
 import { drain, isBanned, requireLiveAccount, spent, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS, type Allowance } from "./account";
@@ -213,7 +213,7 @@ export async function createMonitorForUser(
     groupId?: Id<"monitorGroups">;
     /** The product's own, when a plan drop holds it slower. */
     slowedFrom?: CheckInterval;
-    /** Left out, the first scan sets them from the prompt. */
+    /** Left out, the prompt sets them. See alertsFollowPrompt. */
     alertOn?: Infer<typeof alertOnValidator>;
   }
 ): Promise<Id<"monitors">> {
@@ -268,6 +268,7 @@ export async function createMonitorForUser(
     notificationChannels: channels,
     groupId: args.groupId,
     alertOn: args.alertOn,
+    ...(args.alertOn ? {} : { alertsFollowPrompt: true }),
     userId,
     userEmail,
     status: "scanning",
@@ -638,12 +639,6 @@ export async function updateMonitorForUser(
     fields.notificationChannels = allowedChannels(rules, fields.notificationChannels);
   }
 
-  // Alerts the old prompt set follow the new one. Ones the owner set stay.
-  if (fields.prompt !== undefined && fields.alertOn === undefined && sameAlerts(existing.alertOn, promptAlerts(existing))) {
-    const alertOn = promptAlerts({ ...existing, prompt: fields.prompt }) ?? {};
-    if (!sameAlerts(existing.alertOn, alertOn)) fields = { ...fields, alertOn };
-  }
-
   const now = Date.now();
   // A running scan saves itself only while "scanning", so a pause waits for
   // it and a resume just cancels that wait. A stuck scan will never save, so
@@ -677,7 +672,16 @@ export async function updateMonitorForUser(
   // that read a baseline instead. A new price choice resets the price the
   // same way. Each resets only its own half, so editing one option keeps
   // the other's history. Clearing the fingerprint makes the next check read.
-  const next = fields.alertOn;
+  const urlChanged = fields.url !== undefined && fields.url.trim() !== existing.url;
+  const promptChanged = fields.prompt !== undefined && fields.prompt.trim() !== existing.prompt;
+  let next = fields.alertOn;
+  if (next) {
+    updates.alertsFollowPrompt = undefined;
+  } else if (existing.alertsFollowPrompt && (urlChanged || promptChanged)) {
+    // A new page's currency is not known until it is read.
+    next = urlChanged ? undefined : promptAlerts({ ...existing, prompt: fields.prompt! });
+    updates.alertOn = next;
+  }
   const before = existing.alertOn;
   const stockTurnedOn = next?.backInStock === true && before?.backInStock !== true;
   const priceChoiceSet =
@@ -686,7 +690,6 @@ export async function updateMonitorForUser(
       next.priceBelow?.amount !== before?.priceBelow?.amount ||
       next.priceBelow?.currency !== before?.priceBelow?.currency);
   if (next) validateAlertOn(next);
-  const urlChanged = fields.url !== undefined && fields.url.trim() !== existing.url;
   if (urlChanged) {
     updates.freshReads = [];
     updates.pageEntries = undefined;

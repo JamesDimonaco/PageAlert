@@ -471,9 +471,13 @@ const firstScan = async (prompt: string, items: object[] = [CARD], fields: objec
   const owner = await seedUser(t, "a@example.com");
   const id = await owner.mutation(api.monitors.create, { ...MONITOR, prompt });
   await t.run((ctx) => ctx.db.patch(id, fields));
-  await owner.mutation(api.monitors.saveScanResult, { id, schema: { items }, matchCount: 0 });
+  const scan = async (found: object[]) => {
+    await t.run((ctx) => ctx.db.patch(id, { status: "scanning" }));
+    await owner.mutation(api.monitors.saveScanResult, { id, schema: { items: found }, matchCount: 0 });
+  };
+  await scan(items);
   const monitor = async () => (await t.run((ctx) => ctx.db.get(id)))!;
-  return { owner, id, monitor };
+  return { owner, id, monitor, scan };
 };
 const under = (amount: number) => ({ priceBelow: { amount, currency: "GBP" } });
 
@@ -494,27 +498,43 @@ test("a listing page gets no product alerts, which would never run there", async
   expect((await monitor()).alertOn).toBeUndefined();
 });
 
-// Alerts the owner turned off, or a monitor from before this, must not come
-// back on by themselves after a rescan.
-test.each([
-  ["turned off by the owner", { alertOn: {} }, {}],
-  ["left off on a monitor scanned before", { lastAiExtractAt: 1 }, undefined],
-])("a scan keeps alerts %s off", async (_, fields, alertOn) => {
-  const { monitor } = await firstScan("tell me when the price drops", [CARD], fields);
-  expect((await monitor()).alertOn).toEqual(alertOn);
+// A first read can miss the product. The alerts must not stay off for good.
+test("a later read turns the alerts on when the first could not find the product", async () => {
+  const { owner, id, monitor, scan } = await firstScan("tell me when the price drops", []);
+  expect((await monitor()).alertOn).toBeUndefined();
+  await scan([CARD]);
+  expect((await monitor()).alertOn).toEqual({ priceDrop: true });
+
+  await owner.mutation(api.monitors.update, { id, alertOn: {} });
+  await scan([CARD]);
+  expect((await monitor()).alertOn).toEqual({});
+});
+
+// No one chose alerts on a monitor made before this, so none may start by themselves.
+test("a monitor from before keeps its alerts off after a scan or a new prompt", async () => {
+  const { owner, id, monitor, scan } = await firstScan("tell me when the price drops", [CARD], { alertsFollowPrompt: undefined });
+  await scan([CARD]);
+  await owner.mutation(api.monitors.update, { id, prompt: "RTX 5080 under £1,500" });
+  expect((await monitor()).alertOn).toBeUndefined();
 });
 
 // The old target would alert at a price they no longer want.
 test("editing the prompt moves the target it set, but not one the owner set", async () => {
-  const guessed = await firstScan("RTX 5080 under £1,500");
-  expect((await guessed.monitor()).alertOn).toEqual(under(150000));
-  await guessed.owner.mutation(api.monitors.update, { id: guessed.id, prompt: "RTX 5080 under £1,200" });
-  expect((await guessed.monitor()).alertOn).toEqual(under(120000));
-  await guessed.owner.mutation(api.monitors.update, { id: guessed.id, prompt: "any RTX 5080" });
-  expect((await guessed.monitor()).alertOn).toEqual({});
+  const { owner, id, monitor } = await firstScan("RTX 5080 under £1,500");
+  const edit = async (fields: object) => {
+    await owner.mutation(api.monitors.update, { id, ...fields });
+    return (await monitor()).alertOn;
+  };
+  expect((await monitor()).alertOn).toEqual(under(150000));
+  expect(await edit({ prompt: "RTX 5080 under £1,200" })).toEqual(under(120000));
+  expect(await edit({ prompt: "any RTX 5080" })).toBeUndefined();
+  expect(await edit({ prompt: "RTX 5080 under £1,200" })).toEqual(under(120000));
+  expect(await edit({ alertOn: under(140000) })).toEqual(under(140000));
+  expect(await edit({ prompt: "RTX 5080 under £1,100" })).toEqual(under(140000));
+});
 
-  const chosen = await firstScan("RTX 5080 under £1,500");
-  await chosen.owner.mutation(api.monitors.update, { id: chosen.id, alertOn: under(140000) });
-  await chosen.owner.mutation(api.monitors.update, { id: chosen.id, prompt: "RTX 5080 under £1,200" });
-  expect((await chosen.monitor()).alertOn).toEqual(under(140000));
+test("a new page waits for its own read before the prompt sets a target", async () => {
+  const { owner, id, monitor } = await firstScan("under $1,500", [{ ...CARD, currency: "USD" }]);
+  await owner.mutation(api.monitors.update, { id, url: "https://example.com/other" });
+  expect((await monitor()).alertOn).toBeUndefined();
 });

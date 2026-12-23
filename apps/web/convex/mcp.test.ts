@@ -416,6 +416,9 @@ test("create_monitor takes stock and price alerts, and the first scan sets them 
     backInStock: true,
     priceBelow: { amount: 9500, currency: "NZD" },
   });
+  // Alerts the agent chose stay when it edits the prompt.
+  await t.mutation(api.mcp.updateMonitor, { apiKey: key, monitorId: given, prompt: "under NZ$80" });
+  expect((await t.run((ctx) => ctx.db.get(given)))?.alertOn).toEqual({ priceBelow: { amount: 9500, currency: "NZD" } });
   // A prompt with nothing to guess leaves alerts off, as before.
   expect((await t.run((ctx) => ctx.db.get(plain)))?.alertOn).toBeUndefined();
 });

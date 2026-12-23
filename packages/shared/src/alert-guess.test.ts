@@ -101,7 +101,12 @@ describe("alertsFromPrompt", () => {
     ["MacBook under $1500", "GBP", undefined],
     ["under £300", "USD", undefined],
     ["back in stock, under £300", "USD", undefined],
-    ["under £300", undefined, undefined],
+    ["back in stock, under £300", undefined, { backInStock: true, priceBelow: { amount: 30000, currency: "GBP" } }],
+    ["under $300", undefined, undefined],
+    ["under $500", "SGD", { priceBelow: { amount: 50000, currency: "SGD" } }],
+    // The stock read is about the page, not one size of it.
+    ["when it's available in size 9", "GBP", undefined],
+    ["back in stock in size M, under £80", "GBP", { priceBelow: { amount: 8000, currency: "GBP" } }],
     ["under £0", "GBP", undefined],
     ["any 2-bed flat in Leith", "GBP", undefined],
   ])("reads %j on a page priced in %s", (prompt, currency, alertOn) => {

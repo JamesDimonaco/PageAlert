@@ -9,27 +9,18 @@ export function wantsProductRead(monitor: Pick<Doc<"monitors">, "alertOn" | "sch
   return wantsProductAlerts(monitor.alertOn) && isProductMonitor(monitor);
 }
 
-/** The alerts a monitor's prompt asks for, once its page is read as one product. A listing in a product has the product's. */
-export function promptAlerts(monitor: Pick<Doc<"monitors">, "prompt" | "schema" | "groupId" | "url">): AlertChoices | undefined {
-  const product = monitor.groupId === undefined ? productItem(monitor.schema, monitor.url) : null;
+/** The alerts a monitor's prompt asks for, once its page is read as one product. */
+export function promptAlerts(monitor: Pick<Doc<"monitors">, "prompt" | "schema" | "url">): AlertChoices | undefined {
+  const product = productItem(monitor.schema, monitor.url);
   if (!product) return undefined;
   return alertsFromPrompt(monitor.prompt, typeof product.currency === "string" ? product.currency.toUpperCase() : undefined);
 }
 
-/** A monitor's alerts after a full read. Its first one turns on what the prompt asks for, unless the owner has chosen. */
+/** A monitor's alerts after a full read, which turns on what the prompt asks for unless alerts are set. */
 export function alertsAfterRead(
-  monitor: Pick<Doc<"monitors">, "alertOn" | "lastAiExtractAt" | "prompt" | "schema" | "groupId" | "url">
+  monitor: Pick<Doc<"monitors">, "alertOn" | "alertsFollowPrompt" | "prompt" | "schema" | "url">
 ): AlertChoices | undefined {
-  return monitor.alertOn ?? (monitor.lastAiExtractAt ? undefined : promptAlerts(monitor));
-}
-
-export function sameAlerts(a: AlertChoices = {}, b: AlertChoices = {}): boolean {
-  return (
-    (a.backInStock ?? false) === (b.backInStock ?? false) &&
-    (a.priceDrop ?? false) === (b.priceDrop ?? false) &&
-    a.priceBelow?.amount === b.priceBelow?.amount &&
-    a.priceBelow?.currency === b.priceBelow?.currency
-  );
+  return monitor.alertOn ?? (monitor.alertsFollowPrompt ? promptAlerts(monitor) : undefined);
 }
 
 /** After a product's first full read, how soon its first price and stock read runs. */
