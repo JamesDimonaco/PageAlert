@@ -1,0 +1,2 @@
+# Makes this folder its own pnpm root, so installs here never touch the monorepo lockfile.
+packages: []

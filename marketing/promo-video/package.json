@@ -1,0 +1,27 @@
+{
+  "name": "pagealert-promo-video",
+  "version": "1.0.0",
+  "private": true,
+  "license": "MIT",
+  "packageManager": "pnpm@10.17.1",
+  "scripts": {
+    "dev": "remotion studio",
+    "typecheck": "tsc --noEmit",
+    "render:wide": "remotion render PromoWide out/pagealert-promo-16x9.mp4",
+    "render:vertical": "remotion render PromoVertical out/pagealert-promo-9x16.mp4",
+    "render:poster": "remotion still PromoWide out/pagealert-promo-poster.png --frame=-1",
+    "render": "pnpm render:wide && pnpm render:vertical && pnpm render:poster"
+  },
+  "dependencies": {
+    "@remotion/cli": "4.0.551",
+    "@remotion/google-fonts": "4.0.551",
+    "lucide-react": "1.95.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "remotion": "4.0.551"
+  },
+  "devDependencies": {
+    "@types/react": "19.3.4",
+    "typescript": "7.1.2"
+  }
+}
