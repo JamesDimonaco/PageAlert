@@ -3,10 +3,16 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
-/* The homepage story as still pictures: reduced motion, or a phone on its side with no room to pin.
-   Same query as STILL_QUERY in scroll-story.tsx. */
+/* The homepage story as still pictures: reduced motion, or a screen too short to pin the
+   demo and still read a caption. Same query as STILL_QUERY in scroll-story.tsx. */
 @custom-variant still {
-  @media (prefers-reduced-motion: reduce), (max-height: 30rem) {
+  @media (prefers-reduced-motion: reduce), (max-height: 39.25rem) {
+    @slot;
+  }
+}
+/* A laptop window with no room for the story's full-height demo. */
+@custom-variant short {
+  @media (max-height: 44rem) {
     @slot;
   }
 }

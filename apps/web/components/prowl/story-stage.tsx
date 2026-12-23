@@ -23,6 +23,8 @@ import { cn } from "@/lib/utils";
 import { DemoItemCounts, DemoItemRow } from "./demo-item-row";
 import { StatusBadge } from "./status-badge";
 
+/** Fixed, because the rows inside are: a height that followed the screen would cut the last one off. */
+export const STAGE_HEIGHT = "h-98 lg:h-152 short:lg:h-132";
 const WINDOW = "overflow-hidden rounded-xl border shadow-lg shadow-black/10";
 const SCENE = "absolute inset-0 transition-[transform,opacity] ease-out";
 /** One scene is gone before the next shows, so the app is never seen on top of the shop. */
@@ -38,10 +40,11 @@ export function StoryStage({ frame }: { frame: StoryFrame }) {
   return (
     <div
       aria-hidden
-      className="flex h-[min(27rem,62svh)] w-full flex-col select-none lg:h-[min(38rem,calc(100svh-7rem))] still:h-108 still:lg:h-152"
+      className={cn("flex w-full flex-col select-none", STAGE_HEIGHT)}
     >
       <div className="relative min-h-0 flex-1">
-        <div className={cn(SCENE, "flex flex-col gap-3 lg:gap-5", frame.opened ? cn(LEAVE, "-translate-y-12") : ENTER)}>
+        {/* The clock is not running yet, so the shop has its space too. */}
+        <div className={cn(SCENE, "-bottom-9 flex flex-col gap-3 lg:-bottom-11 lg:gap-5 short:lg:gap-3", frame.opened ? cn(LEAVE, "-translate-y-12") : ENTER)}>
           <Shop />
           <NewMonitorForm frame={frame} />
         </div>
@@ -115,7 +118,7 @@ function GraphicsCard({ fans, colour }: Pick<StoryItem, "fans" | "colour">) {
 function NewMonitorForm({ frame }: { frame: StoryFrame }) {
   const typing = frame.linked && frame.typed < STORY_PROMPT.length;
   return (
-    <div className={cn(WINDOW, "flex shrink-0 flex-col gap-2.5 bg-background p-3 lg:gap-4 lg:p-5")}>
+    <div className={cn(WINDOW, "flex shrink-0 flex-col gap-2.5 bg-background p-3 lg:gap-4 lg:p-5 short:lg:gap-2 short:lg:p-3")}>
       <p className="flex items-center gap-2 text-sm font-medium lg:text-base">
         <span className="flex size-6 items-center justify-center rounded-lg bg-primary/10 lg:size-8">
           <Radar className="size-3.5 text-primary lg:size-4" />
@@ -144,7 +147,7 @@ function NewMonitorForm({ frame }: { frame: StoryFrame }) {
 
 function Field({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <div className="space-y-1 lg:space-y-2">
+    <div className="space-y-1 lg:space-y-2 short:lg:space-y-1">
       <p className="text-xs font-medium lg:text-sm">{label}</p>
       <p className="h-8 truncate rounded-lg border border-input px-2.5 text-xs/7.5 lg:h-9 lg:text-sm/8.5 dark:bg-input/30">{children}</p>
     </div>
@@ -162,7 +165,7 @@ function MonitorPage({ frame }: { frame: StoryFrame }) {
   const scanning = frame.checks === 0;
   return (
     <div className={cn(WINDOW, "flex h-full flex-col bg-background")}>
-      <div className="hidden h-11 shrink-0 items-center gap-2 border-b px-5 text-sm font-bold tracking-tight lg:flex">
+      <div className="hidden h-11 shrink-0 items-center gap-2 border-b px-5 text-sm font-bold tracking-tight lg:flex short:lg:hidden">
         <Radar className="size-4 text-primary" />
         PageAlert
       </div>
@@ -212,7 +215,7 @@ function MonitorPage({ frame }: { frame: StoryFrame }) {
               conditions={STORY_CONDITIONS}
               style={shelf(i)}
               className={cn(
-                "transition-all duration-500 ease-out",
+                "h-9 transition-all duration-500 ease-out sm:h-9 lg:h-11 short:lg:h-10",
                 i >= frame.read && "translate-x-(--shelf) -translate-y-10 scale-90 opacity-0",
               )}
             />
@@ -261,7 +264,7 @@ function Phone({ shown }: { shown: boolean }) {
     <div className="absolute inset-0 overflow-hidden rounded-xl">
       <div
         className={cn(
-          "absolute right-3 bottom-0 h-[min(52%,calc(100%-10.25rem))] w-66 rounded-t-3xl border-4 border-b-0 border-zinc-700 bg-[oklch(0.3_0.09_265)] px-2 pt-2 text-white shadow-2xl shadow-black/40 transition-transform duration-500 ease-out lg:right-5 lg:h-[44%] lg:w-68 lg:rounded-t-4xl lg:px-2.5 lg:pt-4",
+          "absolute right-3 bottom-0 h-[52%] w-66 rounded-t-3xl border-4 border-b-0 border-zinc-700 bg-[oklch(0.3_0.09_265)] px-2 pt-2 text-white shadow-2xl shadow-black/40 transition-transform duration-500 ease-out lg:right-5 lg:h-[44%] lg:w-68 lg:rounded-t-4xl lg:px-2.5 lg:pt-4 short:lg:h-[48%] short:lg:pt-2.5",
           !shown && "translate-y-[110%]",
         )}
       >

@@ -56,7 +56,7 @@ export const STORY_STEPS = [
   },
   {
     title: "It keeps checking",
-    body: "Prices go up as well as down. PageAlert checks the page every 6 hours on the free plan. On Max it can check every 5 minutes.",
+    body: `Prices go up as well as down. PageAlert checks the page every ${STORY_CHECK_HOURS} hours on the free plan. On Max it can check every 5 minutes.`,
   },
   {
     title: "It tells you when there is a match",
