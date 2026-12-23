@@ -58,7 +58,7 @@ interface PriceHit {
 /** "From £42.21 per month", "£36/mo", "£1,250 pcm". */
 const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk)|\/\s*[mw]|pcm|pm|pw)\b/i;
 /** "Was: £1,859.99", "RRP £1,679", "Save £230". */
-const OLD_PRICE_BEFORE = /(?:was|rrp|sav(?:e|ing))\s*:?\s*$/i;
+const OLD_PRICE_BEFORE = /(?:was|rrp|save|savings?)\s*:?\s*$/i;
 /** Enough text either side of a price for the two patterns above. */
 const ASIDE_WINDOW = 24;
 

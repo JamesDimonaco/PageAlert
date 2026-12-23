@@ -261,7 +261,7 @@ describe("a shop that prints finance and struck-out prices", () => {
     expect(matchPageSegments(rental, { priceMax: 1300, priceMin: 1000 })).toHaveLength(1);
   });
 
-  it.each(["£1,449 £36/mo", "£1,449 £36 a month", "£1,449 £36 pm", "£1,449 RRP £1,679", "Save £230 £1,449", "Was £1,679 Now £1,449"])("reads 1449 from %j", (line) => {
+  it.each(["£1,449 £36/mo", "£1,449 £36 a month", "£1,449 £36 pm", "£1,449 RRP £1,679", "Save £230 £1,449", "£1,449 Holiday Savings £90.00", "Was £1,679 Now £1,449"])("reads 1449 from %j", (line) => {
     expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toEqual([{ url: "https://s.test/a", prices: [1449] }]);
   });
 });
