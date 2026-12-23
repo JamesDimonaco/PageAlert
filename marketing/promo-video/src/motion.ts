@@ -36,13 +36,20 @@ export const presence = (t: number, start: number, end: number, inLength = 0.7, 
 export const typed = (text: string, t: number, start: number, length: number) =>
   text.slice(0, Math.round(tween(t, start, length, 0, text.length, ease.linear)));
 
-export const useVertical = () => {
+export type Shape = "wide" | "square" | "tall";
+
+export const useShape = (): Shape => {
   const { width, height } = useVideoConfig();
-  return height > width;
+  return height > width ? "tall" : height === width ? "square" : "wide";
 };
+
+export const useVertical = () => useShape() === "tall";
 
 /** A button press at `at`: 0, up to 1, back to 0. */
 export const click = (t: number, at: number) => tween(t, at - 0.07, 0.07, 0, 1) * tween(t, at + 0.05, 0.18, 1, 0);
+
+/** A phone shaking at `at`, from -1 to 1. */
+export const buzz = (t: number, at: number) => (t < at || t > at + 0.45 ? 0 : Math.sin((t - at) * 80) * (1 - (t - at) / 0.45));
 
 /** Whether a text caret is in the lit half of its blink. */
 export const caretOn = (t: number) => t % 1 < 0.6;

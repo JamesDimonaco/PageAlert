@@ -1,5 +1,6 @@
 import { AbsoluteFill } from "remotion";
-import { ease, tween, useTime, useVertical } from "../motion";
+import type { CSSProperties } from "react";
+import { ease, tween, useShape, useTime } from "../motion";
 import { C, FONT } from "../theme";
 
 export interface Caption {
@@ -10,11 +11,18 @@ export interface Caption {
   note?: string;
 }
 
+const LAYOUT: Record<"wide" | "wideTop" | "square" | "tall", { place: CSSProperties; size: number; note: CSSProperties }> = {
+  wide: { place: { left: 120, width: 800, top: 0, height: 1080, justifyContent: "center" }, size: 108, note: { marginTop: 34, maxWidth: 720, fontSize: 36 } },
+  wideTop: { place: { left: 120, width: 1680, top: 44 }, size: 108, note: { marginTop: 20, maxWidth: 720, fontSize: 36 } },
+  square: { place: { left: 72, width: 936, top: 40, height: 262, justifyContent: "flex-end" }, size: 88, note: { marginTop: 14, fontSize: 36 } },
+  tall: { place: { left: 80, width: 920, top: 200, height: 390, justifyContent: "flex-end" }, size: 112, note: { marginTop: 34, maxWidth: 860, fontSize: 42 } },
+};
+
 /** The headline text. The video has to make sense muted, so this carries the story. */
 export function Captions({ items, position = "center" }: { items: Caption[]; position?: "center" | "top" }) {
   const t = useTime();
-  const vertical = useVertical();
-  const size = vertical ? 112 : 108;
+  const shape = useShape();
+  const { place, size, note } = LAYOUT[shape === "wide" && position === "top" ? "wideTop" : shape];
   return (
     <AbsoluteFill style={{ fontFamily: FONT, color: C.foreground }}>
       {items.map((item) => {
@@ -24,13 +32,7 @@ export function Captions({ items, position = "center" }: { items: Caption[]; pos
             key={item.lines.join(" ")}
             style={{
               position: "absolute",
-              left: vertical ? 80 : 120,
-              width: vertical ? 920 : position === "top" ? 1680 : 800,
-              ...(vertical
-                ? { top: 200, height: 390, justifyContent: "flex-end" }
-                : position === "top"
-                  ? { top: 44 }
-                  : { top: 0, height: 1080, justifyContent: "center" }),
+              ...place,
               display: "flex",
               flexDirection: "column",
             }}
@@ -58,9 +60,7 @@ export function Captions({ items, position = "center" }: { items: Caption[]; pos
             {item.note && (
               <div
                 style={{
-                  marginTop: position === "top" && !vertical ? 20 : 34,
-                  maxWidth: vertical ? 860 : 720,
-                  fontSize: vertical ? 42 : 36,
+                  ...note,
                   lineHeight: 1.35,
                   letterSpacing: "-0.01em",
                   color: C.mutedForeground,

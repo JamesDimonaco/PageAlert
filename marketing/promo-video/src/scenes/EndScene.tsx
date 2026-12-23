@@ -1,9 +1,8 @@
 import { AbsoluteFill } from "remotion";
 import { GraphicsCard } from "../ui/GraphicsCard";
-import { RadarMark } from "../ui/RadarMark";
 import { Captions } from "../ui/Captions";
+import { SignOff } from "../ui/SignOff";
 import { ease, tween, useTime, useVertical } from "../motion";
-import { C, FONT } from "../theme";
 
 export const END_SECONDS = 4.3;
 
@@ -17,7 +16,7 @@ export function EndScene() {
   const late = tween(t, 0.9, 0.6, 0, 1);
 
   return (
-    <AbsoluteFill style={{ fontFamily: FONT, color: C.foreground }}>
+    <AbsoluteFill>
       <div
         style={{
           position: "absolute",
@@ -29,24 +28,18 @@ export function EndScene() {
         <GraphicsCard width={vertical ? 900 : 860} spin={spin} />
       </div>
       <Captions items={[{ from: 0.15, to: 99, lines: ["Stop refreshing.", "Start building."] }]} />
-      <div
+      <SignOff
+        size={vertical ? 118 : 100}
+        sweep={tween(t, 0.9, 1.6, -360, 0, ease.move)}
+        note="Free plan. No credit card."
         style={{
           position: "absolute",
           left: vertical ? 80 : 120,
           top: vertical ? 1270 : 730,
-          display: "flex",
-          alignItems: "center",
-          gap: 26,
           opacity: late,
           transform: `translateY(${(1 - late) * 24}px)`,
         }}
-      >
-        <RadarMark size={vertical ? 118 : 100} sweep={tween(t, 0.9, 1.6, -360, 0, ease.move)} />
-        <div>
-          <div style={{ fontSize: vertical ? 68 : 58, fontWeight: 700, letterSpacing: "-0.03em", lineHeight: 1.1 }}>pagealert.io</div>
-          <div style={{ marginTop: 6, fontSize: vertical ? 40 : 34, color: C.mutedForeground }}>Free plan. No credit card.</div>
-        </div>
-      </div>
+      />
     </AbsoluteFill>
   );
 }

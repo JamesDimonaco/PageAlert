@@ -1,6 +1,6 @@
 import type { ComponentType } from "react";
-import { AbsoluteFill, Sequence, useCurrentFrame } from "remotion";
-import { frames, FPS, tween, useVertical } from "./motion";
+import { AbsoluteFill, Sequence } from "remotion";
+import { frames, tween, useTime } from "./motion";
 import { ASK_SECONDS, AskScene } from "./scenes/AskScene";
 import { DESCRIBE_SECONDS, DescribeScene } from "./scenes/DescribeScene";
 import { END_SECONDS, EndScene } from "./scenes/EndScene";
@@ -9,7 +9,8 @@ import { PHONE_SECONDS, PhoneScene } from "./scenes/PhoneScene";
 import { REFRESH_SECONDS, RefreshScene } from "./scenes/RefreshScene";
 import { TARGET_SECONDS, TargetScene } from "./scenes/TargetScene";
 import { WATCH_SECONDS, WatchScene } from "./scenes/WatchScene";
-import { C, FONT } from "./theme";
+import { C } from "./theme";
+import { EXAMPLE, SmallPrint } from "./ui/SmallPrint";
 
 interface Scene {
   name: string;
@@ -42,6 +43,7 @@ export const promoFrames = (scenes: Scene[]) => {
 };
 
 export function Promo({ scenes }: { scenes: Scene[] }) {
+  const t = useTime();
   return (
     <AbsoluteFill style={{ background: C.background }}>
       {scenes.map(({ name, seconds, component: Component }, i) => (
@@ -49,28 +51,7 @@ export function Promo({ scenes }: { scenes: Scene[] }) {
           <Component />
         </Sequence>
       ))}
-      <ExampleNote until={startOf(scenes, scenes.length - 1)} />
+      <SmallPrint opacity={tween(t, startOf(scenes, scenes.length - 1), 0.3, 1, 0)}>{EXAMPLE}</SmallPrint>
     </AbsoluteFill>
-  );
-}
-
-/** The shops and prices are made up, so the video says so. */
-function ExampleNote({ until }: { until: number }) {
-  const t = useCurrentFrame() / FPS;
-  const vertical = useVertical();
-  return (
-    <div
-      style={{
-        position: "absolute",
-        left: vertical ? 80 : 120,
-        ...(vertical ? { top: 120 } : { bottom: 56 }),
-        fontFamily: FONT,
-        fontSize: vertical ? 30 : 24,
-        color: C.mutedForeground,
-        opacity: tween(t, until, 0.3, 1, 0),
-      }}
-    >
-      Example shops and prices
-    </div>
   );
 }

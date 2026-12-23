@@ -131,10 +131,11 @@ export function Textarea({ focused = false, children }: { focused?: boolean; chi
   );
 }
 
-export function Select({ width, height = 36, fontSize = 14, children }: { width?: number; height?: number; fontSize?: number; children: string }) {
+export function Select({ width, height = 36, fontSize = 14, icon: Icon, children }: { width?: number; height?: number; fontSize?: number; icon?: LucideIcon; children: string }) {
   return (
     <Input height={height} style={{ width: width ?? "fit-content", display: "flex", alignItems: "center", justifyContent: "space-between", gap: 6, padding: "0 8px 0 10px", fontSize }}>
-      {children} <ChevronDown size={16} color={C.mutedForeground} />
+      {Icon && <Icon size={12} />}
+      <span style={{ flex: 1 }}>{children}</span> <ChevronDown size={16} color={C.mutedForeground} />
     </Input>
   );
 }
