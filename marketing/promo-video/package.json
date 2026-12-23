@@ -10,7 +10,12 @@
     "render:wide": "remotion render PromoWide out/pagealert-promo-16x9.mp4",
     "render:vertical": "remotion render PromoVertical out/pagealert-promo-9x16.mp4",
     "render:poster": "remotion still PromoWide out/pagealert-promo-poster.png --frame=-1",
-    "render": "pnpm render:wide && pnpm render:vertical && pnpm render:poster"
+    "render:promo": "pnpm render:wide && pnpm render:vertical && pnpm render:poster",
+    "render:real-dip": "remotion render RealDipWide out/pagealert-real-dip-16x9.mp4 && remotion render RealDipSquare out/pagealert-real-dip-1x1.mp4 && remotion render RealDipVertical out/pagealert-real-dip-9x16.mp4",
+    "render:teaser": "remotion render TeaserWide out/pagealert-teaser-16x9.mp4 && remotion render TeaserSquare out/pagealert-teaser-1x1.mp4",
+    "render:thumbnail": "remotion render Thumbnail out/pagealert-thumbnail.gif --codec=gif --every-nth-frame=3 && remotion still Thumbnail out/pagealert-thumbnail.png",
+    "render:pictures": "for id in ph-1-what-it-is ph-2-plain-english ph-3-ruled-out ph-4-target-price ph-5-find-a-product social-ram-gpu-1200x675 social-ram-gpu-1080x1350 social-real-dip-1200x675 social-real-dip-1080x1350; do remotion still $id out/$id.png || exit 1; done",
+    "render": "pnpm render:promo && pnpm render:real-dip && pnpm render:teaser && pnpm render:thumbnail && pnpm render:pictures"
   },
   "dependencies": {
     "@remotion/cli": "4.0.551",
