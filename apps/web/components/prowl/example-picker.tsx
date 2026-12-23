@@ -62,10 +62,10 @@ export function ExamplePicker() {
                 onClick={() => trackEvent("homepage_cta_clicked", { cta: "example_link_card" })}
                 className={buttonVariants({ size: "lg", variant: "outline", className: "w-full gap-2" })}
               >
-                See the full example
+                See a sample monitor
                 <ArrowRight className="h-4 w-4" />
               </Link>
-              <p className="mt-2 text-center text-xs text-muted-foreground">A sample monitor. No sign-up needed to look.</p>
+              <p className="mt-2 text-center text-xs text-muted-foreground">No sign-up needed.</p>
             </div>
           </div>
         </Tabs>

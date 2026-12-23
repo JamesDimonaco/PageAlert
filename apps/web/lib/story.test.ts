@@ -4,7 +4,6 @@ import { PLANS } from "./plans";
 import { ruledOutReason } from "./ruled-out";
 import {
   EXAMPLES,
-  STORY_CHECK_HOURS,
   STORY_CHECKS,
   STORY_CONDITIONS,
   STORY_ITEMS,
@@ -93,20 +92,68 @@ test("the still for each step shows that step done and the next one not begun", 
   expect(stills[1].read).toBe(STORY_ITEMS.length);
 });
 
-test("the demo checks as often as the free plan does, and says when it last did", () => {
-  expect(PLANS[0].features.map((f) => f.text)).toContain(`${STORY_CHECK_HOURS} hour check interval`);
+test("the demo says when it last checked", () => {
   expect([0, 50, 350, 360, 1430].map(checkedAgo)).toEqual(["just now", "50m ago", "5h ago", "just now", "5h ago"]);
 });
 
+// The homepage must not promise a check rate that the plan does not have.
+test("the check rates in the captions are the ones on the plans", () => {
+  const interval = (plan: string) =>
+    PLANS.find((p) => p.name === plan)?.features.find((f) => f.text.endsWith("check interval"))?.text;
+  const body = STORY_STEPS[2].body;
+  const free = body.match(/every (\d+ hour)s on the free plan/)?.[1];
+  const max = body.match(/On Max it can check every (\d+ minute)s/)?.[1];
+  expect([`${free} check interval`, `${max} check interval`]).toEqual([interval("Free"), interval("Max")]);
+});
+
 // Switching examples must not move the page under the visitor.
-test("every example has the same number of items, with matches first and some ruled out", () => {
+test("every example has the same number of items", () => {
   expect(new Set(EXAMPLES.map((e) => e.items.length)).size).toBe(1);
-  for (const { id, items, conditions } of EXAMPLES) {
-    const matches = applyMatchConditions(items, conditions);
-    expect(matches.length, id).toBeGreaterThan(0);
-    expect(matches.length, id).toBeLessThan(items.length);
-    expect(matchesFirst(items, conditions).slice(0, matches.length), id).toEqual(matches);
-  }
+});
+
+// Written out by hand, so a change to an example or to the matching shows here first.
+test("each example lists its matches first, then the app's reason for the rest", () => {
+  const listed = EXAMPLES.map(({ id, items, conditions }) => [
+    id,
+    matchesFirst(items, conditions).map((item) => [item.title, ruledOutReason(item, conditions)]),
+  ]);
+  expect(Object.fromEntries(listed)).toEqual({
+    ram: [
+      ["32GB DDR5-6000 CL36 kit", null],
+      ["32GB DDR5-6000 CL30 kit", null],
+      ["16GB DDR5-6000 kit", "No “32GB”"],
+      ["32GB DDR5-5200 kit", "No “DDR5-6000”"],
+      ["64GB DDR5-6000 kit", "Over £450 · No “32GB”"],
+    ],
+    gpu: [
+      ["RTX 5090 Liquid Cooled", null],
+      ["RTX 5090 Triple Fan", "Out of stock"],
+      ["RTX 5090 White", "Out of stock"],
+      ["RTX 5080 Triple Fan", "No “5090”"],
+      ["RTX 5090 Compact", "Out of stock"],
+    ],
+    pokemon: [
+      ["Booster box, 36 packs", null],
+      ["Booster bundle, 6 packs", "No “booster box”"],
+      ["Japanese booster box", "Out of stock"],
+      ["Booster box, first print", "Over £150"],
+      ["Card sleeves, pack of 65", "No “booster box”"],
+    ],
+    house: [
+      ["3 bed terraced house, Mill Lane", null],
+      ["3 bed semi-detached house, Station Road", null],
+      ["2 bed terraced house, Park Street", "No “3 bed”"],
+      ["3 bed detached house, The Green", "Over £400,000"],
+      ["3 bed flat, Dock Road", "No “house”"],
+    ],
+    job: [
+      ["Senior React developer, remote", null],
+      ["React and Node engineer, remote", null],
+      ["Front-end developer, Vue, remote", "No “React”"],
+      ["React developer, Leeds office", "No “remote”"],
+      ["React lead, 3 days in London", "No “remote”"],
+    ],
+  });
 });
 
 // A condition the prompt never asked for would give a reason the visitor cannot follow.

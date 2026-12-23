@@ -1,6 +1,6 @@
 import { priceChange, type PriceChange } from "./changes";
 import { fromMinorUnits } from "./money";
-import { productItem } from "./product";
+import { productItem, wantsProductAlerts, type AlertChoices } from "./product";
 import { currencyFits, withoutLinkTargets, type EntryPrices } from "./segment";
 import type { ExtractedItem } from "./types";
 import { canonicalUrl } from "./url-identity";
@@ -47,7 +47,11 @@ export interface JudgedEntry {
 interface MonitorItems {
   schema?: unknown;
   url: string;
+  /** Absent until the first full read after routine checks began to keep them. */
   freshReads?: FreshRead[];
+  alertOn?: AlertChoices;
+  /** The product as its own read last saw it. Price is in minor units. */
+  lastSeen?: { price?: number; currency?: string; inStock?: boolean };
 }
 
 /** Listings added since the last full read. Each holds up to 600 characters of page text on the monitor row. */
@@ -69,10 +73,16 @@ export function listingCurrency(schema: unknown): string | undefined {
   return priced?.currency as string | undefined;
 }
 
+/** With none kept yet, the product's own read is still newer than the full read, while its alerts keep it running. */
+function readsOf(monitor: MonitorItems): FreshRead[] {
+  if (monitor.freshReads) return monitor.freshReads;
+  return monitor.lastSeen && wantsProductAlerts(monitor.alertOn) ? withProductRead({ ...monitor, freshReads: [] }, monitor.lastSeen) : [];
+}
+
 /** The page's items as last seen: the full read, brought up to date by the checks since. */
 export function currentItems(monitor: MonitorItems): ExtractedItem[] {
   const items = schemaItems(monitor.schema);
-  const reads = new Map((monitor.freshReads ?? []).map((read) => [read.key, read]));
+  const reads = new Map(readsOf(monitor).map((read) => [read.key, read]));
 
   const apply = (item: ExtractedItem, read: FreshRead | undefined): ExtractedItem => ({
     ...item,
@@ -93,7 +103,7 @@ export function withProductRead(
   monitor: MonitorItems,
   read: { price?: number; currency?: string; inStock?: boolean }
 ): FreshRead[] {
-  const reads = monitor.freshReads ?? [];
+  const reads = readsOf(monitor);
   const product = productItem(monitor.schema, monitor.url);
   if (!product) return reads;
   const key = keyOf(product);
@@ -101,17 +111,22 @@ export function withProductRead(
   const next: FreshRead = {
     ...reads.find((r) => r.key === key),
     key,
+    // The product's text has changed since the AI said no, and nothing else asks it again.
+    turnedDown: undefined,
     ...(price !== null ? { price, currency: read.currency } : {}),
     ...(read.inStock !== undefined ? { inStock: read.inStock } : {}),
   };
   return [...reads.filter((r) => r.key !== key), next];
 }
 
+/** Too common to tie a link to a product. */
+const COMMON_WORDS = new Set(["the", "and", "for", "with", "from", "your", "you", "our", "all", "new", "this", "more"]);
+
 /** "RTX 5080 White" beside "RTX 5080 Triple Fan": another product, not a stray link like "Skip to content". */
 function isRelated(title: string, product: string): boolean {
   const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [];
   const own = new Set(words(product));
-  return title.trim().toLowerCase() !== product.trim().toLowerCase() && words(title).some((word) => own.has(word));
+  return title.trim().toLowerCase() !== product.trim().toLowerCase() && words(title).some((word) => own.has(word) && !COMMON_WORDS.has(word));
 }
 
 /**
@@ -128,7 +143,7 @@ export function readFresh(
   monitor: MonitorItems,
   check: { entries: EntryPrices[]; judged: JudgedEntry[]; productRead?: boolean }
 ): { reads: FreshRead[]; priceChanges: PriceChange[]; added: ExtractedItem[] } {
-  const reads = new Map((monitor.freshReads ?? []).map((read) => [read.key, read]));
+  const reads = new Map(readsOf(monitor).map((read) => [read.key, read]));
   const before = new Map(currentItems(monitor).map((item) => [keyOf(item), item]));
   const update = (key: string, fields: Partial<FreshRead>) => reads.set(key, { ...reads.get(key), ...fields, key });
 
@@ -157,16 +172,18 @@ export function readFresh(
     // The full read can save an item without its link.
     const byTitle = keyOf({ title: entry.title });
     if (!before.has(key) && before.has(byTitle)) key = byTitle;
-    else if (!before.has(key) && soleProduct && entry.matched && !(entry.url && isRelated(entry.title, String(soleProduct.title ?? "")))) {
+    else if (!before.has(key) && soleProduct && entry.matched && (!entry.url || key === canonicalUrl(monitor.url) || !isRelated(entry.title, String(soleProduct.title ?? "")))) {
       key = keyOf(soleProduct);
     }
     if (!before.has(key) && !(entry.matched && entry.url)) continue;
+    const foundCurrency = currency ?? (entry.currency?.length === 3 ? entry.currency : undefined);
     update(key, {
       ...(entry.inStock !== undefined && (entry.matched || entry.inStock !== null) ? { inStock: entry.inStock } : {}),
       ...(entry.matched ? { text: withoutLinkTargets(entry.snippet) } : {}),
       ...(entry.matched && entry.price !== null && takesPrice(key, entry.currency) ? { price: entry.price } : {}),
-      turnedDown: entry.turnedDown ? true : undefined,
-      ...(!before.has(key) ? { found: { title: entry.title, url: entry.url!, ...(currency ? { currency } : {}) } } : {}),
+      // Neither one is a check that could not ask the AI, which keeps the last answer.
+      ...(entry.matched ? { turnedDown: undefined } : entry.turnedDown ? { turnedDown: true } : {}),
+      ...(!before.has(key) ? { found: { title: entry.title, url: entry.url!, ...(foundCurrency ? { currency: foundCurrency } : {}) } } : {}),
     });
   }
 

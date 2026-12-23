@@ -2,10 +2,11 @@
 
 import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { STORY_STEPS, storyFrame } from "@/lib/story";
-import { StoryStage } from "./story-stage";
+import { cn } from "@/lib/utils";
+import { STAGE_HEIGHT, StoryStage } from "./story-stage";
 
 // Same query as the `still` variant in globals.css.
-const STILL_QUERY = "(prefers-reduced-motion: reduce), (max-height: 30rem)";
+const STILL_QUERY = "(prefers-reduced-motion: reduce), (max-height: 39.25rem)";
 const START = -0.5;
 /** How far into its step each still is taken: that step done, the next not begun. */
 const STILL_AT = 0.85;
@@ -19,7 +20,8 @@ function subscribeStill(onChange: () => void) {
 /**
  * The hero and the demo below it. The stage stays pinned while the captions
  * scroll, and the scroll position drives everything on it. Visitors who asked
- * for less motion get one still picture per caption instead.
+ * for less motion, or whose screen is too short, get one still picture per
+ * caption instead.
  */
 export function ScrollStory({ children }: { children: ReactNode }) {
   const stageRef = useRef<HTMLDivElement>(null);
@@ -64,7 +66,7 @@ export function ScrollStory({ children }: { children: ReactNode }) {
       <div className="contents lg:col-start-2 lg:row-span-2 lg:row-start-1 lg:block still:lg:row-span-1">
         <div
           ref={stageRef}
-          className="sticky top-16 z-10 -mx-4 bg-background px-4 pt-3 pb-4 sm:-mx-6 sm:px-6 lg:mx-0 lg:flex lg:h-[calc(100svh-4rem)] lg:items-center lg:bg-transparent lg:p-0 still:static still:max-lg:hidden"
+          className="sticky top-16 z-10 -mx-4 bg-background px-4 pt-3 pb-2 sm:-mx-6 sm:px-6 lg:mx-0 lg:flex lg:h-[calc(100svh-4rem)] lg:items-center lg:bg-transparent lg:p-0 still:static still:max-lg:hidden"
         >
           <StoryStage frame={storyFrame(still ? START : progress)} />
         </div>
@@ -77,11 +79,11 @@ export function ScrollStory({ children }: { children: ReactNode }) {
             className="flex min-h-[65svh] flex-col justify-center lg:min-h-svh still:min-h-0 still:gap-6 still:lg:min-h-0 still:lg:grid still:lg:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] still:lg:items-center still:lg:gap-x-14"
           >
             <div className="max-w-md">
-              <h2 className="text-2xl font-bold tracking-tight text-balance sm:text-3xl lg:text-4xl">{step.title}</h2>
-              <p className="mt-3 leading-relaxed text-muted-foreground sm:text-lg">{step.body}</p>
+              <h2 className="text-xl font-bold tracking-tight text-balance sm:text-2xl lg:text-4xl">{step.title}</h2>
+              <p className="mt-2 text-[15px]/relaxed text-muted-foreground sm:text-base/relaxed lg:mt-3 lg:text-lg/relaxed">{step.body}</p>
             </div>
             {/* Holds the space until the browser says it wants stills, so nothing jumps. */}
-            <div className="hidden h-108 still:block lg:h-152">
+            <div className={cn("hidden still:block", STAGE_HEIGHT)}>
               {still && <StoryStage frame={storyFrame(i + STILL_AT)} />}
             </div>
           </li>
