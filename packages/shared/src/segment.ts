@@ -212,30 +212,30 @@ function pricesByEntry(text: string, marks: LinkMark[]): PriceHit[][] {
     const key = canonicalUrl(marks[i]!.url);
     byListing.set(key, [...(byListing.get(key) ?? []), ...prices]);
   });
+  const costs = new Map([...byListing].map(([key, all]) => [key, costsOf(all)]));
   return owned.map((prices, i) => {
-    const costs = costsOf(byListing.get(canonicalUrl(marks[i]!.url))!);
-    return costs.length > 0 ? prices.filter((hit) => costs.includes(hit)) : prices;
+    const cost = costs.get(canonicalUrl(marks[i]!.url))!;
+    return cost.size > 0 ? prices.filter((hit) => cost.has(hit)) : prices;
   });
 }
 
-/** The prices of one listing that say what it costs. Empty when none clearly does. */
-function costsOf(all: PriceHit[]): PriceHit[] {
-  const highest = Math.max(...all.map((hit) => hit.value));
-  const isGap = (value: number) => all.some((a) => all.some((b) => Math.abs(a.value - b.value - value) < 0.01));
+/** The prices of one listing, in page order, that say what it costs. Empty when none clearly does. */
+function costsOf(all: PriceHit[]): Set<PriceHit> {
+  const cents = (value: number) => Math.round(value * 100);
+  const highest = all.reduce((max, hit) => Math.max(max, hit.value), 0);
+  const firstPrice = all.find((hit) => !hit.old);
+  const others = new Set(all.filter((hit) => hit !== firstPrice).map((hit) => cents(hit.value)));
   // "Black Friday Savings £1,449 £1,679" is a badge above the price. A real
-  // saving is small, or the gap between two prices, or comes after the price.
+  // saving is small, or comes after the price, or is the gap between two prices.
   const isSaving = (hit: PriceHit) =>
-    hit.saving && (hit.value < highest / 2 || isGap(hit.value) || all.some((other) => other.at < hit.at && !other.old));
-  const oneOffs = all.filter((hit) => !hit.recurring && !hit.fee && !isSaving(hit));
-  return all.filter(
-    (hit) =>
-      !hit.old &&
-      !hit.fee &&
-      !isSaving(hit) &&
-      // A payment is less than the price it pays off. A rent, alone or beside
-      // a smaller charge, is itself the price.
-      !(hit.recurring && oneOffs.some((other) => other.value > hit.value))
-  );
+    hit.saving &&
+    (hit.value < highest / 2 || hit !== firstPrice || all.some((other) => others.has(cents(other.value) - cents(hit.value))));
+
+  const charges = all.filter((hit) => !hit.fee && !isSaving(hit));
+  const highestOneOff = charges.reduce((max, hit) => (hit.recurring ? max : Math.max(max, hit.value)), 0);
+  // A payment is less than the price it pays off. A rent, alone or beside a
+  // smaller charge, is itself the price.
+  return new Set(charges.filter((hit) => !hit.old && !(hit.recurring && highestOneOff > hit.value)));
 }
 
 export interface EntryPrices {
