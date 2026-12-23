@@ -145,10 +145,10 @@ test("the plan numbers written into the FAQ still hold against PLANS", () => {
 
 // The board draws the target as a line above every row and says "0 matches".
 // A row in stock under the target would be a match the board denies.
-test("the hero board's target is the template's, and no row in stock beats it", () => {
+test("the hero board's target is the template's, and no listed price beats it", () => {
   const template = page(SCAN_BOARD.templateId);
   expect(guessAlertOn(template.prompt).priceBelow?.amount).toBe(SCAN_BOARD.target / 100);
   for (const row of SCAN_BOARD.rows) {
-    if (row.status === "In stock") expect(row.price, row.title).toBeGreaterThanOrEqual(SCAN_BOARD.target);
+    if (row.price !== null) expect(row.price, row.title).toBeGreaterThanOrEqual(SCAN_BOARD.target);
   }
 });

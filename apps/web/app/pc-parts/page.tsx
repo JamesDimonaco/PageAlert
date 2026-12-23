@@ -247,8 +247,8 @@ export default function PcPartsPage() {
               <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">What the first scan finds</h2>
               <p className="mt-3 leading-relaxed text-muted-foreground">
                 We ran three more templates on {formatDay(SCAN_EXAMPLES[0]!.scanned)}. These are the results PageAlert
-                returned. Nothing matched that day, because every price was above its target. A monitor waits for
-                the day one is not.
+                returned. Nothing matched that day. No graphics card or memory kit in stock was under its target. A
+                monitor waits for the day one is.
               </p>
             </div>
             <div className="mt-10 grid gap-x-10 gap-y-10 md:grid-cols-3">
@@ -296,8 +296,7 @@ export default function PcPartsPage() {
               ))}
             </div>
             <p className="mt-10 max-w-2xl text-sm leading-relaxed text-muted-foreground">
-              Analysts expect memory prices to level off in late 2027. Nobody can name the week a shop cuts a price.
-              A monitor tells you when it happens.
+              Nobody can name the week a shop cuts a price. A monitor tells you when it happens.
             </p>
           </div>
         </section>
@@ -339,7 +338,8 @@ export default function PcPartsPage() {
             <div className="max-w-xl">
               <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">Start with the three parts that move most</h2>
               <p className="mt-3 leading-relaxed text-muted-foreground">
-                The free plan holds 3 monitors: enough for the graphics card, the memory and the SSD. No credit card.
+                The free plan holds 3 monitors. That is one shop each for the graphics card, the memory and the SSD.
+                No credit card.
               </p>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row">

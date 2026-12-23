@@ -30,6 +30,7 @@ import { api } from "@/convex/_generated/api";
 import { toast } from "sonner";
 import { trackMonitorDeleted, trackMonitorPaused, trackMonitorResumed, trackEvent, setUserProperties, captureException } from "@/lib/posthog";
 import { errorText } from "@/lib/utils";
+import { findLinkDefaults } from "@/lib/create-defaults";
 import { MATCH_FILTERS, SORTS, passesMatchFilter, pauseToast, sortEntries, type MatchFilter, type SortKey } from "@/lib/monitor-list";
 import { isPausedOrPausing } from "@/convex/shared";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
@@ -98,7 +99,7 @@ export default function DashboardPage() {
 
   // ?find=<product> opens the sheet on Find a product with that search typed
   // in, one click from running. The first-monitor announcement links here.
-  // The PC parts templates add &prompt=, which ticks the alert boxes as Clone does.
+  // The PC parts templates add &prompt=, which only ticks the alert boxes.
   const lastHandledFindRef = useRef<string | null>(null);
   useEffect(() => {
     const searchTerm = searchParams.get("find")?.trim().slice(0, 200);
@@ -115,7 +116,7 @@ export default function DashboardPage() {
       toast.error("Monitor limit reached", { description: "Upgrade your plan to add more monitors." });
       return;
     }
-    openWithDefaults({ name: "", url: "", prompt: searchParams.get("prompt") ?? "", searchTerm });
+    openWithDefaults(findLinkDefaults(searchTerm, searchParams.get("prompt")));
     trackEvent("onboarding_deeplink_opened", { find: searchTerm });
   }, [searchParams, openWithDefaults, router, atLimit]);
 

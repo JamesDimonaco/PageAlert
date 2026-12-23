@@ -1,6 +1,6 @@
 import Link from "next/link";
 
-/** The footer for marketing pages other than the home page, which has its own. */
+/** The footer for the compare and PC parts pages. The home and pricing pages have their own. */
 export function SiteFooter() {
   return (
     <footer className="border-t border-border/30 bg-card/20">

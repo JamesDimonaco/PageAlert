@@ -44,8 +44,10 @@ export type PartTemplate = PageTemplate | ProductTemplate;
 /**
  * Every shop page here was read through the scraper on the `checked` day in
  * PRICE_FACTS. Shops that blocked it then (Newegg, Micro Center, Overclockers
- * UK, Box, CCL, Novatech) are left out. Price targets sit a little under the
- * cheapest in-stock price that day, so a match means a real drop.
+ * UK, Box, CCL, Novatech) are left out. Each price target is under the
+ * cheapest in-stock price that day, so a match is a price nobody could buy at
+ * then. The gap varies: 5% for the RTX 5070 Ti at Scan, 19% for the RTX 5080 at
+ * B&H, where $1,750 is just over the cheapest listed card, which was out of stock.
  */
 export const PART_TEMPLATES: PartTemplate[] = [
   {
@@ -221,7 +223,7 @@ export const PRICE_FACTS: { checked: string; facts: PriceFact[] } = {
     {
       heading: "DDR5 memory",
       trend: "At a record high",
-      body: "DDR5 kit prices reached an all-time high in December 2026. The cheapest 32GB DDR5-6000 kits cost about $430 to $440 in the US. Memory chip prices on the spot market have fallen for five weeks, but kits in shops have not followed yet.",
+      body: "DDR5 kit prices reached an all-time high in December 2026. The cheapest 32GB DDR5-6000 kits cost about $430 to $440 in the US. Memory chip prices on the spot market have fallen for five weeks, but kits in shops have not followed yet. TrendForce, a market analyst, expects the contract prices that makers pay to level off in late 2027 and fall in 2028.",
       sources: [
         { label: "PC Games Hardware, DDR5 prices in December 2026", url: "https://www.pcgameshardware.de/RAM-Hardware-154108/Specials/DDR5-prices-December-2026-RAM-barometer-1562045/", date: "2026-12-07" },
         { label: "Notebookcheck, DDR5 RAM stays near $440", url: "https://www.notebookcheck.net/DDR5-RAM-stays-near-440-as-TrendForce-sees-2028-drop.1470130.0.html", date: "2026-12-06" },
@@ -326,7 +328,7 @@ export const SCAN_EXAMPLES: ScanExample[] = [
 export const PC_PARTS_FAQ: FaqEntry[] = [
   {
     q: "Are PC part prices going down?",
-    a: "Not in shops yet. In December 2026 graphics cards sell far above launch price and DDR5 kits are at a record high. Wholesale memory and flash prices have started to fall, and analysts expect shop prices to follow slowly through 2027. Nobody can name the week a shop cuts a price. A monitor tells you when it happens.",
+    a: "Not in shops yet. In December 2026 graphics cards sell far above launch price and DDR5 kits are at a record high. Chip prices on the spot market have started to fall, but shop prices have not followed. TrendForce, a market analyst, expects the contract prices that makers pay for memory to level off in late 2027 and fall in 2028. Nobody can name the week a shop cuts a price. A monitor tells you when it happens.",
   },
   {
     q: "Which shops can PageAlert watch?",
@@ -342,7 +344,7 @@ export const PC_PARTS_FAQ: FaqEntry[] = [
   },
   {
     q: "Can I watch a whole build?",
-    a: "Yes. Make one monitor for each part and put them in a folder, such as \"PC build\". The free plan holds 3 monitors, enough for the three parts that move most: the graphics card, the memory and the SSD. Paid plans hold more.",
+    a: "Yes. Make one monitor for each part and put them in a folder, such as \"PC build\". Each shop you watch uses one monitor. The free plan holds 3 monitors, so it covers the graphics card, the memory and the SSD at one shop each. Paid plans hold more.",
   },
   {
     q: "Does PageAlert buy the part for me?",

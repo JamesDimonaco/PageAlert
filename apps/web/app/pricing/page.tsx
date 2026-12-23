@@ -132,6 +132,7 @@ export default function PricingPage() {
               PageAlert
             </div>
             <nav className="flex flex-wrap items-center gap-6 text-xs text-muted-foreground">
+              <Link href="/pc-parts" className="hover:text-foreground transition-colors">PC parts</Link>
               <Link href="/vs" className="hover:text-foreground transition-colors">Compare</Link>
               <Link href="/changelog" className="hover:text-foreground transition-colors">Changelog</Link>
               <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>
