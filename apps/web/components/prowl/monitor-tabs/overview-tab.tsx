@@ -34,10 +34,11 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { Doc } from "@/convex/_generated/dataModel";
 import type { ExtractedItem, ExtractionSchema, MatchConditions, PriceChange } from "@prowl/shared";
 import { MatchChecks } from "@/components/prowl/match-checks";
-import { currencyExponent, getItemKey, isProductMonitor, matchConfidence, MATCH_CONFIDENCE_LABEL, productItem } from "@prowl/shared";
+import { PriceHistory } from "@/components/prowl/price-history";
+import { currencyExponent, getItemKey, isProductMonitor, itemIdentity, matchConfidence, MATCH_CONFIDENCE_LABEL, productItem } from "@prowl/shared";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { parkReasonOf } from "@/convex/shared";
+import { parkReasonOf, wantsProductRead } from "@/convex/shared";
 import { timeAgo, timeUntil } from "@/lib/time";
 import { formatPrice, toSafeUrl } from "@/lib/format";
 import { cn, errorText } from "@/lib/utils";
@@ -56,7 +57,7 @@ interface OverviewTabProps {
     matchCount: number;
     checkCount?: number;
     schema?: unknown;
-    groupId?: string;
+    groupId?: Id<"monitorGroups">;
     status: string;
     lastError?: string;
     retryCount?: number;
@@ -74,6 +75,7 @@ interface OverviewTabProps {
   conditions: MatchConditions;
   results: Doc<"scrapeResults">[];
   scores: Record<string, { matchScore: number; matchReason: string }>;
+  now: number;
   onRescan?: (id: Id<"monitors">) => Promise<void>;
   onToggleMute?: () => Promise<unknown>;
   settingsOpen: boolean;
@@ -101,10 +103,11 @@ const RETRY_LIMIT = 3;
 const RETRY_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 const ROWS_SHOWN = 8;
 
-export function OverviewTab({ monitorId, monitor, matches, items, conditions, results, scores, onRescan, onToggleMute, settingsOpen, onSettingsOpenChange, onAdjustFilters, onViewItems, displayInterval }: OverviewTabProps) {
+export function OverviewTab({ monitorId, monitor, matches, items, conditions, results, scores, now, onRescan, onToggleMute, settingsOpen, onSettingsOpenChange, onAdjustFilters, onViewItems, displayInterval }: OverviewTabProps) {
   const totalItems = items.length;
   const itemsWord = totalItems === 1 ? "item" : "items";
-  const product = productItem(monitor.schema, monitor.url);
+  // From the items as last seen, so "now £1,449" is not a fortnight old.
+  const product = productItem({ items }, monitor.url);
   const [insightsOpen, setInsightsOpen] = useState(false);
   const [showAll, setShowAll] = useState(false);
   const [retrying, setRetrying] = useState(false);
@@ -466,7 +469,7 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
               const title = String(item.title ?? item.name ?? `Item ${i + 1}`);
               const safeUrl = toSafeUrl(item.url);
               const price = formatPrice(item.price, item.currency);
-              const judged = scores[key];
+              const judged = scores[itemIdentity(item)];
               const band = typeof judged?.matchScore === "number" ? MATCH_CONFIDENCE_LABEL[matchConfidence(judged.matchScore)] : "";
               const reason = judged?.matchReason ?? "";
               const delta = renderDelta(item, title, price);
@@ -527,6 +530,8 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
           </Button>
         )}
       </div>
+
+      <PriceHistory monitorId={monitorId} priceBelow={monitor.alertOn?.priceBelow} now={now} reading={wantsProductRead(monitor)} />
 
       {/* Monitor settings — collapsible */}
       <div id="monitor-settings" className="scroll-mt-6">

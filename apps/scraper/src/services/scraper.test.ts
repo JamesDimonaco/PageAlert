@@ -80,6 +80,11 @@ beforeAll(async () => {
       res.end(html(`<p>${FILLER}</p><div data-state="${"x".repeat(6 * 1024 * 1024)}"></div>`));
       return;
     }
+    // B&H's markup. The second is a footnote, not cents.
+    if (path === "/raised-cents") {
+      res.end(html(`<p>${FILLER}</p><p><span><span>$1,289</span><sup>99</sup></span></p><p>16 cores<sup>12</sup></p>`));
+      return;
+    }
     if (path === "/hit") {
       internalHits++;
       res.end("ok");
@@ -303,6 +308,15 @@ describe("scrapeUrl size limit", () => {
     expect(result.text).toContain(FILLER.trim());
     expect(result.blocked).toBeUndefined();
     expect(result).not.toHaveProperty("html");
+  });
+});
+
+describe("scrapeUrl prices", () => {
+  // Read as $128,999, a price in budget is never in range and never alerts.
+  it("keeps the point in a price whose cents are raised", async () => {
+    const { text } = await scrapeUrl(`${base}/raised-cents`);
+    expect(text).toContain("$1,289.99");
+    expect(text).toContain("16 cores12");
   });
 });
 

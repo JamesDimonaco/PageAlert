@@ -1,4 +1,5 @@
 import { v, type Infer } from "convex/values";
+import { formatMinorUnits, toMinorUnits } from "@prowl/shared";
 import { internalAction, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { MATCH_CONFIDENCE_LABEL, MATCH_SCORE_THRESHOLD, esc, matchConfidence } from "./shared";
@@ -121,6 +122,15 @@ async function send(
   return true;
 }
 
+/** " — £1,449.00", or the bare number when the shop's currency is unknown: a wrong symbol is a wrong price. */
+function priceText(match: Record<string, unknown>): string {
+  const amount = match.price == null ? NaN : Number(match.price);
+  if (!Number.isFinite(amount)) return "";
+  const currency = typeof match.currency === "string" ? match.currency.toUpperCase() : "";
+  const minor = toMinorUnits(amount, currency);
+  return ` — ${(minor !== null && formatMinorUnits(minor, currency)) || amount.toLocaleString("en-US")}`;
+}
+
 /** Send a match alert email */
 export const sendMatchAlert = internalAction({
   args: {
@@ -150,7 +160,7 @@ export const sendMatchAlert = internalAction({
       .slice(0, 5)
       .map((m: Record<string, unknown>) => {
         const title = esc(String(m.title ?? m.name ?? "Item"));
-        const price = m.price != null ? ` — $${esc(Number(m.price).toLocaleString())}` : "";
+        const price = esc(priceText(m));
         const score = typeof m.matchScore === "number" ? confidenceNote(m.matchScore) : "";
         const reason = typeof m.matchReason === "string" && m.matchReason
           ? `<div style="color:#666;font-size:12px;margin-top:2px">${esc(m.matchReason)}</div>`
@@ -202,7 +212,7 @@ export const sendMatchAlert = internalAction({
     const plainMatches = args.matches
       .slice(0, 5)
       .map((m: Record<string, unknown>) => {
-        const price = m.price != null ? ` — $${Number(m.price)}` : "";
+        const price = priceText(m);
         const band = typeof m.matchScore === "number" ? ` [${MATCH_CONFIDENCE_LABEL[matchConfidence(m.matchScore)]}]` : "";
         return `• ${String(m.title ?? m.name ?? "Item")}${price}${band}`;
       })
