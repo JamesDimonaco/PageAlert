@@ -1,20 +1,21 @@
 "use client";
 
-import { ArrowRight, Check } from "lucide-react";
+import { applyMatchConditions } from "@prowl/shared";
+import { ArrowRight } from "lucide-react";
 import Link from "next/link";
 import type { CSSProperties } from "react";
 import { buttonVariants } from "@/components/ui/button";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { trackEvent } from "@/lib/posthog";
-import { EXAMPLES } from "@/lib/story";
-import { cn } from "@/lib/utils";
+import { EXAMPLES, matchesFirst } from "@/lib/story";
+import { DemoItemCounts, DemoItemRow } from "./demo-item-row";
 
 /** Each row lands on its own beat, as if the page were being read. */
 function beat(row: number): CSSProperties & { "--beat": string } {
   return { "--beat": `${150 + row * 220}ms` };
 }
 const STREAM_IN =
-  "animate-in fade-in fill-mode-both [animation-delay:var(--beat)] motion-reduce:[animation-delay:0ms]";
+  "animate-in fade-in slide-in-from-top-3 fill-mode-both [animation-delay:var(--beat)] motion-reduce:[animation-delay:0ms]";
 
 export function ExamplePicker() {
   return (
@@ -33,46 +34,20 @@ export function ExamplePicker() {
               </TabsTrigger>
             ))}
           </TabsList>
-          <div className="overflow-hidden rounded-xl border bg-card">
-            {EXAMPLES.map((example) => (
-              <TabsContent key={example.id} value={example.id}>
-                <div className="px-4 pt-5 pb-4 sm:px-6">
-                  <p className="text-xs text-muted-foreground">{example.page}</p>
-                  <p className="mt-1 truncate font-semibold sm:text-lg">&ldquo;{example.prompt}&rdquo;</p>
-                </div>
-                <ul className="border-t">
-                  {example.results.map((result, i) => (
-                    <li
-                      key={result.title}
-                      style={beat(i)}
-                      className={cn(
-                        "flex h-14 items-center gap-3 border-b px-4 sm:h-12 sm:px-6",
-                        STREAM_IN,
-                        result.ruledOut === null && "bg-emerald-500/10",
-                      )}
-                    >
-                      <div className="min-w-0 flex-1 sm:flex sm:items-center sm:justify-between sm:gap-3">
-                        <p className={cn("truncate", result.ruledOut === null ? "font-medium" : "text-muted-foreground")}>
-                          {result.title}
-                        </p>
-                        {result.ruledOut === null ? (
-                          <p className="flex shrink-0 items-center gap-1 text-xs font-medium text-success">
-                            <Check className="size-3.5" />
-                            Match
-                          </p>
-                        ) : (
-                          <p className="shrink-0 text-xs text-muted-foreground">{result.ruledOut}</p>
-                        )}
-                      </div>
-                      <span className={cn("w-18 shrink-0 text-right font-semibold tabular-nums", result.ruledOut !== null && "text-muted-foreground")}>
-                        {result.value}
-                      </span>
-                    </li>
+          <div className="overflow-hidden rounded-xl border bg-background">
+            {EXAMPLES.map(({ id, page, prompt, conditions, items }) => (
+              <TabsContent key={id} value={id} className="px-3 pt-5 sm:px-6">
+                <p className="text-xs text-muted-foreground">{page}</p>
+                <p className="mt-1 mb-4 truncate font-semibold sm:text-lg">&ldquo;{prompt}&rdquo;</p>
+                <DemoItemCounts items={items.length} matches={applyMatchConditions(items, conditions).length} />
+                <ul className="mt-3 space-y-1.5">
+                  {matchesFirst(items, conditions).map((item, i) => (
+                    <DemoItemRow key={String(item.title)} item={item} conditions={conditions} style={beat(i)} className={STREAM_IN} />
                   ))}
                 </ul>
               </TabsContent>
             ))}
-            <div className="px-4 py-4 sm:px-6">
+            <div className="px-3 py-4 sm:px-6">
               <Link
                 href="/try/example"
                 onClick={() => trackEvent("homepage_cta_clicked", { cta: "example_link_card" })}

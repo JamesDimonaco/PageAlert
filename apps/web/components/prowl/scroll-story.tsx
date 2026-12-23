@@ -17,7 +17,7 @@ function subscribeStill(onChange: () => void) {
 }
 
 /**
- * The hero and the demo below it. The shop page stays pinned while the captions
+ * The hero and the demo below it. The stage stays pinned while the captions
  * scroll, and the scroll position drives everything on it. Visitors who asked
  * for less motion get one still picture per caption instead.
  */
@@ -81,7 +81,7 @@ export function ScrollStory({ children }: { children: ReactNode }) {
               <p className="mt-3 leading-relaxed text-muted-foreground sm:text-lg">{step.body}</p>
             </div>
             {/* Holds the space until the browser says it wants stills, so nothing jumps. */}
-            <div className="hidden h-100 still:block lg:h-140">
+            <div className="hidden h-108 still:block lg:h-152">
               {still && <StoryStage frame={storyFrame(i + STILL_AT)} />}
             </div>
           </li>
