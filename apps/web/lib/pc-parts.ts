@@ -188,6 +188,11 @@ export function templateHref(template: PartTemplate): string {
   return `/dashboard?${new URLSearchParams(params)}`;
 }
 
+/** Sign-up, then on to `path`. */
+export function signUpHref(path: string): string {
+  return `/login?${new URLSearchParams({ mode: "signup", next: path })}`;
+}
+
 export interface Source {
   label: string;
   url: string;

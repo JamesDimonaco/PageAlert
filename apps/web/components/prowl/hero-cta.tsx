@@ -9,7 +9,7 @@ import { trackEvent } from "@/lib/posthog";
 export function HeroCTA() {
   const session = authClient.useSession();
   const isLoggedIn = !session.isPending && !!session.data?.user;
-  const ctaHref = isLoggedIn ? "/dashboard" : "/login";
+  const ctaHref = isLoggedIn ? "/dashboard" : "/login?mode=signup";
 
   // One primary CTA + one quiet text-link secondary. The previous
   // dual-button hero made "See how it works" feel like the safer choice

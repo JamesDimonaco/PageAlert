@@ -464,3 +464,25 @@ test("price history is the owner's own, oldest first, in the currency read last"
   });
   expect(await stranger.query(api.monitors.priceHistory, { monitorId: id })).toBeNull();
 });
+
+// Someone who pastes a product link and types "tell me when the price drops"
+// got a monitor with every price alert off, so no drop ever reached them.
+test.each([
+  ["tell me when the price drops", { priceDrop: true }],
+  ["RTX 5080 under £1,500", { priceBelow: { amount: 150000, currency: "GBP" } }],
+  ["when it's back in stock", { backInStock: true }],
+  ["any Feb start date", undefined],
+])("a monitor made on the site for %j starts with the alerts it asks for", async (prompt, alertOn) => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, { ...MONITOR, prompt });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.alertOn).toEqual(alertOn);
+});
+
+// Its items are other shops' offers, so a price alert there never runs.
+test("a monitor on a price comparison page starts with no price alert", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, { ...MONITOR, url: "https://pricespy.co.nz/product.php?p=1", prompt: "under £380" });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.alertOn).toBeUndefined();
+});

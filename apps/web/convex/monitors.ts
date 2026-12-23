@@ -3,7 +3,7 @@ import { mutation, query, internalAction, internalMutation, internalQuery, type 
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_PRODUCT_READ_DELAY_MS, isPausedOrPausing, scanStuck } from "./shared";
-import { currencyExponent, itemIdentity, RESUME_TOKEN_TTL_MS, stockNotShownNote, type ExtractedItem, type MatchConditions } from "@prowl/shared";
+import { currencyExponent, guessAlertOn, isComparisonSite, itemIdentity, RESUME_TOKEN_TTL_MS, stockNotShownNote, toMinorUnits, type ExtractedItem, type MatchConditions } from "@prowl/shared";
 import { effectiveTier, spendScan, type ScanSpend, type Tier } from "./tiers";
 import { drain, isBanned, requireLiveAccount, spent, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS, type Allowance } from "./account";
 import { reserveFallback, scraperDown } from "./admin";
@@ -200,6 +200,18 @@ const ALL_CHANNELS: ChannelList = notificationChannelsValidator.element.members.
  * first scan and then calls saveScanResultForUser or saveScanErrorForUser:
  * the web app from the browser, the MCP route from the server.
  */
+/** The stock and price alerts a prompt asks for. */
+function guessedAlertOn(prompt: string): Infer<typeof alertOnValidator> | undefined {
+  const guess = guessAlertOn(prompt);
+  const currency = guess.priceBelow?.currency;
+  const amount = guess.priceBelow && currency ? toMinorUnits(guess.priceBelow.amount, currency) : null;
+  const alertOn = {
+    ...(guess.backInStock ? { backInStock: true } : {}),
+    ...(amount !== null && currency ? { priceBelow: { amount, currency } } : guess.priceDrop ? { priceDrop: true } : {}),
+  };
+  return Object.keys(alertOn).length > 0 ? alertOn : undefined;
+}
+
 export async function createMonitorForUser(
   ctx: MutationCtx,
   { userId, userEmail }: { userId: string; userEmail: string | undefined },
@@ -213,6 +225,7 @@ export async function createMonitorForUser(
     groupId?: Id<"monitorGroups">;
     /** The product's own, when a plan drop holds it slower. */
     slowedFrom?: CheckInterval;
+    /** Guessed from the prompt when left out. */
     alertOn?: Infer<typeof alertOnValidator>;
   }
 ): Promise<Id<"monitors">> {
@@ -266,7 +279,8 @@ export async function createMonitorForUser(
     ...(args.slowedFrom !== undefined && args.slowedFrom !== checkInterval ? { slowedFrom: args.slowedFrom } : {}),
     notificationChannels: channels,
     groupId: args.groupId,
-    alertOn: args.alertOn,
+    // A comparison page lists other shops' offers, so these alerts never run there.
+    alertOn: args.alertOn ?? (isComparisonSite(args.url) ? undefined : guessedAlertOn(args.prompt)),
     userId,
     userEmail,
     status: "scanning",

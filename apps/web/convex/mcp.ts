@@ -8,12 +8,10 @@ import {
   MAX_AGENT_MATCHES,
   MAX_AGENT_MONITORS,
   SEARCH_REGIONS,
-  guessAlertOn,
   isComparisonSite,
   isProductMonitor,
   itemIdentity,
   toAgentItem,
-  toMinorUnits,
   type AgentItem,
   type ProductListing,
 } from "@prowl/shared";
@@ -85,20 +83,6 @@ async function ownedMonitor(ctx: QueryCtx, userId: string, monitorId: string) {
   const monitor = id ? await ctx.db.get(id) : null;
   if (!monitor || monitor.userId !== userId) throw new ConvexError(toolError("Monitor not found"));
   return monitor;
-}
-
-type AlertOn = Infer<typeof alertOnValidator>;
-
-/** Stock and price alerts read from the prompt, for an agent that sent none. */
-function guessedAlertOn(prompt: string): AlertOn | undefined {
-  const guess = guessAlertOn(prompt);
-  const currency = guess.priceBelow?.currency;
-  const amount = guess.priceBelow && currency ? toMinorUnits(guess.priceBelow.amount, currency) : null;
-  const alertOn: AlertOn = {
-    ...(guess.backInStock ? { backInStock: true } : {}),
-    ...(amount !== null && currency ? { priceBelow: { amount, currency } } : guess.priceDrop ? { priceDrop: true } : {}),
-  };
-  return Object.keys(alertOn).length > 0 ? alertOn : undefined;
 }
 
 /** Said when stock or price alerts are on but the page reads as a listing, so they will not run. */
@@ -395,13 +379,12 @@ export const createMonitor = mutation({
   },
   handler: async (ctx, { apiKey, checkInterval, alertOn, folderId, ...args }): Promise<Id<"monitors">> => {
     const owner = await requireKeyOwner(ctx, apiKey);
-    const comparison = isComparisonSite(args.url);
-    if (comparison && wantsProductAlerts(alertOn)) throw new ConvexError(toolError(COMPARISON_PAGE_ALERTS));
+    if (isComparisonSite(args.url) && wantsProductAlerts(alertOn)) throw new ConvexError(toolError(COMPARISON_PAGE_ALERTS));
     const id = await createMonitorForUser(ctx, owner, {
       ...args,
       // Same default as the web form. Free has no hourly checks, so there it is lowered to 6h.
       checkInterval: checkInterval ?? "1h",
-      alertOn: alertOn ?? (comparison ? undefined : guessedAlertOn(args.prompt)),
+      alertOn,
     }).catch(asToolError);
     // A throw here rolls back the monitor too.
     if (folderId !== undefined) await setMonitorFolder(ctx, owner.userId, id, folderId).catch(asToolError);

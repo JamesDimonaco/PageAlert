@@ -11,6 +11,7 @@ import {
   PRICE_FACTS,
   SCAN_BOARD,
   SCAN_EXAMPLES,
+  signUpHref,
   templateHref,
   type PartTemplate,
 } from "./pc-parts";
@@ -150,5 +151,16 @@ test("the hero board's target is the template's, and no listed price beats it", 
   expect(guessAlertOn(template.prompt).priceBelow?.amount).toBe(SCAN_BOARD.target / 100);
   for (const row of SCAN_BOARD.rows) {
     if (row.price !== null) expect(row.price, row.title).toBeGreaterThanOrEqual(SCAN_BOARD.target);
+  }
+});
+
+// A new visitor who clicks a template met "Welcome back" and a sign-in form.
+// The template must still open once they have an account.
+test("a signed-out visitor signs up, then lands on the template they clicked", () => {
+  for (const t of PART_TEMPLATES) {
+    const url = new URL(signUpHref(templateHref(t)), "https://pagealert.io");
+    expect(url.pathname).toBe("/login");
+    expect(url.searchParams.get("mode")).toBe("signup");
+    expect(url.searchParams.get("next")).toBe(templateHref(t));
   }
 });

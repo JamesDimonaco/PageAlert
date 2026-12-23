@@ -2,12 +2,14 @@
 
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { authClient } from "@/lib/auth-client";
 import { trackEvent } from "@/lib/posthog";
-import { templateHref, type PartTemplate } from "@/lib/pc-parts";
+import { signUpHref, templateHref, type PartTemplate } from "@/lib/pc-parts";
 
 /**
- * A "Watch this" link into the dashboard's create sheet. A client component
- * only for the click event, so the PC parts page itself stays server-rendered.
+ * A "Watch this" link into the dashboard's create sheet, by way of sign-up for
+ * a signed-out visitor. A client component only for the session and the click
+ * event, so the PC parts page itself stays server-rendered.
  */
 export function PartTemplateLink({
   template,
@@ -20,9 +22,12 @@ export function PartTemplateLink({
   className?: string;
   children: ReactNode;
 }) {
+  const session = authClient.useSession();
+  const signedOut = !session.isPending && !session.data;
+  const href = templateHref(template);
   return (
     <Link
-      href={templateHref(template)}
+      href={signedOut ? signUpHref(href) : href}
       onClick={() =>
         trackEvent("pc_parts_template_clicked", {
           template: template.id,
