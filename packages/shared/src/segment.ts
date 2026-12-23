@@ -51,16 +51,25 @@ function linkMarks(text: string): LinkMark[] {
 interface PriceHit {
   value: number;
   at: number;
-  /** A payment, an old price or a saving, printed beside what the thing costs. */
+  /** "$" when the text says no more than that, else a currency code. */
+  currency: string;
+  /** Printed beside what the thing costs: a payment, a fee, an old price. */
   aside: boolean;
+  /** Follows "Save" or "Savings", which can also be a badge above the price. */
+  saving: boolean;
 }
 
-/** "From £42.21 per month", "£36/mo", "£1,250 pcm". */
-const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk)|\/\s*[mw]|pcm|pm|pw)\b/i;
-/** "Was: £1,859.99", "RRP £1,679", "Save £230". */
-const OLD_PRICE_BEFORE = /(?:was|rrp|save|savings?)\s*:?\s*$/i;
-/** Enough text either side of a price for the two patterns above. */
-const ASIDE_WINDOW = 24;
+const SYMBOL_CODES: Record<string, string> = { "£": "GBP", "€": "EUR" };
+
+/** "From £42.21 per month", "£36/mo", "£1,250 pcm", "£99 a year". */
+const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk|year|yr|annum)|\/\s*[mwy]|pcm|pm|pw|pa)\b/i;
+/** "Was: £1,859.99", "RRP £1,679", "Deposit: £1,442". */
+const ASIDE_BEFORE = /(?:was|rrp|deposit|upfront|fee|initial (?:payment|rental))\s*(?:of|from)?\s*:?\s*$/i;
+/** "£288 holding fee", but not the £1,449 in "£1,449 Deposit £100". */
+const FEE_AFTER = /^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:of|from)?\s*:?\s*[$£€])/i;
+const SAVING_BEFORE = /(?:save|savings?)\s*:?\s*$/i;
+/** Enough text either side of a price for the patterns above. */
+const ASIDE_WINDOW = 32;
 
 function findPriceHits(text: string): PriceHit[] {
   const hits: PriceHit[] = [];
@@ -71,15 +80,34 @@ function findPriceHits(text: string): PriceHit[] {
     if (!Number.isFinite(value)) continue;
     const at = m.index ?? 0;
     const end = at + m[0].length;
-    const aside =
-      RECURRING_AFTER.test(text.slice(end, end + ASIDE_WINDOW)) || OLD_PRICE_BEFORE.test(text.slice(Math.max(0, at - ASIDE_WINDOW), at));
-    hits.push({ value, at, aside });
+    const before = text.slice(Math.max(0, at - ASIDE_WINDOW), at);
+    const after = text.slice(end, end + ASIDE_WINDOW);
+    const unit = m[1] ? m[0][0]! : m[0].slice(-3).toUpperCase();
+    hits.push({
+      value,
+      at,
+      currency: SYMBOL_CODES[unit] ?? unit,
+      aside: RECURRING_AFTER.test(after) || FEE_AFTER.test(after) || ASIDE_BEFORE.test(before),
+      saving: SAVING_BEFORE.test(before),
+    });
   }
   return hits;
 }
 
 export function findPrices(text: string): number[] {
   return findPriceHits(text).map((hit) => hit.value);
+}
+
+/** The currency a price is printed in, as PriceHit has it. */
+export function printedCurrency(text: string, price: number | null): string | undefined {
+  return findPriceHits(text).find((hit) => hit.value === price)?.currency;
+}
+
+/** Whether a printed currency can be the one a price is known in. */
+export function currencyFits(printed: string | undefined, known: string | undefined): boolean {
+  const code = known?.toUpperCase();
+  if (!printed || code?.length !== 3) return true;
+  return printed === "$" ? code !== "GBP" && code !== "EUR" : printed === code;
 }
 
 /**
@@ -129,7 +157,7 @@ export function segmentPage(text: string): PageSegment[] {
  * an expensive listing's block, which is the pairing this module exists to
  * stop.
  */
-function pricesByEntry(text: string, marks: LinkMark[]): number[][] {
+function pricesByEntry(text: string, marks: LinkMark[]): PriceHit[][] {
   const owned: PriceHit[][] = marks.map(() => []);
   const hits = findPriceHits(text);
   if (hits.length === 0 || marks.length === 0) return owned.map(() => []);
@@ -170,16 +198,26 @@ function pricesByEntry(text: string, marks: LinkMark[]): number[][] {
     const owner = priceLeadsTitle ? after : before;
     if (owner >= 0) owned[owner]!.push(hit);
   }
-  // An aside counts only where it is all there is: a rental's price is monthly.
-  return owned.map((prices) => {
-    const costs = prices.filter((hit) => !hit.aside);
-    return (costs.length > 0 ? costs : prices).map((hit) => hit.value);
+  // Taken over all of a listing's links: "Finance" can be a link of its own.
+  const byListing = new Map<string, PriceHit[]>();
+  owned.forEach((prices, i) => {
+    const key = canonicalUrl(marks[i]!.url);
+    byListing.set(key, [...(byListing.get(key) ?? []), ...prices]);
+  });
+  return owned.map((prices, i) => {
+    const all = byListing.get(canonicalUrl(marks[i]!.url))!;
+    const highest = Math.max(...all.map((hit) => hit.value));
+    const isCost = (hit: PriceHit) => !hit.aside && !(hit.saving && hit.value < highest / 2);
+    // An aside counts only where it is all there is: a rental's price is monthly.
+    return all.some(isCost) ? prices.filter(isCost) : prices;
   });
 }
 
 export interface EntryPrices {
   url: string;
   prices: number[];
+  /** As PriceHit has it. Absent when the prices are in more than one. */
+  currency?: string;
 }
 
 /**
@@ -189,15 +227,18 @@ export interface EntryPrices {
  */
 export function entryPrices(text: string): EntryPrices[] {
   const marks = linkMarks(text);
-  const byListing = new Map<string, EntryPrices>();
-  pricesByEntry(text, marks).forEach((prices, i) => {
-    if (prices.length === 0) return;
+  const byListing = new Map<string, { url: string; hits: PriceHit[] }>();
+  pricesByEntry(text, marks).forEach((hits, i) => {
+    if (hits.length === 0) return;
     const { url } = marks[i]!;
     const key = canonicalUrl(url);
-    const listing = byListing.get(key) ?? { url, prices: [] };
-    byListing.set(key, { ...listing, prices: [...new Set([...listing.prices, ...prices])] });
+    const listing = byListing.get(key) ?? { url, hits: [] };
+    byListing.set(key, { ...listing, hits: [...listing.hits, ...hits] });
   });
-  return [...byListing.values()];
+  return [...byListing.values()].map(({ url, hits }) => {
+    const currencies = new Set(hits.map((hit) => hit.currency));
+    return { url, prices: [...new Set(hits.map((hit) => hit.value))], ...(currencies.size === 1 ? { currency: hits[0]!.currency } : {}) };
+  });
 }
 
 /** Each listing's fullest link text. A card's price often follows its review link, whose text is "(28)". */
@@ -234,7 +275,7 @@ export function matchPageSegments(
   const mustExclude = conditions.mustExclude ?? [];
   const hasPriceFilter = conditions.priceMin != null || conditions.priceMax != null;
 
-  const perEntry = pricesByEntry(text, marks);
+  const perEntry = pricesByEntry(text, marks).map((hits) => hits.map((hit) => hit.value));
 
   // Some sites render prices somewhere no entry reaches at all. Falling back
   // to the page keeps those monitors alive rather than silencing them, and

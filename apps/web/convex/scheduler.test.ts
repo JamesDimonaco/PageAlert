@@ -1844,18 +1844,28 @@ describe("the monitor page after a routine check", () => {
   const CARD = { title: "RTX 5080 Triple Fan", url: "https://shop.test/p/triple" };
   const card = (price: number): Offer => ({ ...CARD, price, snippet: `£${price}` });
 
-  async function gpuListing(checks: { candidates: Offer[]; entryPrices?: { url: string; prices: number[] }[] }[], seed: Partial<Doc<"monitors">> = {}) {
+  interface Page {
+    candidates: Offer[];
+    entryPrices?: { url: string; prices: number[]; currency?: string }[];
+    product?: { matched: boolean; excerpt: string; hash: string };
+    /** The AI's answer. */
+    score?: number;
+    stock?: { inStock: boolean; price: number | null; currency: string | null };
+  }
+
+  async function gpuListing(checks: Page[], seed: Partial<Doc<"monitors">> = {}) {
     vi.stubEnv("SCRAPER_URL", "https://scraper.test");
     vi.stubEnv("SCRAPER_API_KEY", "key");
     let n = 0;
     vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
       if (url.endsWith("/api/quick-check")) {
-        const page = checks[n++]!;
+        const { score: _score, stock: _stock, ...page } = checks[n++]!;
         return Response.json({ accessible: true, contentHash: `page-${n}`, totalEntries: 6, ...page });
       }
       if (url.endsWith("/api/score")) {
         const { candidates } = JSON.parse(String(init?.body)) as { candidates: Offer[] };
-        return Response.json({ scored: candidates.map((c) => ({ ...c, matchScore: 92, matchReason: "" })) });
+        const { score = 92, stock } = checks[n - 1]!;
+        return Response.json({ scored: candidates.map((c) => ({ ...c, matchScore: score, matchReason: "", ...(stock ? { stock } : {}) })) });
       }
       return new Response("not mocked", { status: 500 });
     });
@@ -1905,6 +1915,54 @@ describe("the monitor page after a routine check", () => {
   test("still shows an alerted dip when the scraper sends no entry prices", async () => {
     const { check } = await gpuListing([{ candidates: [card(1449)] }]);
     expect((await check()).matches).toMatchObject([{ price: 1449 }]);
+  });
+
+  test("a listing the AI turned down is not shown as a match", async () => {
+    const { check } = await gpuListing([{ candidates: [card(1449)], entryPrices: [{ url: CARD.url, prices: [1449] }], score: 20 }]);
+    const { monitor, matches, items } = await check();
+    expect(items[0]!.price).toBe(1449);
+    expect(matches).toHaveLength(monitor.matchCount!);
+  });
+
+  test("an alert on a page served in dollars does not call them pounds", async () => {
+    const { check, rows } = await gpuListing([{ candidates: [{ ...card(1449), snippet: "$1,449" }] }]);
+    expect((await check()).items[0]!.price).toBe(1679);
+    expect((await rows())[0]!.matches[0]).not.toHaveProperty("currency");
+  });
+
+  test("a product's own price read reaches the page and History", async () => {
+    const product = (hash: string) => ({ matched: true, excerpt: "RTX 5080", hash });
+    const { check, rows } = await gpuListing(
+      [
+        { candidates: [], product: product("a"), stock: { inStock: true, price: 172900, currency: "GBP" } },
+        { candidates: [], product: product("b"), stock: { inStock: false, price: 144900, currency: "GBP" } },
+      ],
+      { url: CARD.url, alertOn: { priceDrop: true }, lastSeen: { inStock: true, price: 167900, currency: "GBP" } }
+    );
+    expect((await check()).items).toMatchObject([{ price: 1729, inStock: true }]);
+    expect((await check()).items).toMatchObject([{ price: 1449, inStock: false }]);
+    expect((await rows()).map((row) => row.changes?.priceChanges)).toMatchObject([
+      [{ title: CARD.title, oldPrice: 1679, newPrice: 1729, currency: "GBP" }],
+      [{ title: CARD.title, oldPrice: 1729, newPrice: 1449, currency: "GBP" }],
+    ]);
+  });
+
+  // The last product read can be older than the full read on show.
+  test("a product read with no price does not bring back an old one", async () => {
+    const { check } = await gpuListing(
+      [{ candidates: [], product: { matched: true, excerpt: "RTX 5080", hash: "a" }, stock: { inStock: false, price: null, currency: null } }],
+      { url: CARD.url, alertOn: { priceDrop: true }, lastSeen: { inStock: true, price: 189900, currency: "GBP" } }
+    );
+    expect((await check()).items).toMatchObject([{ price: 1679, inStock: false }]);
+  });
+
+  test("the next full read replaces what the checks read", async () => {
+    const { t, id } = await seedProductMonitor();
+    await t.run((ctx) => ctx.db.patch(id, { freshReads: [{ key: "shop.test/xm5", price: 279 }] }));
+    await t.mutation(internal.scheduler.recordCheckResult, {
+      monitorId: id, hasNewMatches: false, matchCount: 0, totalItems: 1, matches: [], aiExtracted: true, schema: { items: [{ title: "Sony WH-1000XM5", price: 299 }] },
+    });
+    expect((await t.run((ctx) => ctx.db.get(id)))?.freshReads).toBeUndefined();
   });
 
   test("a consent wall's prices are not believed", async () => {

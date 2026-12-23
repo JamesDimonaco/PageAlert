@@ -5,13 +5,18 @@ import { internalAction, internalMutation, internalQuery, type ActionCtx } from 
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import {
+  currencyFits,
   formatMinorUnits,
   formatSmsPrice,
+  fromMinorUnits,
   isProductMonitor,
   listingCurrency,
+  priceChange,
+  printedCurrency,
   productItem,
   readFresh,
   stockNotShownNote,
+  withProductRead,
   type ExtractedItem,
   type JudgedEntry,
   type PriceChange,
@@ -309,7 +314,16 @@ export const recordCheckResult = internalMutation({
     candidateKeys: v.optional(v.array(v.string())),
     candidatePrices: v.optional(v.array(v.object({ key: v.string(), price: v.number() }))),
     /** Every priced listing on the page, from a quick check. */
-    entryPrices: v.optional(v.array(v.object({ url: v.string(), prices: v.array(v.number()) }))),
+    entryPrices: v.optional(v.array(v.object({ url: v.string(), prices: v.array(v.number()), currency: v.optional(v.string()) }))),
+    /** What this check's product read changed, for History. recordProductRead has stored the price. */
+    productChange: v.optional(v.object({
+      title: v.string(),
+      oldPrice: v.number(),
+      newPrice: v.number(),
+      change: v.number(),
+      changePercent: v.number(),
+      currency: v.optional(v.string()),
+    })),
     soldOutKeys: v.optional(v.array(v.string())),
     soldOutTextHashes: v.optional(v.array(v.string())),
     // Entries judged on this check, verdict included. Kept apart from `items`,
@@ -596,7 +610,11 @@ export const recordCheckResult = internalMutation({
     const judged = (args.scoredCandidates ?? []) as ScoredCandidate[];
     const fresh =
       !args.schema && !held && (args.entryPrices || judged.length > 0)
-        ? readFresh(monitor, { entries: args.entryPrices ?? [], judged: judgedEntries(judged, args.matches as Record<string, unknown>[]) })
+        ? readFresh(monitor, {
+            entries: args.entryPrices ?? [],
+            judged: judgedEntries(judged, args.matches as Record<string, unknown>[]),
+            productRead: wantsProductRead(monitor),
+          })
         : null;
     if (fresh) updates.freshReads = fresh.reads;
 
@@ -607,7 +625,11 @@ export const recordCheckResult = internalMutation({
     if (args.unchanged) return { parked: false, parkReason: null, newMatchKeys: [] as string[], resultId: null };
 
     // Compute changes from the previous scrape result
-    let changes = fresh ? summarizeChanges(fresh.added, [], fresh.priceChanges) : undefined;
+    const productChanges = args.productChange ? [args.productChange] : [];
+    let changes =
+      fresh || args.productChange
+        ? summarizeChanges(fresh?.added ?? [], [], [...productChanges, ...(fresh?.priceChanges ?? [])])
+        : undefined;
     if (args.items && args.items.length > 0) {
       const prevResult = await ctx.db
         .query("scrapeResults")
@@ -1174,8 +1196,9 @@ function judgedEntries(scored: ScoredCandidate[], matches: Record<string, unknow
     price: c.price,
     snippet: c.snippet,
     matched: matched.has(matchKey(c)),
+    turnedDown: !alertsOnScore(c.matchScore),
     ...(c.stock ? { inStock: c.stock.inStock } : {}),
-    currency: c.stock?.currency,
+    currency: printedCurrency(c.snippet, c.price),
   }));
 }
 
@@ -1276,11 +1299,12 @@ async function runQuickCheck(
   // whenever its own text changes. Placed before the unchanged short-circuit
   // so a monitor that has just switched an alert on takes its baseline
   // even on a page that has not moved.
+  let productChange: PriceChange | undefined;
   if (readsProduct && result.product && result.product.hash !== monitor.productFingerprint) {
     if (result.product.matched === false) {
       console.warn(`[scheduler] Quick check ${monitor._id}: product title not on the page, reading on any page change`);
     }
-    await readProduct(ctx, monitor, result.product, scraperUrl, scraperKey);
+    productChange = await readProduct(ctx, monitor, result.product, scraperUrl, scraperKey);
   }
 
   // Cheap short-circuit: content identical to the last scan — record the
@@ -1421,6 +1445,7 @@ async function runQuickCheck(
       candidateKeys: seenAfterCheck,
       candidatePrices: pricesAfterCheck(new Set()),
       entryPrices: result.entryPrices,
+      productChange,
       usedProxy: useProxy,
     });
     console.log(`[scheduler] Quick check ${monitor._id}: ${visible.length} candidate(s), none new`);
@@ -1452,8 +1477,8 @@ async function runQuickCheck(
     .map((c) => ({
       ...c,
       ...(asksStock ? { inStock: c.stock?.inStock ?? null } : {}),
-      // The check reads a number, so the alert's symbol comes from the last full read.
-      ...(currency ? { currency } : {}),
+      // The check may read only a "$", so the alert's currency comes from the last full read.
+      ...(currency && currencyFits(printedCurrency(c.snippet, c.price), currency) ? { currency } : {}),
     }));
   // Queued whatever it scored: the scorer marks an entry down for being sold
   // out when the prompt wants stock, so a low score cannot tell an unwanted
@@ -1489,6 +1514,7 @@ async function runQuickCheck(
     candidateKeys: seenAfterCheck.filter((k) => !unjudged.has(k)),
     candidatePrices: pricesAfterCheck(repricedLater),
     entryPrices: result.entryPrices,
+    productChange,
     // Left alone while a stock alert covers the restock, so the queue is
     // still there if that alert is turned off.
     ...(asksStock && !stockAlerted ? { soldOutKeys, soldOutTextHashes } : {}),
@@ -1571,7 +1597,7 @@ async function readProduct(
   product: { excerpt: string; hash: string },
   scraperUrl: string,
   scraperKey: string
-): Promise<void> {
+): Promise<PriceChange | undefined> {
   const [scored] = await scoreQuickCheckCandidates(
     [{ title: productTitle(monitor), url: monitor.url, price: null, snippet: product.excerpt }],
     monitor,
@@ -1582,12 +1608,13 @@ async function readProduct(
   if (!scored?.stock) {
     console.warn(`[scheduler] Product read for ${monitor._id} came back without stock — retrying on the next change`);
   }
-  await ctx.runMutation(internal.scheduler.recordProductRead, {
+  const { change } = await ctx.runMutation(internal.scheduler.recordProductRead, {
     monitorId: monitor._id,
     url: monitor.url,
     productFingerprint: product.hash,
     ...(scored?.stock ?? { inStock: null, price: null, currency: null }),
   });
+  return change;
 }
 
 async function runFullExtract(
@@ -1808,9 +1835,9 @@ export const recordProductRead = internalMutation({
     price: v.union(v.number(), v.null()),
     currency: v.union(v.string(), v.null()),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<{ alerts: ProductAlert[]; change?: PriceChange }> => {
     const monitor = await ctx.db.get(args.monitorId);
-    if (!monitor || monitor.url !== args.url) return { alerts: [] as ProductAlert[] };
+    if (!monitor || monitor.url !== args.url) return { alerts: [] };
 
     const previous = monitor.lastSeen ?? {};
     const on = monitor.alertOn ?? {};
@@ -1904,8 +1931,20 @@ export const recordProductRead = internalMutation({
       }
     }
 
+    const { price: oldPrice, currency: oldCurrency } = previous;
+    const { price: newPrice, currency } = priceFields;
+    const from = oldPrice !== undefined && oldCurrency === currency && oldPrice !== newPrice ? fromMinorUnits(oldPrice, oldCurrency!) : null;
+    const to = newPrice !== undefined && currency !== undefined ? fromMinorUnits(newPrice, currency) : null;
+    const change = from !== null && to !== null ? priceChange(productTitle(monitor), from, to, currency) : undefined;
+
     const inStock = args.inStock ?? previous.inStock;
+    // Only what this read made out: the last known price can be older than the full read on show.
+    const accepted = args.price !== null && args.price === newPrice && args.currency === currency;
     await ctx.db.patch(args.monitorId, {
+      freshReads: withProductRead(monitor, {
+        ...(accepted ? { price: newPrice, currency } : {}),
+        ...(args.inStock !== null ? { inStock: args.inStock } : {}),
+      }),
       // A held price or currency needs a confirming read. Keeping the old
       // fingerprint makes the next check read again, even if the page has not
       // changed. Every other read advances it, so a failed confirmation is
@@ -1921,7 +1960,7 @@ export const recordProductRead = internalMutation({
     for (const alert of alerts) {
       await ctx.scheduler.runAfter(0, internal.scheduler.sendProductAlert, { monitorId: args.monitorId, alert });
     }
-    return { alerts };
+    return { alerts, ...(change ? { change } : {}) };
   },
 });
 

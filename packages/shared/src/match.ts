@@ -5,11 +5,11 @@ import type { ExtractedItem, MatchConditions } from "./types";
  *
  * Deliberately not `JSON.stringify(item)`, which also carries the field names:
  * against that, `mustInclude: ["price"]` matched every item that had a price
- * field and `mustExclude: ["url"]` excluded the entire page. The stock flag is
+ * field and `mustExclude: ["url"]` excluded the entire page. The flags are
  * left out for the same reason: "true" is not text on the page.
  */
 function itemHaystack(item: ExtractedItem): string {
-  const { inStock: _stock, ...text } = item;
+  const { inStock: _stock, turnedDown: _turnedDown, ...text } = item;
   return Object.values(text)
     .filter((v) => v !== null && v !== undefined)
     .join(" ")
@@ -73,7 +73,8 @@ export function applyMatchConditions(
   items: ExtractedItem[],
   conditions: MatchConditions
 ): ExtractedItem[] {
-  return items.filter((item) => explainMatch(item, conditions).every((check) => check.pass));
+  // A routine check's AI said no to it, whatever its words and price say. See currentItems.
+  return items.filter((item) => item.turnedDown !== true && explainMatch(item, conditions).every((check) => check.pass));
 }
 
 /** Page text in an alert is capped, so one long title can't swamp it. */

@@ -29,7 +29,7 @@ function reasonFor(check: MatchCheck, currency: unknown): string {
 /** Why an item is not a match, in a few words: "Over £1,500 · Out of stock". Null when it is one. */
 export function ruledOutReason(item: ExtractedItem, conditions: MatchConditions): string | null {
   const failed = explainMatch(item, conditions).filter((check) => !check.pass);
-  if (failed.length === 0) return null;
+  if (failed.length === 0) return item.turnedDown === true ? "Ruled out by the AI" : null;
   const reasons = new Set(failed.map((check) => reasonFor(check, item.currency)));
   return [...reasons].slice(0, MAX_REASONS).join(" · ");
 }

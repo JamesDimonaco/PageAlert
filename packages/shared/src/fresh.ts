@@ -1,7 +1,7 @@
-import type { PriceChange } from "./changes";
+import { priceChange, type PriceChange } from "./changes";
 import { fromMinorUnits } from "./money";
 import { productItem } from "./product";
-import { withoutLinkTargets, type EntryPrices } from "./segment";
+import { currencyFits, withoutLinkTargets, type EntryPrices } from "./segment";
 import type { ExtractedItem } from "./types";
 import { canonicalUrl } from "./url-identity";
 
@@ -17,7 +17,11 @@ export interface FreshRead {
   /** canonicalUrl of the listing's link, or its title when it has none. */
   key: string;
   price?: number;
+  /** Set by a product's own read. Any other price is in the listing's known currency. */
+  currency?: string;
   inStock?: boolean | null;
+  /** The AI judged the listing since the full read, and said no. */
+  turnedDown?: boolean;
   /** The entry's own text when it alerted, so it matches here on the words it matched on there. */
   text?: string;
   /** Set for a listing the full read never saw. */
@@ -32,17 +36,18 @@ export interface JudgedEntry {
   snippet: string;
   /** The AI passed it, so the owner was alerted. */
   matched: boolean;
+  /** The AI scored it too low to alert on. */
+  turnedDown?: boolean;
   /** Absent when stock was not read, null when the page did not say. */
   inStock?: boolean | null;
-  currency?: string | null;
+  /** The currency its price is printed in: a code, or "$". */
+  currency?: string;
 }
 
 interface MonitorItems {
   schema?: unknown;
   url: string;
   freshReads?: FreshRead[];
-  /** A product monitor's own reading, in minor units. */
-  lastSeen?: { inStock?: boolean; price?: number; currency?: string };
 }
 
 /** Listings added since the last full read. Each holds up to 600 characters of page text on the monitor row. */
@@ -68,29 +73,45 @@ export function listingCurrency(schema: unknown): string | undefined {
 export function currentItems(monitor: MonitorItems): ExtractedItem[] {
   const items = schemaItems(monitor.schema);
   const reads = new Map((monitor.freshReads ?? []).map((read) => [read.key, read]));
-  const product = productItem(monitor.schema, monitor.url);
-  const { lastSeen } = monitor;
-  const productPrice =
-    lastSeen?.price !== undefined && lastSeen.currency ? fromMinorUnits(lastSeen.price, lastSeen.currency) : null;
 
   const apply = (item: ExtractedItem, read: FreshRead | undefined): ExtractedItem => ({
     ...item,
     ...(read?.price !== undefined ? { price: read.price } : {}),
+    ...(read?.currency !== undefined ? { currency: read.currency } : {}),
     ...(read?.inStock !== undefined ? { inStock: read.inStock } : {}),
     ...(read?.text !== undefined ? { pageText: read.text } : {}),
+    ...(read?.turnedDown ? { turnedDown: true } : {}),
   });
 
-  const known = items.map((item) => {
-    const fresh = apply(item, reads.get(keyOf(item)));
-    if (item !== product) return fresh;
-    return {
-      ...fresh,
-      ...(productPrice !== null ? { price: productPrice, currency: lastSeen!.currency! } : {}),
-      ...(lastSeen?.inStock !== undefined ? { inStock: lastSeen.inStock } : {}),
-    };
-  });
+  const known = items.map((item) => apply(item, reads.get(keyOf(item))));
   const found = [...reads.values()].flatMap((read) => (read.found ? [apply({ ...read.found } as ExtractedItem, read)] : []));
   return [...known, ...found];
+}
+
+/** Add a product monitor's own read of its product. Price is in minor units; anything absent was not read. */
+export function withProductRead(
+  monitor: MonitorItems,
+  read: { price?: number; currency?: string; inStock?: boolean }
+): FreshRead[] {
+  const reads = monitor.freshReads ?? [];
+  const product = productItem(monitor.schema, monitor.url);
+  if (!product) return reads;
+  const key = keyOf(product);
+  const price = read.price !== undefined && read.currency ? fromMinorUnits(read.price, read.currency) : null;
+  const next: FreshRead = {
+    ...reads.find((r) => r.key === key),
+    key,
+    ...(price !== null ? { price, currency: read.currency } : {}),
+    ...(read.inStock !== undefined ? { inStock: read.inStock } : {}),
+  };
+  return [...reads.filter((r) => r.key !== key), next];
+}
+
+/** "RTX 5080 White" beside "RTX 5080 Triple Fan": another product, not a stray link like "Skip to content". */
+function isRelated(title: string, product: string): boolean {
+  const words = (text: string): string[] => text.toLowerCase().match(/[\p{L}\p{N}]{3,}/gu) ?? [];
+  const own = new Set(words(product));
+  return title.trim().toLowerCase() !== product.trim().toLowerCase() && words(title).some((word) => own.has(word));
 }
 
 /**
@@ -99,37 +120,53 @@ export function currentItems(monitor: MonitorItems): ExtractedItem[] {
  * An alerted entry takes the price in its alert. Any other listing changes
  * price only when its entry no longer shows the known price and shows exactly
  * one other: with several, one may be a monthly payment or a struck-out price.
+ *
+ * `productRead` says the AI reads the page's product itself, which beats a
+ * price found beside its link.
  */
 export function readFresh(
   monitor: MonitorItems,
-  check: { entries: EntryPrices[]; judged: JudgedEntry[] }
+  check: { entries: EntryPrices[]; judged: JudgedEntry[]; productRead?: boolean }
 ): { reads: FreshRead[]; priceChanges: PriceChange[]; added: ExtractedItem[] } {
   const reads = new Map((monitor.freshReads ?? []).map((read) => [read.key, read]));
   const before = new Map(currentItems(monitor).map((item) => [keyOf(item), item]));
   const update = (key: string, fields: Partial<FreshRead>) => reads.set(key, { ...reads.get(key), ...fields, key });
 
-  for (const { url, prices } of check.entries) {
-    const key = canonicalUrl(url);
-    const item = before.get(key);
-    if (item && prices.length === 1 && prices[0] !== item.price) update(key, { price: prices[0]! });
-  }
-
-  // A page whose one item is the page itself: whatever matched there is that
-  // product, even when its price sits under some other link.
+  const currency = listingCurrency(monitor.schema);
   const items = schemaItems(monitor.schema);
   const product = productItem(monitor.schema, monitor.url);
+  // A price in another currency is a page served for another country.
+  const takesPrice = (key: string, printed: string | undefined): boolean => {
+    const known = before.get(key)?.currency;
+    return !(check.productRead && product && key === keyOf(product)) && currencyFits(printed, typeof known === "string" ? known : currency);
+  };
+
+  for (const { url, prices, currency: printed } of check.entries) {
+    const key = canonicalUrl(url);
+    const item = before.get(key);
+    if (item && prices.length === 1 && prices[0] !== item.price && takesPrice(key, printed)) update(key, { price: prices[0]! });
+  }
+
+  // A page whose one item is the page itself: what matched there is that
+  // product, even when its price sits under some other link.
   const soleProduct =
     product && items.length === 1 && (!product.url || canonicalUrl(String(product.url)) === canonicalUrl(monitor.url)) ? product : null;
 
-  const currency = listingCurrency(monitor.schema);
   for (const entry of check.judged) {
-    const own = keyOf(entry);
-    const key = !before.has(own) && soleProduct && entry.matched ? keyOf(soleProduct) : own;
+    let key = keyOf(entry);
+    // The full read can save an item without its link.
+    const byTitle = keyOf({ title: entry.title });
+    if (!before.has(key) && before.has(byTitle)) key = byTitle;
+    else if (!before.has(key) && soleProduct && entry.matched && !(entry.url && isRelated(entry.title, String(soleProduct.title ?? "")))) {
+      key = keyOf(soleProduct);
+    }
     if (!before.has(key) && !(entry.matched && entry.url)) continue;
     update(key, {
       ...(entry.inStock !== undefined && (entry.matched || entry.inStock !== null) ? { inStock: entry.inStock } : {}),
-      ...(entry.matched ? { text: withoutLinkTargets(entry.snippet), ...(entry.price !== null ? { price: entry.price } : {}) } : {}),
-      ...(!before.has(key) ? { found: foundListing(entry, entry.currency ?? currency) } : {}),
+      ...(entry.matched ? { text: withoutLinkTargets(entry.snippet) } : {}),
+      ...(entry.matched && entry.price !== null && takesPrice(key, entry.currency) ? { price: entry.price } : {}),
+      turnedDown: entry.turnedDown ? true : undefined,
+      ...(!before.has(key) ? { found: { title: entry.title, url: entry.url!, ...(currency ? { currency } : {}) } } : {}),
     });
   }
 
@@ -143,20 +180,8 @@ export function readFresh(
     const was = before.get(keyOf(item));
     if (!was) added.push(item);
     else if (typeof was.price === "number" && typeof item.price === "number" && was.price !== item.price) {
-      const change = item.price - was.price;
-      priceChanges.push({
-        title: String(item.title ?? ""),
-        oldPrice: was.price,
-        newPrice: item.price,
-        change,
-        changePercent: was.price !== 0 ? Math.round((change / was.price) * 1000) / 10 : 0,
-        ...(typeof item.currency === "string" ? { currency: item.currency } : {}),
-      });
+      priceChanges.push(priceChange(String(item.title ?? ""), was.price, item.price, typeof item.currency === "string" ? item.currency : undefined));
     }
   }
   return { reads: next, priceChanges, added };
-}
-
-function foundListing(entry: JudgedEntry, currency: string | undefined): FreshRead["found"] {
-  return { title: entry.title, url: entry.url!, ...(currency ? { currency } : {}) };
 }
