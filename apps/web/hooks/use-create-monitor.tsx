@@ -23,8 +23,10 @@ export interface CloneDefaults {
   name: string;
   url: string;
   prompt: string;
-  /** Set by Clone. The sheet opens on "Find a product" with this search. */
+  /** Set by Clone and ?find= links. The sheet opens on "Find a product" with this search. */
   searchTerm?: string;
+  /** Text to guess the product's alerts from, in place of `prompt`, when it must stay out of the form. */
+  alertPrompt?: string;
 }
 
 export type ScanStage = "idle" | "scraping" | "extracting" | "saving" | "done";

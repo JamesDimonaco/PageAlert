@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { ArrowRight, Check } from "lucide-react";
 import { buttonVariants } from "@/components/ui/button-variants";
 import { buildFaqJsonLd } from "@/lib/faq";
+import { formatDay } from "@/lib/format";
 import { COMPARE_URL, COMPARISONS, comparisonTable, freePlanSummary, type Comparison } from "@/lib/comparisons";
 
 export const dynamicParams = false;
@@ -28,15 +29,6 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     openGraph: { title: c.title, description: c.description, url, siteName: "PageAlert", type: "article", locale: "en_US" },
     twitter: { card: "summary_large_image", title: c.title, description: c.description, site: "@pagealert", creator: "@pagealert" },
   };
-}
-
-function formatDay(date: string): string {
-  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
-    day: "numeric",
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  });
 }
 
 export default async function ComparisonPage({ params }: { params: Promise<{ slug: string }> }) {

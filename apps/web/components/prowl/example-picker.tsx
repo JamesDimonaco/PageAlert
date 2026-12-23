@@ -24,6 +24,15 @@ export function ExamplePicker() {
         <h2 className="text-2xl sm:text-3xl font-bold tracking-tight leading-tight">See what PageAlert finds</h2>
         <p className="mt-4 text-muted-foreground leading-relaxed">
           PageAlert works on more than PC parts. Pick an example to see what it keeps and what it rules out. We made these examples up.
+          Building a PC? Start from a{" "}
+          <Link
+            href="/pc-parts"
+            onClick={() => trackEvent("homepage_cta_clicked", { cta: "pc_parts" })}
+            className="text-foreground underline underline-offset-4 hover:text-primary"
+          >
+            ready-made monitor
+          </Link>
+          .
         </p>
 
         <Tabs defaultValue={EXAMPLES[0].id} className="mt-8 gap-4">

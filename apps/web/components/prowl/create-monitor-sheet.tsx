@@ -30,7 +30,8 @@ import { useMonitor } from "@/hooks/use-monitors";
 import { useTier } from "@/hooks/use-tier";
 import type { Id } from "@/convex/_generated/dataModel";
 import { toast } from "sonner";
-import { guessAlertOn, sessionBoundParams, type GuessedAlertOn } from "@prowl/shared";
+import { sessionBoundParams, type GuessedAlertOn } from "@prowl/shared";
+import { findSeed } from "@/lib/create-defaults";
 import {
   readMonitorDraft,
   writeMonitorDraft,
@@ -213,9 +214,8 @@ export function CreateMonitorSheet({
       setName(cloneDefaults.name);
       setUrl(cloneDefaults.url);
       setPrompt(cloneDefaults.prompt);
-      const { searchTerm } = cloneDefaults;
-      setCloneSeed(searchTerm ? { query: searchTerm, guess: guessAlertOn(cloneDefaults.prompt) } : null);
-      setTab(searchTerm ? "find" : "url");
+      setCloneSeed(findSeed(cloneDefaults));
+      setTab(cloneDefaults.searchTerm ? "find" : "url");
       onCloneDefaultsConsumed?.();
     }
   }, [cloneDefaults, open, onCloneDefaultsConsumed]);
