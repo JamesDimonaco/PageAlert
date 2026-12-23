@@ -140,7 +140,7 @@ test("changing a monitor's URL forgets what was learned about the old page", asy
   expect(monitor?.pageEntries).toBeUndefined();
   expect(monitor?.wrongPageSince).toBeUndefined();
   expect(monitor?.proxyRescuedOnce).toBeUndefined();
-  expect(monitor?.freshReads).toBeUndefined();
+  expect(monitor?.freshReads).toEqual([]);
 });
 
 // Kept, an older check's price would cover the one the scan just read.
@@ -150,7 +150,7 @@ test("a scan replaces what earlier checks read", async () => {
   const id = await owner.mutation(api.monitors.create, MONITOR);
   await t.run((ctx) => ctx.db.patch(id, { status: "scanning", freshReads: [{ key: "example.com/p/1", price: 1449 }] }));
   await owner.mutation(api.monitors.saveScanResult, { id, schema: { items: [] }, matchCount: 0 });
-  expect((await t.run((ctx) => ctx.db.get(id)))?.freshReads).toBeUndefined();
+  expect((await t.run((ctx) => ctx.db.get(id)))?.freshReads).toEqual([]);
 });
 
 // Pausing mid-scan used to drop the scan: saving it needs "scanning".

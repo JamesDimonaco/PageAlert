@@ -53,8 +53,12 @@ interface PriceHit {
   at: number;
   /** "$" when the text says no more than that, else a currency code. */
   currency: string;
-  /** Printed beside what the thing costs: a payment, a fee, an old price. */
-  aside: boolean;
+  /** A monthly payment, or a rent. */
+  recurring: boolean;
+  /** What it used to cost. */
+  old: boolean;
+  /** A deposit, a fee, or what a free extra is worth. */
+  fee: boolean;
   /** Follows "Save" or "Savings", which can also be a badge above the price. */
   saving: boolean;
 }
@@ -63,13 +67,15 @@ const SYMBOL_CODES: Record<string, string> = { "£": "GBP", "€": "EUR" };
 
 /** "From £42.21 per month", "£36/mo", "£1,250 pcm", "£99 a year". */
 const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk|year|yr|annum)|\/\s*[mwy]|pcm|pm|pw|pa)\b/i;
-/** "Was: £1,859.99", "RRP £1,679", "Deposit: £1,442". */
-const ASIDE_BEFORE = /(?:was|rrp|deposit|upfront|fee|initial (?:payment|rental))\s*(?:of|from)?\s*:?\s*$/i;
+/** "Was: £1,859.99", "RRP £1,679". Lost line breaks give "24 DecWas:", so no word boundary. */
+const OLD_BEFORE = /(?:was|rrp)\s*(?:of|from)?\s*:?\s*$/i;
+/** "Deposit: £1,442", "Deposit (5 weeks' rent) £1,442", "2 Free Items Included ($89.00)", but not "Coffee £9.99". */
+const FEE_BEFORE = /(?:deposit|upfront|\bfee|included \(|initial (?:payment|rental))\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*$/i;
 /** "£288 holding fee", but not the £1,449 in "£1,449 Deposit £100". */
-const FEE_AFTER = /^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:of|from)?\s*:?\s*[$£€])/i;
+const FEE_AFTER = /^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*[$£€])/i;
 const SAVING_BEFORE = /(?:save|savings?)\s*:?\s*$/i;
 /** Enough text either side of a price for the patterns above. */
-const ASIDE_WINDOW = 32;
+const ASIDE_WINDOW = 48;
 
 function findPriceHits(text: string): PriceHit[] {
   const hits: PriceHit[] = [];
@@ -87,7 +93,9 @@ function findPriceHits(text: string): PriceHit[] {
       value,
       at,
       currency: SYMBOL_CODES[unit] ?? unit,
-      aside: RECURRING_AFTER.test(after) || FEE_AFTER.test(after) || ASIDE_BEFORE.test(before),
+      recurring: RECURRING_AFTER.test(after),
+      old: OLD_BEFORE.test(before),
+      fee: FEE_AFTER.test(after) || FEE_BEFORE.test(before),
       saving: SAVING_BEFORE.test(before),
     });
   }
@@ -204,13 +212,30 @@ function pricesByEntry(text: string, marks: LinkMark[]): PriceHit[][] {
     const key = canonicalUrl(marks[i]!.url);
     byListing.set(key, [...(byListing.get(key) ?? []), ...prices]);
   });
+  const costs = new Map([...byListing].map(([key, all]) => [key, costsOf(all)]));
   return owned.map((prices, i) => {
-    const all = byListing.get(canonicalUrl(marks[i]!.url))!;
-    const highest = Math.max(...all.map((hit) => hit.value));
-    const isCost = (hit: PriceHit) => !hit.aside && !(hit.saving && hit.value < highest / 2);
-    // An aside counts only where it is all there is: a rental's price is monthly.
-    return all.some(isCost) ? prices.filter(isCost) : prices;
+    const cost = costs.get(canonicalUrl(marks[i]!.url))!;
+    return cost.size > 0 ? prices.filter((hit) => cost.has(hit)) : prices;
   });
+}
+
+/** The prices of one listing, in page order, that say what it costs. Empty when none clearly does. */
+function costsOf(all: PriceHit[]): Set<PriceHit> {
+  const cents = (value: number) => Math.round(value * 100);
+  const highest = all.reduce((max, hit) => Math.max(max, hit.value), 0);
+  const firstPrice = all.find((hit) => !hit.old);
+  const others = new Set(all.filter((hit) => hit !== firstPrice).map((hit) => cents(hit.value)));
+  // "Black Friday Savings £1,449 £1,679" is a badge above the price. A real
+  // saving is small, or comes after the price, or is the gap between two prices.
+  const isSaving = (hit: PriceHit) =>
+    hit.saving &&
+    (hit.value < highest / 2 || hit !== firstPrice || all.some((other) => others.has(cents(other.value) - cents(hit.value))));
+
+  const charges = all.filter((hit) => !hit.fee && !isSaving(hit));
+  const highestOneOff = charges.reduce((max, hit) => (hit.recurring ? max : Math.max(max, hit.value)), 0);
+  // A payment is less than the price it pays off. A rent, alone or beside a
+  // smaller charge, is itself the price.
+  return new Set(charges.filter((hit) => !hit.old && !(hit.recurring && highestOneOff > hit.value)));
 }
 
 export interface EntryPrices {

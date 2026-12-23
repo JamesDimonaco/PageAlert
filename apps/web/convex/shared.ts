@@ -1,13 +1,8 @@
 import { ConvexError } from "convex/values";
-import { applyMatchConditions, canonicalUrl, DAY_MS, isProductMonitor, PAGE_NOT_FOUND, type ExtractedItem, type MatchConditions } from "@prowl/shared";
+import { applyMatchConditions, canonicalUrl, DAY_MS, isProductMonitor, PAGE_NOT_FOUND, wantsProductAlerts, type ExtractedItem, type MatchConditions } from "@prowl/shared";
 import type { Doc } from "./_generated/dataModel";
 
-export { MATCH_SCORE_THRESHOLD, alertsOnScore, matchConfidence, MATCH_CONFIDENCE_LABEL, canonicalUrl } from "@prowl/shared";
-
-/** Whether any stock or price alert is on. */
-export function wantsProductAlerts(alertOn: Doc<"monitors">["alertOn"]): boolean {
-  return alertOn?.backInStock === true || alertOn?.priceDrop === true || alertOn?.priceBelow !== undefined;
-}
+export { MATCH_SCORE_THRESHOLD, alertsOnScore, matchConfidence, MATCH_CONFIDENCE_LABEL, canonicalUrl, wantsProductAlerts } from "@prowl/shared";
 
 /** A product monitor whose owner wants a stock or price alert. */
 export function wantsProductRead(monitor: Pick<Doc<"monitors">, "alertOn" | "schema" | "groupId" | "url">): boolean {

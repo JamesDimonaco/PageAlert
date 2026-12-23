@@ -11,20 +11,26 @@ const SIZE = { width: 600, height: 120 };
 
 const day = (at: number) => new Date(at).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 
-/** The price of the one product a monitor watches, since it started reading it. */
+/**
+ * The price of the one product a monitor watches, since it started reading it.
+ * With its alerts off the product is no longer read, so the line stops at the
+ * last change and nothing calls that price today's.
+ */
 export function PriceHistory({
   monitorId,
   priceBelow,
   now,
+  reading,
 }: {
   monitorId: Id<"monitors">;
   now: number;
+  reading: boolean;
   priceBelow?: { amount: number; currency: string };
 }) {
   const history = useQuery(api.monitors.priceHistory, { monitorId });
   if (!history || history.changes.length === 0) return null;
   const target = priceBelow?.currency === history.currency ? priceBelow.amount : undefined;
-  return <PriceChart changes={history.changes} currency={history.currency} target={target} now={now} />;
+  return <PriceChart changes={history.changes} currency={history.currency} target={target} now={reading ? now : undefined} />;
 }
 
 export function PriceChart({
@@ -37,18 +43,20 @@ export function PriceChart({
   changes: { price: number; readAt: number }[];
   currency: string;
   target?: number;
-  now: number;
+  /** Absent when the price is no longer read. */
+  now?: number;
 }) {
   const [hoverX, setHoverX] = useState<number | null>(null);
-  const { points, targetY } = priceSteps(changes, target, now, SIZE);
+  const last = changes[changes.length - 1]!;
+  const end = now ?? last.readAt;
+  const { points, targetY } = priceSteps(changes, target, end, SIZE);
   const money = (minor: number) => formatMinorUnits(minor, currency) ?? String(minor);
-  const latest = changes[changes.length - 1]!.price;
   const prices = changes.map((c) => c.price);
-  const atTarget = target !== undefined && latest <= target;
+  const atTarget = target !== undefined && last.price <= target;
 
   // The last corner at or before the pointer is the price that held there.
   const hovered = hoverX === null ? null : (points.findLast((p) => p.x <= hoverX) ?? points[0]!);
-  const hoveredAt = hoverX === null ? 0 : changes[0]!.readAt + (hoverX / SIZE.width) * (now - changes[0]!.readAt);
+  const hoveredAt = hoverX === null ? 0 : changes[0]!.readAt + (hoverX / SIZE.width) * (end - changes[0]!.readAt);
   const onMove = (e: PointerEvent<HTMLDivElement>) => {
     const box = e.currentTarget.getBoundingClientRect();
     setHoverX(Math.min(1, Math.max(0, (e.clientX - box.left) / box.width)) * SIZE.width);
@@ -65,7 +73,7 @@ export function PriceChart({
             </>
           ) : (
             <>
-              Now <span className="font-semibold text-foreground">{money(latest)}</span> · lowest {money(Math.min(...prices))} ·
+              {now === undefined ? "Last read" : "Now"} <span className="font-semibold text-foreground">{money(last.price)}</span> · lowest {money(Math.min(...prices))} ·
               highest {money(Math.max(...prices))}
             </>
           )}
@@ -109,7 +117,7 @@ export function PriceChart({
             Your price {money(target)}
           </span>
         )}
-        <span>Now</span>
+        <span>{now === undefined ? day(end) : "Now"}</span>
       </div>
       <ul className="sr-only">
         {changes.map((c) => (

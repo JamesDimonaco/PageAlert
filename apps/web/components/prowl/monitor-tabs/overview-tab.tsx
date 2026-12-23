@@ -531,8 +531,7 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
         )}
       </div>
 
-      {/* With its alerts off the product is not read, so "Now" would be an old price. */}
-      {wantsProductRead(monitor) && <PriceHistory monitorId={monitorId} priceBelow={monitor.alertOn?.priceBelow} now={now} />}
+      <PriceHistory monitorId={monitorId} priceBelow={monitor.alertOn?.priceBelow} now={now} reading={wantsProductRead(monitor)} />
 
       {/* Monitor settings — collapsible */}
       <div id="monitor-settings" className="scroll-mt-6">

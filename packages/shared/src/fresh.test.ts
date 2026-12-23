@@ -104,6 +104,19 @@ describe("what a routine check learns reaches the monitor page", () => {
     expect(titles(later.reads)).toEqual(["RTX 5080 Triple Fan"]);
   });
 
+  // The scorer timing out is not a yes.
+  it("keeps the AI's no when a later check could not ask it", () => {
+    const { reads } = readFresh(monitor, { entries: [{ url: url("triple"), prices: [1449] }], judged: [judged("triple", { matched: false, turnedDown: true })] });
+    const later = readFresh({ ...monitor, freshReads: reads }, { entries: [], judged: [judged("triple", { matched: false })] });
+    expect(titles(later.reads)).toEqual([]);
+  });
+
+  it("prices a new listing in its own currency when the page's is not known", () => {
+    const empty = { url: LIST, schema: { ...schema, items: [] } };
+    const { reads } = readFresh(empty, { entries: [], judged: [judged("new", { currency: "GBP" }), judged("us", { currency: "$" })] });
+    expect(currentItems({ ...empty, freshReads: reads }).map((i) => i.currency)).toEqual(["GBP", undefined]);
+  });
+
   // A proxied check can be served the US page.
   it.each(["$", "EUR"])("does not take a price in %s for one in pounds", (currency) => {
     const { reads } = readFresh(monitor, { entries: [{ url: url("triple"), prices: [1999], currency }], judged: [judged("twin", { currency })] });
@@ -161,6 +174,33 @@ describe("a page about one product", () => {
     const items = currentItems({ ...page, freshReads: reads });
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ title: "RTX 5080 Triple Fan", price: 1449 });
+  });
+
+  it.each([
+    ["the page's own link", `${url("triple")}?utm_source=x`, "RTX 5080"],
+    ["a link that shares only a common word", url("menu"), "Sign up for the newsletter"],
+  ])("puts it on the product from %s", (_case, link, title) => {
+    const unlinked = { url: url("triple"), schema: { ...schema, items: [{ title: "The RTX 5080 Triple Fan for gaming", price: 1679, currency: "GBP" }] } };
+    const { reads } = readFresh(unlinked, { entries: [], judged: [judged("triple", { url: link, title })] });
+    expect(currentItems({ ...unlinked, freshReads: reads }).map((i) => i.price)).toEqual([1449]);
+  });
+
+  // Its restock alerts, but a product page's entry is never judged again.
+  it("forgets the AI's no once the product read finds it changed", () => {
+    const down = readFresh(page, { entries: [], judged: [judged("triple", { matched: false, turnedDown: true })], productRead: true }).reads;
+    const freshReads = withProductRead({ ...page, freshReads: down }, { inStock: true });
+    expect(currentItems({ ...page, freshReads })[0]).not.toHaveProperty("turnedDown");
+  });
+
+  // Monitors from before checks kept what they read. The full read can be 14 days older.
+  it("shows the last product read where no check has kept one yet", () => {
+    const old = { ...page, alertOn: { priceDrop: true }, lastSeen: { price: 144900, currency: "GBP", inStock: true } };
+    expect(currentItems(old)[0]).toMatchObject({ price: 1449, inStock: true });
+    expect(readFresh(old, { entries: [], judged: [], productRead: true }).reads).toHaveLength(1);
+    // Off, the product is not read, so the full read is the newer one.
+    expect(currentItems({ ...old, alertOn: {} })[0]!.price).toBe(1679);
+    // Kept reads exist, so a full read has replaced it.
+    expect(currentItems({ ...old, freshReads: [] })[0]!.price).toBe(1679);
   });
 
   it("puts it on the product when the page has no links", () => {
