@@ -3,6 +3,13 @@
 @import "shadcn/tailwind.css";
 
 @custom-variant dark (&:is(.dark *));
+/* The homepage story as still pictures: reduced motion, or a phone on its side with no room to pin.
+   Same query as STILL_QUERY in scroll-story.tsx. */
+@custom-variant still {
+  @media (prefers-reduced-motion: reduce), (max-height: 30rem) {
+    @slot;
+  }
+}
 
 @theme inline {
   --color-background: var(--background);

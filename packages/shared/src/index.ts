@@ -17,3 +17,4 @@ export * from "./money";
 export * from "./product-search";
 export * from "./product";
 export * from "./alert-guess";
+export * from "./fresh";

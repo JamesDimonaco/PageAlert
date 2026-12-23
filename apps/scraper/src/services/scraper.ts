@@ -350,6 +350,13 @@ async function getTextWithLinks(page: Page): Promise<string> {
       clone.querySelectorAll(selector).forEach((el) => el.remove());
     });
 
+    // "$549" with a raised "99" would read as $54999.
+    clone.querySelectorAll("sup").forEach((sup) => {
+      const cents = sup.textContent?.trim() ?? "";
+      const price = sup.parentElement?.textContent?.trim() ?? "";
+      if (/^\d\d$/.test(cents) && price.endsWith(cents) && /[$£€₹]\s*[\d,]*\d$/.test(price.slice(0, -2))) sup.textContent = `.${cents}`;
+    });
+
     // Convert <a> tags to markdown-style links before extracting text
     clone.querySelectorAll("a[href]").forEach((a) => {
       const href = a.getAttribute("href");

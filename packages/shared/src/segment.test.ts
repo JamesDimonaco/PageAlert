@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyMatchConditions } from "./match";
-import { alertsOnScore, findPrices, matchPageSegments, segmentPage } from "./segment";
+import { alertsOnScore, entryPrices, findPrices, matchPageSegments, segmentPage } from "./segment";
 import { canonicalUrl } from "./url-identity";
 
 /**
@@ -223,5 +223,72 @@ describe("canonicalUrl", () => {
 
   it("keeps the path tail when ref sits mid-path", () => {
     expect(canonicalUrl("https://shop.test/a/ref=x/B0PRODUCT")).toBe("shop.test/a/B0PRODUCT");
+  });
+});
+
+describe("entryPrices", () => {
+  it("gives every listing's prices, in or out of anyone's range", () => {
+    const text = "[Menu](https://s.test/m)\n[Card A](https://s.test/a) £1,729 £49\n[Card B](https://s.test/b) £1,449";
+    expect(entryPrices(text)).toEqual([
+      { url: "https://s.test/a", prices: [1729, 49], currency: "GBP" },
+      { url: "https://s.test/b", prices: [1449], currency: "GBP" },
+    ]);
+  });
+});
+
+// Scan, 23/12/2026. Each card links twice, the second time from its review
+// count, and prints a monthly payment after the price.
+describe("a shop that prints finance and struck-out prices", () => {
+  const SCAN = `
+[PALIT GeForce RTX 5080 INFINITY 3](https://scan.test/palit-rtx-5080)
+[(28)](https://scan.test/palit-rtx-5080#infotabs=reviews)Get it Tomorrow, 24 DecWas: £1,859.99£1,699.99Free delivery on this itemFrom £42.46 per month for 48 months*SCAN FINANCE
+[ZOTAC GeForce RTX 5080 SOLID](https://scan.test/zotac-rtx-5080)
+[(8)](https://scan.test/zotac-rtx-5080#infotabs=reviews)Get it Tomorrow, 24 Dec£1,449.98Free deliveryFrom £36.23 per month for 48 months*SCAN FINANCE
+`;
+
+  it("reads the price, not the monthly payment or the old one", () => {
+    expect(entryPrices(SCAN).map((e) => e.prices)).toEqual([[1699.99], [1449.98]]);
+  });
+
+  it("matches a card on its price, not its monthly payment, under its own name", () => {
+    const matches = matchPageSegments(SCAN, { mustInclude: ["5080"], priceMax: 1500 });
+    expect(matches.map((m) => [m.title, m.pricesInRange])).toEqual([["ZOTAC GeForce RTX 5080 SOLID", [1449.98]]]);
+  });
+
+  // Dropping "£1,250 pcm" beside a deposit silenced the monitor.
+  it.each(["£1,250 pcm Deposit £1,442", "£1,250 per month, deposit: £1,442", "£1,250 pcm £288 holding fee", "£1,250 a month £2,500 upfront", "£1,250 pcm Initial payment £2,500"])(
+    "matches a rental on its rent in %j",
+    (line) => {
+      expect(matchPageSegments(`[2 bed flat](https://let.test/1) ${line}`, { priceMax: 1300, priceMin: 1000 })).toHaveLength(1);
+    }
+  );
+
+  it("matches a subscription sold by the month or the year", () => {
+    expect(matchPageSegments("[Music](https://s.test/a) £9.99/mo or £99 a year", { priceMax: 10 })).toHaveLength(1);
+  });
+
+  // The page text can lose its line breaks, so a badge runs into the price.
+  it.each(["Black Friday Savings\n£1,449\n£1,679", "Black Friday Savings£1,449£1,679"])("keeps the price under a sale badge in %j", (card) => {
+    expect(matchPageSegments(`[Card](https://s.test/a) ${card}`, { priceMax: 1500 })).toMatchObject([{ pricesInRange: [1449] }]);
+  });
+
+  it("does not match a card on the payment behind its finance link", () => {
+    const text = "[ZOTAC RTX 5080](https://s.test/z-5080) £1,449.98\n[Finance](https://s.test/z-5080#finance) From £36.23 per month";
+    expect(matchPageSegments(text, { mustInclude: ["5080"], priceMax: 500 })).toEqual([]);
+    expect(entryPrices(text).map((e) => e.prices)).toEqual([[1449.98]]);
+  });
+
+  it("says which currency an entry is priced in", () => {
+    expect(entryPrices("[A](https://s.test/a) £10\n[B](https://s.test/b) $10\n[C](https://s.test/c) 10 EUR").map((e) => e.currency)).toEqual(["GBP", "$", "EUR"]);
+  });
+
+  // For a rental the monthly figure is the price.
+  it("keeps a monthly price when it is the only kind there is", () => {
+    const rental = "[2 bed flat, Leith](https://let.test/1)\n£1,250 pcm\n£288 pw";
+    expect(matchPageSegments(rental, { priceMax: 1300, priceMin: 1000 })).toHaveLength(1);
+  });
+
+  it.each(["£1,449 £36/mo", "£1,449 £36 a month", "£1,449 £36 pm", "£1,449 RRP £1,679", "Save £230 £1,449", "£1,449 Holiday Savings £90.00", "Was £1,679 Now £1,449"])("reads 1449 from %j", (line) => {
+    expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toEqual([{ url: "https://s.test/a", prices: [1449], currency: "GBP" }]);
   });
 });
