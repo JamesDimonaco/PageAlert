@@ -6,6 +6,8 @@ export interface PriceChange {
   newPrice: number;
   change: number;
   changePercent: number;
+  /** Absent on rows from before it was recorded, and where the page's currency is unknown. */
+  currency?: string;
 }
 
 export function getItemKey(item: ExtractedItem): string {

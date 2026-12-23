@@ -1,4 +1,5 @@
 import type { MatchConditions } from "./types";
+import { canonicalUrl } from "./url-identity";
 
 /** A slice of page text that looks like one listing entry. */
 export interface PageSegment {
@@ -50,7 +51,16 @@ function linkMarks(text: string): LinkMark[] {
 interface PriceHit {
   value: number;
   at: number;
+  /** A payment, an old price or a saving, printed beside what the thing costs. */
+  aside: boolean;
 }
+
+/** "From £42.21 per month", "£36/mo", "£1,250 pcm". */
+const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk)|\/\s*[mw]|pcm|pm|pw)\b/i;
+/** "Was: £1,859.99", "RRP £1,679", "Save £230". */
+const OLD_PRICE_BEFORE = /(?:was|rrp|sav(?:e|ing))\s*:?\s*$/i;
+/** Enough text either side of a price for the two patterns above. */
+const ASIDE_WINDOW = 24;
 
 function findPriceHits(text: string): PriceHit[] {
   const hits: PriceHit[] = [];
@@ -58,7 +68,12 @@ function findPriceHits(text: string): PriceHit[] {
     const raw = m[1] ?? m[2];
     if (!raw) continue;
     const value = parseFloat(raw.replace(/,/g, ""));
-    if (Number.isFinite(value)) hits.push({ value, at: m.index ?? 0 });
+    if (!Number.isFinite(value)) continue;
+    const at = m.index ?? 0;
+    const end = at + m[0].length;
+    const aside =
+      RECURRING_AFTER.test(text.slice(end, end + ASIDE_WINDOW)) || OLD_PRICE_BEFORE.test(text.slice(Math.max(0, at - ASIDE_WINDOW), at));
+    hits.push({ value, at, aside });
   }
   return hits;
 }
@@ -78,7 +93,7 @@ export function findPrices(text: string): number[] {
  * link text to "A Light in the ...". An include that fires on an unrelated
  * slug only promotes the entry to being judged, and the judge drops it.
  */
-function withoutLinkTargets(text: string): string {
+export function withoutLinkTargets(text: string): string {
   return text.replace(/\]\((https?:\/\/[^)\s]+)\)/g, "]").toLowerCase();
 }
 
@@ -115,9 +130,9 @@ export function segmentPage(text: string): PageSegment[] {
  * stop.
  */
 function pricesByEntry(text: string, marks: LinkMark[]): number[][] {
-  const perEntry: number[][] = marks.map(() => []);
+  const owned: PriceHit[][] = marks.map(() => []);
   const hits = findPriceHits(text);
-  if (hits.length === 0 || marks.length === 0) return perEntry;
+  if (hits.length === 0 || marks.length === 0) return owned.map(() => []);
 
   const entryBefore = (at: number): number => {
     let lo = 0;
@@ -153,9 +168,46 @@ function pricesByEntry(text: string, marks: LinkMark[]): number[][] {
   const priceLeadsTitle = nearerToNext > hits.length * 0.6;
   for (const { hit, before, after } of placed) {
     const owner = priceLeadsTitle ? after : before;
-    if (owner >= 0) perEntry[owner]!.push(hit.value);
+    if (owner >= 0) owned[owner]!.push(hit);
   }
-  return perEntry;
+  // An aside counts only where it is all there is: a rental's price is monthly.
+  return owned.map((prices) => {
+    const costs = prices.filter((hit) => !hit.aside);
+    return (costs.length > 0 ? costs : prices).map((hit) => hit.value);
+  });
+}
+
+export interface EntryPrices {
+  url: string;
+  prices: number[];
+}
+
+/**
+ * Every priced listing on the page with its distinct prices, whatever the
+ * user's range. matchPageSegments only returns those in range, which cannot
+ * say that a listing went from £1,679 to £1,729.
+ */
+export function entryPrices(text: string): EntryPrices[] {
+  const marks = linkMarks(text);
+  const byListing = new Map<string, EntryPrices>();
+  pricesByEntry(text, marks).forEach((prices, i) => {
+    if (prices.length === 0) return;
+    const { url } = marks[i]!;
+    const key = canonicalUrl(url);
+    const listing = byListing.get(key) ?? { url, prices: [] };
+    byListing.set(key, { ...listing, prices: [...new Set([...listing.prices, ...prices])] });
+  });
+  return [...byListing.values()];
+}
+
+/** Each listing's fullest link text. A card's price often follows its review link, whose text is "(28)". */
+function listingTitles(marks: LinkMark[]): Map<string, string> {
+  const titles = new Map<string, string>();
+  for (const { url, title } of marks) {
+    const key = canonicalUrl(url);
+    if (title.length > (titles.get(key)?.length ?? 0)) titles.set(key, title);
+  }
+  return titles;
 }
 
 function inRange(price: number, c: MatchConditions): boolean {
@@ -193,6 +245,7 @@ export function matchPageSegments(
     ? []
     : findPrices(text).filter((price) => inRange(price, conditions));
 
+  const titles = listingTitles(marks);
   const matches: SegmentMatch[] = [];
   segments.forEach((segment, i) => {
     const withLinks = segment.text.toLowerCase();
@@ -208,7 +261,8 @@ export function matchPageSegments(
     // An entry with no price cannot be known to sit inside a price range.
     if (hasPriceFilter && pricesInRange.length === 0) return;
 
-    matches.push({ ...segment, pricesInRange });
+    const title = (segment.url && titles.get(canonicalUrl(segment.url))) || segment.title;
+    matches.push({ ...segment, title, pricesInRange });
   });
 
   return matches;

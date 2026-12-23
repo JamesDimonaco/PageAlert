@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { matchPageSegments, productExcerpt, segmentPage } from "@prowl/shared";
+import { entryPrices, matchPageSegments, productExcerpt, segmentPage } from "@prowl/shared";
 import { PAGE_NOT_FOUND } from "@prowl/shared";
 import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/scraper.js";
 import { MAX_URL_LENGTH } from "../utils/url-validation.js";
@@ -125,6 +125,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       accessible: true,
       contentHash: hashContent(text),
       candidates,
+      entryPrices: entryPrices(text),
       // Unmatched, the whole page is the trigger: a read on every change beats a silent alert.
       product: product && { ...product, hash: hashContent(product.matched ? product.excerpt : text) },
       // Listing entries on the page, not just the matching ones — this is the

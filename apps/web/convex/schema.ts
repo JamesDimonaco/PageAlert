@@ -109,6 +109,16 @@ export default defineSchema({
     // The price each seen entry last showed, where it showed one. A seen entry
     // that has not alerted is judged again when its price changes.
     candidatePrices: v.optional(v.array(v.object({ key: v.string(), price: v.number() }))),
+    // What routine checks have learned about the listings since `schema` was
+    // last read from the page. The monitor page shows the two together: see
+    // currentItems in @prowl/shared. A new schema clears it.
+    freshReads: v.optional(v.array(v.object({
+      key: v.string(),
+      price: v.optional(v.number()),
+      inStock: v.optional(v.union(v.boolean(), v.null())),
+      text: v.optional(v.string()),
+      found: v.optional(v.object({ title: v.string(), url: v.string(), currency: v.optional(v.string()) })),
+    }))),
     // Entries judged sold out while the prompt asks for stock, by a quick
     // check or an AI read. The quick check judges a few again each time, so a
     // restock still alerts. Oldest turn first: see MAX_SOLD_OUT_RECHECKS.
@@ -279,6 +289,7 @@ export default defineSchema({
         newPrice: v.number(),
         change: v.number(),
         changePercent: v.number(),
+        currency: v.optional(v.string()),
       })),
       summary: v.string(),
     })),

@@ -342,6 +342,7 @@ export async function saveScanResultForUser(
   const now = Date.now();
   await ctx.db.patch(id, {
     schema,
+    freshReads: undefined,
     contentFingerprint,
     status: monitor.pauseAfterScan ? "paused" : "active",
     pauseAfterScan: undefined,
@@ -678,6 +679,7 @@ export async function updateMonitorForUser(
   if (next) validateAlertOn(next);
   const urlChanged = fields.url !== undefined && fields.url.trim() !== existing.url;
   if (urlChanged) {
+    updates.freshReads = undefined;
     updates.pageEntries = undefined;
     updates.wrongPageSince = undefined;
     updates.lastSeen = undefined;
@@ -946,6 +948,37 @@ export const getResults = query({
  * rather than written into the schema, which would mix two different views of
  * the page.
  */
+/** Rows are changes, not checks, so this is a long history. */
+const MAX_PRICE_CHANGES = 200;
+
+/**
+ * The prices a product monitor has read, oldest first and in minor units.
+ * One currency only: a page that switched to dollars did not drop its price.
+ */
+export const priceHistory = query({
+  args: { monitorId: v.id("monitors") },
+  handler: async (ctx, { monitorId }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    const monitor = await ctx.db.get(monitorId);
+    if (!monitor || monitor.userId !== identity.subject) return null;
+    const newest = await ctx.db
+      .query("priceReads")
+      .withIndex("by_monitorId", (q) => q.eq("monitorId", monitorId))
+      .order("desc")
+      .take(MAX_PRICE_CHANGES);
+    if (newest.length === 0) return null;
+    const { currency } = newest[0]!;
+    return {
+      currency,
+      changes: newest
+        .filter((row) => row.currency === currency)
+        .reverse()
+        .map(({ price, readAt }) => ({ price, readAt })),
+    };
+  },
+});
+
 /** Checks looked back through for verdicts. Enough to outlast a quiet spell without paging history. */
 const SCORE_LOOKBACK_RESULTS = 20;
 
