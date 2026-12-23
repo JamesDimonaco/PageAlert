@@ -247,7 +247,7 @@ export default function PcPartsPage() {
               <h2 className="text-2xl font-bold tracking-tight sm:text-3xl">What the first scan finds</h2>
               <p className="mt-3 leading-relaxed text-muted-foreground">
                 We ran three more templates on {formatDay(SCAN_EXAMPLES[0]!.scanned)}. These are the results PageAlert
-                returned. Nothing matched that day. No graphics card or memory kit in stock was under its target. A
+                returned. Nothing matched that day. No graphics card or 32GB memory kit in stock was under its target. A
                 monitor waits for the day one is.
               </p>
             </div>
