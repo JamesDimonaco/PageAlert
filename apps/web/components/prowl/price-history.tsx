@@ -93,14 +93,6 @@ export function PriceChart({
             className="fill-none stroke-primary" strokeWidth={2} strokeLinejoin="round" vectorEffect="non-scaling-stroke"
           />
         </svg>
-        {targetY !== null && (
-          <span
-            className="absolute left-0 -translate-y-full rounded bg-card pr-1.5 text-xs text-muted-foreground"
-            style={{ top: `${(targetY / SIZE.height) * 100}%` }}
-          >
-            Your price {money(target!)}
-          </span>
-        )}
         <span
           className={`absolute h-2.5 w-2.5 -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-card ${atTarget ? "bg-success" : "bg-primary"}`}
           style={{
@@ -111,6 +103,12 @@ export function PriceChart({
       </div>
       <div className="mt-1.5 flex justify-between text-xs text-muted-foreground" aria-hidden="true">
         <span>{day(changes[0]!.readAt)}</span>
+        {target !== undefined && (
+          <span className="flex items-center gap-1.5 tabular-nums">
+            <span className="w-4 border-t border-dashed border-muted-foreground" />
+            Your price {money(target)}
+          </span>
+        )}
         <span>Now</span>
       </div>
       <ul className="sr-only">

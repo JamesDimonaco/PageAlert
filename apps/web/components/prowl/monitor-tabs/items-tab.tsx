@@ -408,7 +408,7 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
             >
               <div className="flex-1 min-w-0 flex items-center gap-2">
                 {isMatch && <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />}
-                {score != null && (
+                {score != null && !ruledOut && (
                   <Badge variant="outline" className={`text-xs shrink-0 ${confidenceStyle(score)}`}>
                     {MATCH_CONFIDENCE_LABEL[matchConfidence(score)]}
                   </Badge>

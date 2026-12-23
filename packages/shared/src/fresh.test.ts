@@ -117,6 +117,21 @@ describe("a page about one product", () => {
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ title: "RTX 5080 Triple Fan", price: 1449 });
   });
+
+  // Another listing's price would otherwise land on the product being watched.
+  it("does not put it on the product when the page lists others too", () => {
+    const { reads } = readFresh({ ...page, schema }, { entries: [], judged: [{ ...judged("other"), title: "RTX 5080 White" }] });
+    const items = currentItems({ ...page, schema, freshReads: reads });
+    expect(items.map((i) => i.price)).toEqual([1679, 1599, 1449]);
+  });
+});
+
+// Each one keeps page text on the monitor row, and Convex rejects a row over 1 MB.
+it("keeps the newest 100 listings found since the last full read", () => {
+  const found = Array.from({ length: 101 }, (_, i) => judged(`new-${i}`, { title: `Card ${i}` }));
+  const { reads } = readFresh(monitor, { entries: [], judged: found });
+  expect(reads).toHaveLength(100);
+  expect(reads[0]!.found!.title).toBe("Card 1");
 });
 
 it("leaves a monitor with no fresh reads as the last full read left it", () => {
