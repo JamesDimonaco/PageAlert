@@ -17,7 +17,7 @@ export function HeroCTA() {
   // text-link below points to the strongest signed-out demo we have
   // (/try/example) instead of an in-page anchor. See PROWL-038 Phase 5.
   return (
-    <div className="mt-12 flex flex-col items-center gap-3">
+    <div className="mt-8 flex flex-col items-start gap-3">
       <Link
         href={ctaHref}
         onClick={() => trackEvent("homepage_cta_clicked", { cta: "primary_signup" })}
@@ -34,7 +34,7 @@ export function HeroCTA() {
         onClick={() => trackEvent("homepage_cta_clicked", { cta: "example_link_hero" })}
         className="text-sm text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4 decoration-muted-foreground/30 hover:decoration-foreground"
       >
-        Or see a real example first &rarr;
+        Or see a sample monitor first &rarr;
       </Link>
     </div>
   );
