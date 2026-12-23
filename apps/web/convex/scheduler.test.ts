@@ -5,7 +5,7 @@ import schema from "./schema";
 import { api, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
 import type { Doc } from "./_generated/dataModel";
-import { applyMatchConditions, currentItems, stockNotShownNote, type ExtractedItem, type MatchConditions } from "@prowl/shared";
+import { applyMatchConditions, canonicalUrl, currentItems, stockNotShownNote, type ExtractedItem, type MatchConditions } from "@prowl/shared";
 
 const modules = import.meta.glob("./**/*.*s");
 const betterAuthModules = import.meta.glob("./betterAuth/**/*.*s");
@@ -1955,6 +1955,18 @@ describe("the monitor page after a routine check", () => {
       { url: CARD.url, freshReads: [], alertOn: { priceDrop: true }, lastSeen: { inStock: true, price: 189900, currency: "GBP" } }
     );
     expect((await check()).items).toMatchObject([{ price: 1679, inStock: false }]);
+  });
+
+  // A read that failed, or scored it low, is no reason to call it a match.
+  test("a product the AI ruled out is a match again only once a read says so", async () => {
+    const page = (hash: string, score: number) => ({
+      candidates: [], product: { matched: true, excerpt: "RTX 5080", hash }, score, stock: { inStock: true, price: 144900, currency: "GBP" },
+    });
+    const { check } = await gpuListing([page("a", 20), page("b", 92)], {
+      url: CARD.url, alertOn: { priceDrop: true }, freshReads: [{ key: canonicalUrl(CARD.url), turnedDown: true }],
+    });
+    expect((await check()).matches).toEqual([]);
+    expect((await check()).matches).toHaveLength(1);
   });
 
   test("the next full read replaces what the checks read", async () => {

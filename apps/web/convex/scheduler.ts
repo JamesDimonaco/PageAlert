@@ -1613,6 +1613,7 @@ async function readProduct(
     monitorId: monitor._id,
     url: monitor.url,
     productFingerprint: product.hash,
+    matched: scored !== undefined && scored.matchScore !== null && alertsOnScore(scored.matchScore),
     ...(scored?.stock ?? { inStock: null, price: null, currency: null }),
   });
   return change;
@@ -1835,6 +1836,8 @@ export const recordProductRead = internalMutation({
     inStock: v.union(v.boolean(), v.null()),
     price: v.union(v.number(), v.null()),
     currency: v.union(v.string(), v.null()),
+    /** The AI scored the product as a match. */
+    matched: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<{ alerts: ProductAlert[]; change?: PriceChange }> => {
     const monitor = await ctx.db.get(args.monitorId);
@@ -1945,6 +1948,7 @@ export const recordProductRead = internalMutation({
       freshReads: withProductRead(monitor, {
         ...(accepted ? { price: newPrice, currency } : {}),
         ...(args.inStock !== null ? { inStock: args.inStock } : {}),
+        matched: args.matched,
       }),
       // A held price or currency needs a confirming read. Keeping the old
       // fingerprint makes the next check read again, even if the page has not

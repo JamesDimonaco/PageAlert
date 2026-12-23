@@ -59,8 +59,10 @@ interface PriceHit {
   old: boolean;
   /** A deposit, a fee, or what a free extra is worth. */
   fee: boolean;
-  /** Follows "Save" or "Savings", which can also be a badge above the price. */
+  /** "Save £230". */
   saving: boolean;
+  /** Follows "Savings", which can also be a badge above the price. */
+  underSavings: boolean;
 }
 
 const SYMBOL_CODES: Record<string, string> = { "£": "GBP", "€": "EUR" };
@@ -73,7 +75,8 @@ const OLD_BEFORE = /(?:was|rrp)\s*(?:of|from)?\s*:?\s*$/i;
 const FEE_BEFORE = /(?:deposit|upfront|\bfee|included \(|initial (?:payment|rental))\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*$/i;
 /** "£288 holding fee", but not the £1,449 in "£1,449 Deposit £100". */
 const FEE_AFTER = /^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*[$£€])/i;
-const SAVING_BEFORE = /(?:save|savings?)\s*:?\s*$/i;
+const SAVE_BEFORE = /save\s*:?\s*$/i;
+const SAVINGS_BEFORE = /savings?\s*:?\s*$/i;
 /** Enough text either side of a price for the patterns above. */
 const ASIDE_WINDOW = 48;
 
@@ -96,7 +99,8 @@ function findPriceHits(text: string): PriceHit[] {
       recurring: RECURRING_AFTER.test(after),
       old: OLD_BEFORE.test(before),
       fee: FEE_AFTER.test(after) || FEE_BEFORE.test(before),
-      saving: SAVING_BEFORE.test(before),
+      saving: SAVE_BEFORE.test(before),
+      underSavings: SAVINGS_BEFORE.test(before),
     });
   }
   return hits;
@@ -223,19 +227,22 @@ function pricesByEntry(text: string, marks: LinkMark[]): PriceHit[][] {
 function costsOf(all: PriceHit[]): Set<PriceHit> {
   const cents = (value: number) => Math.round(value * 100);
   const highest = all.reduce((max, hit) => Math.max(max, hit.value), 0);
-  const firstPrice = all.find((hit) => !hit.old);
-  const others = new Set(all.filter((hit) => hit !== firstPrice).map((hit) => cents(hit.value)));
+  const printed = new Set(all.filter((hit) => !hit.saving).map((hit) => cents(hit.value)));
   // "Black Friday Savings £1,449 £1,679" is a badge above the price. A real
-  // saving is small, or comes after the price, or is the gap between two prices.
-  const isSaving = (hit: PriceHit) =>
-    hit.saving &&
-    (hit.value < highest / 2 || hit !== firstPrice || all.some((other) => others.has(cents(other.value) - cents(hit.value))));
+  // saving is small, or is what the highest price less another comes to.
+  const isSaving = (hit: PriceHit) => {
+    if (!hit.underSavings) return hit.saving;
+    const rest = cents(highest) - cents(hit.value);
+    return hit.value < highest / 2 || (rest !== cents(hit.value) && printed.has(rest));
+  };
 
   const charges = all.filter((hit) => !hit.fee && !isSaving(hit));
   const highestOneOff = charges.reduce((max, hit) => (hit.recurring ? max : Math.max(max, hit.value)), 0);
-  // A payment is less than the price it pays off. A rent, alone or beside a
-  // smaller charge, is itself the price.
-  return new Set(charges.filter((hit) => !hit.old && !(hit.recurring && highestOneOff > hit.value)));
+  const firstOneOff = charges.find((hit) => !hit.recurring)?.at ?? Infinity;
+  // A payment is less than the price it pays off, and a subscription is
+  // offered after the price. A rent comes first, or alone, and is the price.
+  const isExtra = (hit: PriceHit) => hit.recurring && (highestOneOff > hit.value || hit.at > firstOneOff);
+  return new Set(charges.filter((hit) => !hit.old && !isExtra(hit)));
 }
 
 export interface EntryPrices {

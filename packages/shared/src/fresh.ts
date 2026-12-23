@@ -98,10 +98,13 @@ export function currentItems(monitor: MonitorItems): ExtractedItem[] {
   return [...known, ...found];
 }
 
-/** Add a product monitor's own read of its product. Price is in minor units; anything absent was not read. */
+/**
+ * Add a product monitor's own read of its product. Price is in minor units;
+ * anything absent was not read. `matched` says the AI passed the product.
+ */
 export function withProductRead(
   monitor: MonitorItems,
-  read: { price?: number; currency?: string; inStock?: boolean }
+  read: { price?: number; currency?: string; inStock?: boolean; matched?: boolean }
 ): FreshRead[] {
   const reads = readsOf(monitor);
   const product = productItem(monitor.schema, monitor.url);
@@ -111,8 +114,8 @@ export function withProductRead(
   const next: FreshRead = {
     ...reads.find((r) => r.key === key),
     key,
-    // The product's text has changed since the AI said no, and nothing else asks it again.
-    turnedDown: undefined,
+    // Nothing else asks the AI about this product again.
+    ...(read.matched ? { turnedDown: undefined } : {}),
     ...(price !== null ? { price, currency: read.currency } : {}),
     ...(read.inStock !== undefined ? { inStock: read.inStock } : {}),
   };
