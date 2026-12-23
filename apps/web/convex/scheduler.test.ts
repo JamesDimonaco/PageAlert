@@ -5,7 +5,7 @@ import schema from "./schema";
 import { api, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
 import type { Doc } from "./_generated/dataModel";
-import { stockNotShownNote } from "@prowl/shared";
+import { applyMatchConditions, currentItems, stockNotShownNote, type ExtractedItem, type MatchConditions } from "@prowl/shared";
 
 const modules = import.meta.glob("./**/*.*s");
 const betterAuthModules = import.meta.glob("./betterAuth/**/*.*s");
@@ -1837,3 +1837,81 @@ describe("a scheduler that cannot keep up", () => {
   });
 });
 
+
+// The alert said £1,449. The monitor page behind it still said £1,679 and
+// "none match yet", for up to the 14 days between full reads.
+describe("the monitor page after a routine check", () => {
+  const CARD = { title: "RTX 5080 Triple Fan", url: "https://shop.test/p/triple" };
+  const card = (price: number): Offer => ({ ...CARD, price, snippet: `£${price}` });
+
+  async function gpuListing(checks: { candidates: Offer[]; entryPrices?: { url: string; prices: number[] }[] }[], seed: Partial<Doc<"monitors">> = {}) {
+    vi.stubEnv("SCRAPER_URL", "https://scraper.test");
+    vi.stubEnv("SCRAPER_API_KEY", "key");
+    let n = 0;
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      if (url.endsWith("/api/quick-check")) {
+        const page = checks[n++]!;
+        return Response.json({ accessible: true, contentHash: `page-${n}`, totalEntries: 6, ...page });
+      }
+      if (url.endsWith("/api/score")) {
+        const { candidates } = JSON.parse(String(init?.body)) as { candidates: Offer[] };
+        return Response.json({ scored: candidates.map((c) => ({ ...c, matchScore: 92, matchReason: "" })) });
+      }
+      return new Response("not mocked", { status: 500 });
+    });
+    const t = convexTest(schema, modules);
+    t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
+    const id = await t.run((ctx) =>
+      ctx.db.insert("monitors", {
+        userId: "user_1", name: "RTX 5080", url: "https://shop.test/rtx-5080", prompt: "RTX 5080 under £1,500", status: "active", checkInterval: "6h",
+        schema: { items: [{ ...CARD, price: 1679, currency: "GBP" }], matchConditions: { priceMax: 1500 } },
+        matchCount: 0, candidateKeys: [], matchedKeys: [], passedKeys: [], checkCount: 5, contentFingerprint: "page-0", pageEntries: 6,
+        lastAiExtractAt: Date.now(), createdAt: Date.now(), updatedAt: Date.now(), ...seed,
+      })
+    );
+    const check = async () => {
+      await t.run((ctx) => ctx.db.patch(id, { nextCheckAt: 0 }));
+      await t.action(internal.scheduler.runScheduledChecks, {});
+      const monitor = (await t.run((ctx) => ctx.db.get(id)))!;
+      const items = currentItems(monitor);
+      const { matchConditions } = monitor.schema as { matchConditions: MatchConditions };
+      return { monitor, items, matches: applyMatchConditions(items, matchConditions) as ExtractedItem[] };
+    };
+    const rows = () => t.run((ctx) => ctx.db.query("scrapeResults").withIndex("by_monitorId", (q) => q.eq("monitorId", id)).collect());
+    return { check, rows };
+  }
+
+  test("shows the rise, the dip that alerted, and records both in History", async () => {
+    const { check, rows } = await gpuListing([
+      { candidates: [], entryPrices: [{ url: CARD.url, prices: [1729] }] },
+      { candidates: [card(1449)], entryPrices: [{ url: CARD.url, prices: [1449] }] },
+    ]);
+    const rise = await check();
+    expect(rise.items[0]!.price).toBe(1729);
+    expect(rise.monitor.lastMatchAt).toBeUndefined();
+
+    const dip = await check();
+    expect(dip.monitor.lastMatchAt).toBeDefined();
+    expect(dip.matches).toMatchObject([{ title: CARD.title, price: 1449 }]);
+
+    const [first, second] = await rows();
+    expect(first!.changes?.priceChanges).toMatchObject([{ oldPrice: 1679, newPrice: 1729, currency: "GBP" }]);
+    expect(second!.changes?.priceChanges).toMatchObject([{ oldPrice: 1729, newPrice: 1449 }]);
+    // The email reads the match's own currency.
+    expect(second!.matches[0]).toMatchObject({ currency: "GBP" });
+  });
+
+  // The scraper and Convex deploy in no fixed order.
+  test("still shows an alerted dip when the scraper sends no entry prices", async () => {
+    const { check } = await gpuListing([{ candidates: [card(1449)] }]);
+    expect((await check()).matches).toMatchObject([{ price: 1449 }]);
+  });
+
+  test("a consent wall's prices are not believed", async () => {
+    const { check } = await gpuListing(
+      [{ candidates: [], entryPrices: [{ url: CARD.url, prices: [5] }], totalEntries: 1 } as never],
+      { candidateKeys: ["shop.test/p/other"], pageEntries: 40 }
+    );
+    expect((await check()).items[0]!.price).toBe(1679);
+  });
+});

@@ -4,7 +4,18 @@ import { claimActivation } from "./monitors";
 import { internalAction, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import { formatMinorUnits, formatSmsPrice, isProductMonitor, productItem, stockNotShownNote, type ExtractedItem } from "@prowl/shared";
+import {
+  formatMinorUnits,
+  formatSmsPrice,
+  isProductMonitor,
+  listingCurrency,
+  productItem,
+  readFresh,
+  stockNotShownNote,
+  type ExtractedItem,
+  type JudgedEntry,
+  type PriceChange,
+} from "@prowl/shared";
 import { alertChannels, deliverAlert } from "./alerts";
 import { claimSlot } from "./admin";
 import {
@@ -96,7 +107,7 @@ function detectChanges(previousItems: Record<string, unknown>[], currentItems: R
   const added = currentItems.filter((i) => !prevByTitle.has(getTitle(i)));
   const removed = previousItems.filter((i) => !currByTitle.has(getTitle(i)));
 
-  const priceChanges: { title: string; oldPrice: number; newPrice: number; change: number; changePercent: number }[] = [];
+  const priceChanges: PriceChange[] = [];
   for (const [titleKey, currItem] of currByTitle) {
     const prevItem = prevByTitle.get(titleKey);
     if (!prevItem) continue;
@@ -108,10 +119,15 @@ function detectChanges(previousItems: Record<string, unknown>[], currentItems: R
         title: String(currItem.title ?? ""),
         oldPrice: pp, newPrice: cp, change,
         changePercent: pp !== 0 ? Math.round((change / pp) * 1000) / 10 : 0,
+        ...(typeof currItem.currency === "string" ? { currency: currItem.currency } : {}),
       });
     }
   }
 
+  return summarizeChanges(added, removed, priceChanges);
+}
+
+function summarizeChanges(added: ItemLike[], removed: ItemLike[], priceChanges: PriceChange[]) {
   const parts: string[] = [];
   if (added.length > 0) parts.push(`${added.length} new`);
   if (removed.length > 0) parts.push(`${removed.length} removed`);
@@ -292,6 +308,8 @@ export const recordCheckResult = internalMutation({
     // Every entry the keyword filter picked this check, judged or not.
     candidateKeys: v.optional(v.array(v.string())),
     candidatePrices: v.optional(v.array(v.object({ key: v.string(), price: v.number() }))),
+    /** Every priced listing on the page, from a quick check. */
+    entryPrices: v.optional(v.array(v.object({ url: v.string(), prices: v.array(v.number()) }))),
     soldOutKeys: v.optional(v.array(v.string())),
     soldOutTextHashes: v.optional(v.array(v.string())),
     // Entries judged on this check, verdict included. Kept apart from `items`,
@@ -468,6 +486,7 @@ export const recordCheckResult = internalMutation({
 
     if (args.schema) {
       updates.schema = args.schema;
+      updates.freshReads = undefined;
     }
 
     // A full read records no price or stock: only a quick check's product read
@@ -572,6 +591,15 @@ export const recordCheckResult = internalMutation({
       updates.lastMatchAt = now;
     }
 
+    // A quick check's prices and matches, so the monitor page agrees with the
+    // alert. Not from a held read: that was the wrong page.
+    const judged = (args.scoredCandidates ?? []) as ScoredCandidate[];
+    const fresh =
+      !args.schema && !held && (args.entryPrices || judged.length > 0)
+        ? readFresh(monitor, { entries: args.entryPrices ?? [], judged: judgedEntries(judged, args.matches as Record<string, unknown>[]) })
+        : null;
+    if (fresh) updates.freshReads = fresh.reads;
+
     await ctx.db.patch(args.monitorId, updates);
 
     // Unchanged page: monitor bookkeeping is done, skip the scrapeResults
@@ -579,7 +607,7 @@ export const recordCheckResult = internalMutation({
     if (args.unchanged) return { parked: false, parkReason: null, newMatchKeys: [] as string[], resultId: null };
 
     // Compute changes from the previous scrape result
-    let changes;
+    let changes = fresh ? summarizeChanges(fresh.added, [], fresh.priceChanges) : undefined;
     if (args.items && args.items.length > 0) {
       const prevResult = await ctx.db
         .query("scrapeResults")
@@ -1137,6 +1165,20 @@ type ScoredCandidate = QuickCheckCandidate & {
   stock?: { inStock: boolean | null; price: number | null; currency: string | null };
 };
 
+/** What readFresh needs from the entries a check judged and those it alerted on. */
+function judgedEntries(scored: ScoredCandidate[], matches: Record<string, unknown>[]): JudgedEntry[] {
+  const matched = new Set(matches.map(matchKey));
+  return scored.map((c) => ({
+    title: c.title,
+    url: c.url,
+    price: c.price,
+    snippet: c.snippet,
+    matched: matched.has(matchKey(c)),
+    ...(c.stock ? { inStock: c.stock.inStock } : {}),
+    currency: c.stock?.currency,
+  }));
+}
+
 /**
  * Entries on the page now that the AI passed, leaving out any read as sold
  * out. The count the user sees, so never the keyword filter's hits.
@@ -1378,6 +1420,7 @@ async function runQuickCheck(
       contentFingerprint: contentHash,
       candidateKeys: seenAfterCheck,
       candidatePrices: pricesAfterCheck(new Set()),
+      entryPrices: result.entryPrices,
       usedProxy: useProxy,
     });
     console.log(`[scheduler] Quick check ${monitor._id}: ${visible.length} candidate(s), none new`);
@@ -1401,11 +1444,17 @@ async function runQuickCheck(
   const unjudged = new Set(
     asksStock ? scored.filter((c) => c.matchScore === null && unseenKeys.has(matchKey(c))).map(matchKey) : []
   );
+  const currency = listingCurrency(monitor.schema);
   // Carries the stock read the way a full read's items do, so the alert can
   // say when stock was asked for and not shown.
   const matches = scored
     .filter((c) => alertsOnScore(c.matchScore) && !soldOutStill(c) && !unjudged.has(matchKey(c)) && !repricedUnjudged.has(matchKey(c)))
-    .map((c) => (asksStock ? { ...c, inStock: c.stock?.inStock ?? null } : c));
+    .map((c) => ({
+      ...c,
+      ...(asksStock ? { inStock: c.stock?.inStock ?? null } : {}),
+      // The check reads a number, so the alert's symbol comes from the last full read.
+      ...(currency ? { currency } : {}),
+    }));
   // Queued whatever it scored: the scorer marks an entry down for being sold
   // out when the prompt wants stock, so a low score cannot tell an unwanted
   // entry from a wanted one that is sold out.
@@ -1439,6 +1488,7 @@ async function runQuickCheck(
     contentFingerprint: contentHash,
     candidateKeys: seenAfterCheck.filter((k) => !unjudged.has(k)),
     candidatePrices: pricesAfterCheck(repricedLater),
+    entryPrices: result.entryPrices,
     // Left alone while a stock alert covers the restock, so the queue is
     // still there if that alert is turned off.
     ...(asksStock && !stockAlerted ? { soldOutKeys, soldOutTextHashes } : {}),

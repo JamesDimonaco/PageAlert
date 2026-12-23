@@ -25,6 +25,7 @@ import {
 } from "lucide-react";
 import type { Doc } from "@/convex/_generated/dataModel";
 import { timeAgo } from "@/lib/time";
+import { formatPrice } from "@/lib/format";
 
 interface HistoryTabProps {
   results: Doc<"scrapeResults">[];
@@ -32,6 +33,11 @@ interface HistoryTabProps {
 
 function formatDate(timestamp: number): string {
   return new Date(timestamp).toLocaleString();
+}
+
+/** Rows from before the currency was recorded show the number alone, not dollars. */
+function priceIn(amount: number, currency: unknown): string | null {
+  return currency ? formatPrice(amount, currency) : amount.toLocaleString("en-US");
 }
 
 type FilterType = "all" | "matches" | "changes" | "errors";
@@ -213,7 +219,7 @@ export function HistoryTab({ results }: HistoryTabProps) {
                                       <span className="font-medium">{String((item as Record<string, unknown>).title ?? "")}</span>
                                       {(item as Record<string, unknown>).price != null && (
                                         <span className="ml-2 text-muted-foreground">
-                                          ${Number((item as Record<string, unknown>).price).toLocaleString()}
+                                          {priceIn(Number((item as Record<string, unknown>).price), (item as Record<string, unknown>).currency)}
                                         </span>
                                       )}
                                     </div>
@@ -265,8 +271,8 @@ export function HistoryTab({ results }: HistoryTabProps) {
                                     <div key={i} className="rounded bg-background/50 border border-border px-3 py-2 text-xs flex flex-col sm:flex-row sm:items-center justify-between gap-1 sm:gap-2">
                                       <span className="font-medium break-words sm:truncate sm:max-w-xs">{pc.title}</span>
                                       <div className="flex items-center gap-2 shrink-0">
-                                        <span className="text-muted-foreground line-through">${pc.oldPrice.toLocaleString()}</span>
-                                        <span className="font-semibold">${pc.newPrice.toLocaleString()}</span>
+                                        <span className="text-muted-foreground line-through">{priceIn(pc.oldPrice, pc.currency)}</span>
+                                        <span className="font-semibold">{priceIn(pc.newPrice, pc.currency)}</span>
                                         <span className={`font-semibold ${pc.change < 0 ? "text-success" : "text-destructive"}`}>
                                           {pc.change < 0 ? (
                                             <span className="flex items-center gap-0.5">

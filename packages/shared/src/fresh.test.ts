@@ -1,0 +1,125 @@
+import { describe, expect, it } from "vitest";
+import { applyMatchConditions } from "./match";
+import { currentItems, readFresh, type FreshRead } from "./fresh";
+import type { ExtractionSchema } from "./types";
+
+const LIST = "https://shop.test/rtx-5080";
+const url = (id: string) => `https://shop.test/p/${id}`;
+
+const schema: ExtractionSchema = {
+  fields: {},
+  items: [
+    { title: "RTX 5080 Triple Fan", url: url("triple"), price: 1679, currency: "GBP" },
+    { title: "RTX 5080 Twin Fan", url: url("twin"), price: 1599, currency: "GBP" },
+  ],
+  matchConditions: { priceMax: 1500 },
+};
+const monitor = { schema, url: LIST };
+
+const judged = (id: string, over: Partial<Parameters<typeof readFresh>[1]["judged"][number]> = {}) => ({
+  title: "RTX 5080 Triple Fan",
+  url: url(id),
+  price: 1449,
+  snippet: `[RTX 5080 Triple Fan](${url(id)}) £1,449`,
+  matched: true,
+  ...over,
+});
+const titles = (reads: FreshRead[]) =>
+  applyMatchConditions(currentItems({ ...monitor, freshReads: reads }), schema.matchConditions).map((i) => i.title);
+
+describe("what a routine check learns reaches the monitor page", () => {
+  // The alert said £1,449 and the page behind it said "none match yet".
+  it("shows an alerted dip at its new price, as a match", () => {
+    const { reads, priceChanges } = readFresh(monitor, { entries: [], judged: [judged("triple")] });
+    expect(currentItems({ ...monitor, freshReads: reads })[0]).toMatchObject({ price: 1449, currency: "GBP" });
+    expect(titles(reads)).toEqual(["RTX 5080 Triple Fan"]);
+    expect(priceChanges).toEqual([
+      { title: "RTX 5080 Triple Fan", oldPrice: 1679, newPrice: 1449, change: -230, changePercent: -13.7, currency: "GBP" },
+    ]);
+  });
+
+  it("shows a rise that is still over the limit, which no alert covers", () => {
+    const { reads, priceChanges } = readFresh(monitor, { entries: [{ url: url("triple"), prices: [1729] }], judged: [] });
+    expect(currentItems({ ...monitor, freshReads: reads })[0]!.price).toBe(1729);
+    expect(priceChanges.map((c) => c.newPrice)).toEqual([1729]);
+  });
+
+  it("stops showing a match once its price climbs back", () => {
+    const dip = readFresh(monitor, { entries: [], judged: [judged("triple")] }).reads;
+    const back = readFresh({ ...monitor, freshReads: dip }, { entries: [{ url: url("triple"), prices: [1679] }], judged: [] });
+    expect(titles(back.reads)).toEqual([]);
+    expect(back.priceChanges).toMatchObject([{ oldPrice: 1449, newPrice: 1679 }]);
+  });
+
+  it("reports a price change once, not on every check after it", () => {
+    const { reads } = readFresh(monitor, { entries: [{ url: url("twin"), prices: [1559] }], judged: [] });
+    expect(readFresh({ ...monitor, freshReads: reads }, { entries: [{ url: url("twin"), prices: [1559] }], judged: [] }).priceChanges).toEqual([]);
+  });
+
+  // "£1,599 or £49 a month": guessing would put a finance payment on screen.
+  it("keeps the known price when the entry still shows it, or shows several others", () => {
+    for (const prices of [[1599, 49], [1550, 49], []]) {
+      const { reads } = readFresh(monitor, { entries: [{ url: url("twin"), prices }], judged: [] });
+      expect(currentItems({ ...monitor, freshReads: reads })[1]!.price).toBe(1599);
+    }
+  });
+
+  it("joins a listing whose link is re-stamped on every request", () => {
+    const { reads } = readFresh(monitor, { entries: [{ url: `${url("twin")}?utm_source=x`, prices: [1559] }], judged: [] });
+    expect(currentItems({ ...monitor, freshReads: reads })[1]!.price).toBe(1559);
+  });
+
+  it("adds an alerted listing the last full read never saw", () => {
+    const { reads, added } = readFresh(monitor, { entries: [], judged: [judged("new", { title: "RTX 5080 White" })] });
+    const items = currentItems({ ...monitor, freshReads: reads });
+    expect(items).toHaveLength(3);
+    expect(items[2]).toMatchObject({ title: "RTX 5080 White", url: url("new"), price: 1449, currency: "GBP" });
+    expect(added.map((i) => i.title)).toEqual(["RTX 5080 White"]);
+    // Seen again it is not new, and its price still moves.
+    const next = readFresh({ ...monitor, freshReads: reads }, { entries: [{ url: url("new"), prices: [1399] }], judged: [] });
+    expect(next.added).toEqual([]);
+    expect(currentItems({ ...monitor, freshReads: next.reads })[2]!.price).toBe(1399);
+  });
+
+  // The keyword was on the page but not in the AI's own words for the item.
+  it("matches on the words the check matched on", () => {
+    const strict = { ...schema, matchConditions: { priceMax: 1500, mustInclude: ["16gb"] } };
+    const { reads } = readFresh({ ...monitor, schema: strict }, { entries: [], judged: [judged("triple", { snippet: "RTX 5080 16GB £1,449" })] });
+    const items = currentItems({ url: LIST, schema: strict, freshReads: reads });
+    expect(applyMatchConditions(items, strict.matchConditions)).toHaveLength(1);
+  });
+
+  it("does not add an entry that was judged and turned down", () => {
+    const { reads } = readFresh(monitor, { entries: [], judged: [judged("cable", { matched: false })] });
+    expect(currentItems({ ...monitor, freshReads: reads })).toHaveLength(2);
+  });
+
+  it("shows stock the check read, and clears an old sold-out on a match", () => {
+    const sold = readFresh(monitor, { entries: [], judged: [judged("triple", { matched: false, inStock: false })] }).reads;
+    expect(currentItems({ ...monitor, freshReads: sold })[0]!.inStock).toBe(false);
+    const back = readFresh({ ...monitor, freshReads: sold }, { entries: [], judged: [judged("triple", { inStock: null })] }).reads;
+    expect(currentItems({ ...monitor, freshReads: back })[0]!.inStock).toBeNull();
+  });
+});
+
+describe("a page about one product", () => {
+  const page = { url: url("triple"), schema: { ...schema, items: [schema.items[0]!] } };
+
+  it("shows the product read's price and stock", () => {
+    const [item] = currentItems({ ...page, lastSeen: { price: 144900, currency: "GBP", inStock: false } });
+    expect(item).toMatchObject({ price: 1449, currency: "GBP", inStock: false });
+  });
+
+  // The page's price can sit under a link that is not the product's own.
+  it("puts an alerted price on the product, not on a new row", () => {
+    const { reads } = readFresh(page, { entries: [], judged: [{ ...judged("menu"), title: "Skip to content" }] });
+    const items = currentItems({ ...page, freshReads: reads });
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ title: "RTX 5080 Triple Fan", price: 1449 });
+  });
+});
+
+it("leaves a monitor with no fresh reads as the last full read left it", () => {
+  expect(currentItems(monitor)).toEqual(schema.items);
+  expect(currentItems({ url: LIST })).toEqual([]);
+});

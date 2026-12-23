@@ -78,7 +78,7 @@ export function findPrices(text: string): number[] {
  * link text to "A Light in the ...". An include that fires on an unrelated
  * slug only promotes the entry to being judged, and the judge drops it.
  */
-function withoutLinkTargets(text: string): string {
+export function withoutLinkTargets(text: string): string {
   return text.replace(/\]\((https?:\/\/[^)\s]+)\)/g, "]").toLowerCase();
 }
 
@@ -156,6 +156,27 @@ function pricesByEntry(text: string, marks: LinkMark[]): number[][] {
     if (owner >= 0) perEntry[owner]!.push(hit.value);
   }
   return perEntry;
+}
+
+export interface EntryPrices {
+  url: string;
+  prices: number[];
+}
+
+/**
+ * Every priced listing on the page with its distinct prices, whatever the
+ * user's range. matchPageSegments only returns those in range, which cannot
+ * say that a listing went from £1,679 to £1,729.
+ */
+export function entryPrices(text: string): EntryPrices[] {
+  const marks = linkMarks(text);
+  const byUrl = new Map<string, Set<number>>();
+  pricesByEntry(text, marks).forEach((prices, i) => {
+    if (prices.length === 0) return;
+    const url = marks[i]!.url;
+    byUrl.set(url, new Set([...(byUrl.get(url) ?? []), ...prices]));
+  });
+  return [...byUrl].map(([url, prices]) => ({ url, prices: [...prices] }));
 }
 
 function inRange(price: number, c: MatchConditions): boolean {

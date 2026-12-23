@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyMatchConditions } from "./match";
-import { alertsOnScore, findPrices, matchPageSegments, segmentPage } from "./segment";
+import { alertsOnScore, entryPrices, findPrices, matchPageSegments, segmentPage } from "./segment";
 import { canonicalUrl } from "./url-identity";
 
 /**
@@ -223,5 +223,15 @@ describe("canonicalUrl", () => {
 
   it("keeps the path tail when ref sits mid-path", () => {
     expect(canonicalUrl("https://shop.test/a/ref=x/B0PRODUCT")).toBe("shop.test/a/B0PRODUCT");
+  });
+});
+
+describe("entryPrices", () => {
+  it("gives every listing's prices, in or out of anyone's range", () => {
+    const text = "[Menu](https://s.test/m)\n[Card A](https://s.test/a) £1,729 £49\n[Card B](https://s.test/b) £1,449";
+    expect(entryPrices(text)).toEqual([
+      { url: "https://s.test/a", prices: [1729, 49] },
+      { url: "https://s.test/b", prices: [1449] },
+    ]);
   });
 });

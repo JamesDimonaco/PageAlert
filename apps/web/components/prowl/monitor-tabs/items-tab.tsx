@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ExtractedItem, MatchConditions, ExtractionSchema } from "@prowl/shared";
+import { ruledOutReason } from "@/lib/ruled-out";
 import { applyMatchConditions, canonicalUrl, getItemKey, itemIdentity, MATCH_CONFIDENCE_LABEL, matchConfidence } from "@prowl/shared";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -392,6 +393,7 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
           const reason = judged?.matchReason ?? "";
           const verdict = feedback[identity];
           const origPrice = formatPrice(item.originalPrice, item.currency);
+          const ruledOut = isBlacklisted ? null : ruledOutReason(item, conditions);
 
           return (
             <div
@@ -424,6 +426,7 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
                 <p className="text-xs text-muted-foreground sm:hidden">{reason}</p>
               )}
               <div className="flex items-center gap-3 shrink-0 self-end sm:self-auto">
+                {ruledOut && <span className="text-xs text-muted-foreground">{ruledOut}</span>}
                 {price && (
                   <span className="font-semibold tabular-nums">{price}</span>
                 )}

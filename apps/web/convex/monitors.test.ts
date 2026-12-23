@@ -434,3 +434,21 @@ test("a rescan of someone else's monitor is refused and spends nothing", async (
   expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
   expect(await scansUsedBy(t)).toBe(0);
 });
+
+test("price history is the owner's own, oldest first, in the currency read last", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const stranger = await seedUser(t, "b@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run(async (ctx) => {
+    for (const [price, currency, readAt] of [[99900, "USD", 1], [167900, "GBP", 2], [144900, "GBP", 3]] as const) {
+      await ctx.db.insert("priceReads", { monitorId: id, price, currency, readAt });
+    }
+  });
+  // A dollar reading on a pound chart would draw a fall that never happened.
+  expect(await owner.query(api.monitors.priceHistory, { monitorId: id })).toEqual({
+    currency: "GBP",
+    changes: [{ price: 167900, readAt: 2 }, { price: 144900, readAt: 3 }],
+  });
+  expect(await stranger.query(api.monitors.priceHistory, { monitorId: id })).toBeNull();
+});
