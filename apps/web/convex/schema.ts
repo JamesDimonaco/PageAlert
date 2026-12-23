@@ -175,6 +175,9 @@ export default defineSchema({
     // it cannot tell a running scan from a stuck one.
     scanStartedAt: v.optional(v.number()),
     alertOn: v.optional(alertOnValidator),
+    // Nobody has chosen alerts, so the prompt sets them. Saving a choice
+    // clears it. Unset on monitors from before 23/12/2026.
+    alertsFollowPrompt: v.optional(v.boolean()),
     // The product as the last read saw it. A value the read could not make
     // out keeps the last known one. Price is in minor units of `currency`.
     lastSeen: v.optional(v.object({

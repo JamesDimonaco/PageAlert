@@ -33,7 +33,7 @@ export default function PricingPage() {
             <Link href="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
               Sign in
             </Link>
-            <Link href="/login" className={buttonVariants({ size: "sm", className: "gap-2" })}>
+            <Link href="/login?mode=signup" className={buttonVariants({ size: "sm", className: "gap-2" })}>
               Get started
               <ArrowRight className="h-4 w-4 hidden sm:inline" />
             </Link>
@@ -94,7 +94,7 @@ export default function PricingPage() {
                 ))}
               </ul>
               <Link
-                href="/login"
+                href="/login?mode=signup"
                 className={buttonVariants({
                   variant: plan.popular ? "default" : "outline",
                   className: `w-full mt-8 ${plan.popular ? "shadow-md shadow-primary/20" : ""}`,

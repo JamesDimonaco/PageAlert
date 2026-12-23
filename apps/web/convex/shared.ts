@@ -1,5 +1,5 @@
 import { ConvexError } from "convex/values";
-import { applyMatchConditions, canonicalUrl, DAY_MS, isProductMonitor, PAGE_NOT_FOUND, wantsProductAlerts, type ExtractedItem, type MatchConditions } from "@prowl/shared";
+import { alertsFromPrompt, applyMatchConditions, canonicalUrl, DAY_MS, isProductMonitor, PAGE_NOT_FOUND, productItem, wantsProductAlerts, type AlertChoices, type ExtractedItem, type MatchConditions } from "@prowl/shared";
 import type { Doc } from "./_generated/dataModel";
 
 export { MATCH_SCORE_THRESHOLD, alertsOnScore, matchConfidence, MATCH_CONFIDENCE_LABEL, canonicalUrl, wantsProductAlerts } from "@prowl/shared";
@@ -7,6 +7,20 @@ export { MATCH_SCORE_THRESHOLD, alertsOnScore, matchConfidence, MATCH_CONFIDENCE
 /** A product monitor whose owner wants a stock or price alert. */
 export function wantsProductRead(monitor: Pick<Doc<"monitors">, "alertOn" | "schema" | "groupId" | "url">): boolean {
   return wantsProductAlerts(monitor.alertOn) && isProductMonitor(monitor);
+}
+
+/** The alerts a monitor's prompt asks for, once its page is read as one product. */
+export function promptAlerts(monitor: Pick<Doc<"monitors">, "prompt" | "schema" | "url">): AlertChoices | undefined {
+  const product = productItem(monitor.schema, monitor.url);
+  if (!product) return undefined;
+  return alertsFromPrompt(monitor.prompt, typeof product.currency === "string" ? product.currency.toUpperCase() : undefined);
+}
+
+/** A monitor's alerts after a full read, which turns on what the prompt asks for unless alerts are set. */
+export function alertsAfterRead(
+  monitor: Pick<Doc<"monitors">, "alertOn" | "alertsFollowPrompt" | "prompt" | "schema" | "url">
+): AlertChoices | undefined {
+  return monitor.alertOn ?? (monitor.alertsFollowPrompt ? promptAlerts(monitor) : undefined);
 }
 
 /** After a product's first full read, how soon its first price and stock read runs. */

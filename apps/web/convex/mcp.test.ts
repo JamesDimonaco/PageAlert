@@ -394,7 +394,7 @@ test("an agent can set stock and price alerts, and is told when the page is not 
   expect((await t.mutation(api.mcp.updateMonitor, { apiKey: key, monitorId: product, alertOn: { backInStock: true } })).note).toBeUndefined();
 });
 
-test("create_monitor takes stock and price alerts, and guesses them from the prompt when left out", async () => {
+test("create_monitor takes stock and price alerts, and the first scan sets them from the prompt when left out", async () => {
   const t = setup();
   const { key } = await seedUser(t, "a@example.com");
   const given = await t.mutation(api.mcp.createMonitor, {
@@ -407,13 +407,19 @@ test("create_monitor takes stock and price alerts, and guesses them from the pro
     ...MONITOR,
     prompt: "The Noctua NH-L9a-AM5 is back in stock, under NZ$95.",
   });
+  const plain = await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR });
+  for (const id of [given, guessed, plain]) {
+    await t.mutation(api.mcp.saveScanResult, { apiKey: key, id, schema: { items: [{ title: "NH-L9a-AM5", currency: "NZD" }] }, matches: [] });
+  }
   expect((await t.run((ctx) => ctx.db.get(given)))?.alertOn).toEqual({ priceBelow: { amount: 9500, currency: "NZD" } });
   expect((await t.run((ctx) => ctx.db.get(guessed)))?.alertOn).toEqual({
     backInStock: true,
     priceBelow: { amount: 9500, currency: "NZD" },
   });
+  // Alerts the agent chose stay when it edits the prompt.
+  await t.mutation(api.mcp.updateMonitor, { apiKey: key, monitorId: given, prompt: "under NZ$80" });
+  expect((await t.run((ctx) => ctx.db.get(given)))?.alertOn).toEqual({ priceBelow: { amount: 9500, currency: "NZD" } });
   // A prompt with nothing to guess leaves alerts off, as before.
-  const plain = await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR });
   expect((await t.run((ctx) => ctx.db.get(plain)))?.alertOn).toBeUndefined();
 });
 

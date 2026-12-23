@@ -136,7 +136,7 @@ export default function LandingPage() {
                     ))}
                   </ul>
                   <Link
-                    href="/login"
+                    href="/login?mode=signup"
                     className={`mt-8 flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition-colors ${
                       plan.popular
                         ? "bg-primary text-primary-foreground shadow-md shadow-primary/20 hover:bg-primary/90"

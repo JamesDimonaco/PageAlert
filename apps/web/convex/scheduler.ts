@@ -56,6 +56,7 @@ import {
   alertsOnScore,
   canonicalUrl,
   PROXY_REPROBE_EVERY,
+  alertsAfterRead,
   wantsProductRead,
   FIRST_PRODUCT_READ_DELAY_MS,
   scanStuck,
@@ -509,7 +510,10 @@ export const recordCheckResult = internalMutation({
     // allows, once per product.
     // First full read only: a page that never yields a reading would
     // otherwise book an early check after every full read, forever.
-    if (args.aiExtracted && !monitor.lastAiExtractAt && monitor.lastSeen === undefined && wantsProductRead({ ...monitor, schema: args.schema ?? monitor.schema })) {
+    const read = { ...monitor, schema: args.schema ?? monitor.schema };
+    const alertOn = args.aiExtracted ? alertsAfterRead(read) : monitor.alertOn;
+    updates.alertOn = alertOn;
+    if (args.aiExtracted && !monitor.lastAiExtractAt && monitor.lastSeen === undefined && wantsProductRead({ ...read, alertOn })) {
       updates.nextCheckAt = now + FIRST_PRODUCT_READ_DELAY_MS;
     }
 
@@ -1909,11 +1913,13 @@ export const recordProductRead = internalMutation({
         }
         const price = { kind: "price" as const, oldPrice, newPrice, currency };
         const target = on.priceBelow;
+        // The scan judged the same prompt and has already sent the match.
+        const toldByScan = monitor.alertsFollowPrompt === true && monitor.matchCount > 0;
         if (on.priceDrop === true && oldPrice !== undefined && newPrice < oldPrice) {
           alerts.push({ ...price, reason: "drop" });
         } else if (target && target.currency !== currency) {
           console.warn(`[scheduler] ${monitor._id}: target is in ${target.currency} but the price read in ${currency}, not compared`);
-        } else if (target && newPrice <= target.amount && (oldPrice === undefined || oldPrice > target.amount)) {
+        } else if (target && newPrice <= target.amount && (oldPrice === undefined ? !toldByScan : oldPrice > target.amount)) {
           alerts.push({ ...price, reason: "below", target: target.amount });
         }
       }

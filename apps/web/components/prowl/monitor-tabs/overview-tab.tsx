@@ -608,10 +608,12 @@ function MonitorSettingsForm({
   const channels = editedChannels ?? explicitChannels ?? defaultChannels(configuredChannels) ?? ["email"];
   const channelsUnresolved = explicitChannels === undefined && configuredChannels === undefined;
   const singleProduct = isProductMonitor(monitor);
-  const [backInStock, setBackInStock] = useState(monitor.alertOn?.backInStock === true);
-  const savedTarget = monitor.alertOn?.priceBelow;
+  // As the form opened. A scan that sets alerts meanwhile must not make these fields look edited.
+  const [savedAlerts] = useState(monitor.alertOn);
+  const [backInStock, setBackInStock] = useState(savedAlerts?.backInStock === true);
+  const savedTarget = savedAlerts?.priceBelow;
   const [currency, setCurrency] = useState(savedTarget?.currency ?? productCurrency(monitor));
-  const savedChoice: PriceChoice = monitor.alertOn?.priceDrop
+  const savedChoice: PriceChoice = savedAlerts?.priceDrop
     ? "drop"
     : savedTarget !== undefined ? "below" : "off";
   const [priceChoice, setPriceChoice] = useState<PriceChoice>(savedChoice);
@@ -636,7 +638,7 @@ function MonitorSettingsForm({
       }
       const newTarget = fields.alertOn.priceBelow;
       if (
-        backInStock !== (monitor.alertOn?.backInStock === true) ||
+        backInStock !== (savedAlerts?.backInStock === true) ||
         priceChoice !== savedChoice ||
         (newTarget !== undefined && (newTarget.amount !== savedTarget?.amount || newTarget.currency !== savedTarget.currency))
       ) {

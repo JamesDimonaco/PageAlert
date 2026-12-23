@@ -1969,6 +1969,35 @@ describe("the monitor page after a routine check", () => {
     expect((await check()).matches).toHaveLength(1);
   });
 
+  // When the scan on the site fails, the scheduler makes the first full read.
+  test("the scheduler's first full read turns on the alerts the prompt asks for", async () => {
+    const { t, id } = await seedProductMonitor();
+    const read = async (alertsFollowPrompt?: boolean) => {
+      await t.run((ctx) => ctx.db.patch(id, { prompt: "under £250", alertOn: undefined, alertsFollowPrompt }));
+      await t.mutation(internal.scheduler.recordCheckResult, {
+        monitorId: id, hasNewMatches: false, matchCount: 0, totalItems: 1, matches: [], aiExtracted: true,
+        schema: { items: [{ title: "Sony WH-1000XM5", price: 299, currency: "GBP" }] },
+      });
+      return (await t.run((ctx) => ctx.db.get(id)))?.alertOn;
+    };
+    expect(await read(true)).toEqual({ priceBelow: { amount: 25000, currency: "GBP" } });
+    expect(await read()).toBeUndefined();
+  });
+
+  // The scan has just told them it is a match. The first price read, a minute later, would say so again.
+  test("a price already under the prompt's target at the scan is not announced twice", async () => {
+    const belowAtFirstRead = async (fields: object) => {
+      const { t, id, read } = await seedProductMonitor(undefined, { priceBelow: { amount: 150000, currency: "GBP" } });
+      await t.run((ctx) => ctx.db.patch(id, fields));
+      const first = (await read(true, { price: 140000 })).length;
+      await read(true, { price: 160000 });
+      return [first, (await read(true, { price: 145000 })).length];
+    };
+    expect(await belowAtFirstRead({ alertsFollowPrompt: true, matchCount: 1 })).toEqual([0, 1]);
+    expect(await belowAtFirstRead({ alertsFollowPrompt: true, matchCount: 0 })).toEqual([1, 1]);
+    expect(await belowAtFirstRead({ matchCount: 1 })).toEqual([1, 1]);
+  });
+
   test("the next full read replaces what the checks read", async () => {
     const { t, id } = await seedProductMonitor();
     await t.run((ctx) => ctx.db.patch(id, { freshReads: [{ key: "shop.test/xm5", price: 279 }] }));

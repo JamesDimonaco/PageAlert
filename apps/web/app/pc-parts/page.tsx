@@ -217,6 +217,19 @@ export default function PcPartsPage() {
           <ScanBoard />
         </section>
 
+        <section className="mx-auto max-w-5xl px-4 pb-14 sm:px-6 sm:pb-20">
+          <h2 className="text-2xl font-bold tracking-tight">See it work in 40 seconds</h2>
+          <video
+            className="mt-6 aspect-video w-full rounded-xl border border-border"
+            src="/video/pagealert-promo.mp4"
+            poster="/video/pagealert-promo.jpg"
+            controls
+            playsInline
+            preload="none"
+            aria-label="A PageAlert monitor on an example shop, from pasting the link to the price alert. It has no sound."
+          />
+        </section>
+
         <section id="templates" className="scroll-mt-20 border-t border-border/30 bg-card/20">
           <div className="mx-auto max-w-6xl px-4 py-14 sm:px-6 sm:py-20">
             <div className="max-w-2xl">
