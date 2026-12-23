@@ -35,10 +35,10 @@ import type { Doc } from "@/convex/_generated/dataModel";
 import type { ExtractedItem, ExtractionSchema, MatchConditions, PriceChange } from "@prowl/shared";
 import { MatchChecks } from "@/components/prowl/match-checks";
 import { PriceHistory } from "@/components/prowl/price-history";
-import { currencyExponent, getItemKey, isProductMonitor, matchConfidence, MATCH_CONFIDENCE_LABEL, productItem } from "@prowl/shared";
+import { currencyExponent, getItemKey, isProductMonitor, itemIdentity, matchConfidence, MATCH_CONFIDENCE_LABEL, productItem } from "@prowl/shared";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import { parkReasonOf } from "@/convex/shared";
+import { parkReasonOf, wantsProductRead } from "@/convex/shared";
 import { timeAgo, timeUntil } from "@/lib/time";
 import { formatPrice, toSafeUrl } from "@/lib/format";
 import { cn, errorText } from "@/lib/utils";
@@ -57,7 +57,7 @@ interface OverviewTabProps {
     matchCount: number;
     checkCount?: number;
     schema?: unknown;
-    groupId?: string;
+    groupId?: Id<"monitorGroups">;
     status: string;
     lastError?: string;
     retryCount?: number;
@@ -469,7 +469,7 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
               const title = String(item.title ?? item.name ?? `Item ${i + 1}`);
               const safeUrl = toSafeUrl(item.url);
               const price = formatPrice(item.price, item.currency);
-              const judged = scores[key];
+              const judged = scores[itemIdentity(item)];
               const band = typeof judged?.matchScore === "number" ? MATCH_CONFIDENCE_LABEL[matchConfidence(judged.matchScore)] : "";
               const reason = judged?.matchReason ?? "";
               const delta = renderDelta(item, title, price);
@@ -531,7 +531,8 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
         )}
       </div>
 
-      <PriceHistory monitorId={monitorId} priceBelow={monitor.alertOn?.priceBelow} now={now} />
+      {/* With its alerts off the product is not read, so "Now" would be an old price. */}
+      {wantsProductRead(monitor) && <PriceHistory monitorId={monitorId} priceBelow={monitor.alertOn?.priceBelow} now={now} />}
 
       {/* Monitor settings — collapsible */}
       <div id="monitor-settings" className="scroll-mt-6">

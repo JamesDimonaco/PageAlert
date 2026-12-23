@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyMatchConditions } from "./match";
-import { currentItems, readFresh, type FreshRead } from "./fresh";
+import { currentItems, readFresh, withProductRead, type FreshRead } from "./fresh";
 import type { ExtractionSchema } from "./types";
 
 const LIST = "https://shop.test/rtx-5080";
@@ -94,6 +94,36 @@ describe("what a routine check learns reaches the monitor page", () => {
     expect(currentItems({ ...monitor, freshReads: reads })).toHaveLength(2);
   });
 
+  // The page showed a green match nobody was alerted about.
+  it("does not show a listing the AI turned down as a match", () => {
+    const down = judged("triple", { matched: false, turnedDown: true });
+    const { reads } = readFresh(monitor, { entries: [{ url: url("triple"), prices: [1449] }], judged: [down] });
+    expect(currentItems({ ...monitor, freshReads: reads })[0]!.price).toBe(1449);
+    expect(titles(reads)).toEqual([]);
+    const later = readFresh({ ...monitor, freshReads: reads }, { entries: [], judged: [judged("triple", { price: 1399 })] });
+    expect(titles(later.reads)).toEqual(["RTX 5080 Triple Fan"]);
+  });
+
+  // A proxied check can be served the US page.
+  it.each(["$", "EUR"])("does not take a price in %s for one in pounds", (currency) => {
+    const { reads } = readFresh(monitor, { entries: [{ url: url("triple"), prices: [1999], currency }], judged: [judged("twin", { currency })] });
+    expect(currentItems({ ...monitor, freshReads: reads }).map((i) => i.price)).toEqual([1679, 1599]);
+  });
+
+  it("takes a dollar price for a listing in Canadian dollars", () => {
+    const cad = { url: LIST, schema: { ...schema, items: [{ ...schema.items[0]!, currency: "CAD" }] } };
+    const { reads } = readFresh(cad, { entries: [{ url: url("triple"), prices: [1999], currency: "$" }], judged: [] });
+    expect(currentItems({ ...cad, freshReads: reads })[0]!.price).toBe(1999);
+  });
+
+  it("joins an alert to a listing the full read saved without a link", () => {
+    const { url: _url, ...unlinked } = schema.items[0]!;
+    const page = { url: LIST, schema: { ...schema, items: [unlinked, schema.items[1]!] } as ExtractionSchema };
+    const { reads, priceChanges } = readFresh(page, { entries: [], judged: [judged("triple")] });
+    expect(currentItems({ ...page, freshReads: reads }).map((i) => i.price)).toEqual([1449, 1599]);
+    expect(priceChanges).toMatchObject([{ oldPrice: 1679, newPrice: 1449 }]);
+  });
+
   it("shows stock the check read, and clears an old sold-out on a match", () => {
     const sold = readFresh(monitor, { entries: [], judged: [judged("triple", { matched: false, inStock: false })] }).reads;
     expect(currentItems({ ...monitor, freshReads: sold })[0]!.inStock).toBe(false);
@@ -105,9 +135,24 @@ describe("what a routine check learns reaches the monitor page", () => {
 describe("a page about one product", () => {
   const page = { url: url("triple"), schema: { ...schema, items: [schema.items[0]!] } };
 
+  const read = { price: 144900, currency: "GBP", inStock: false };
+
   it("shows the product read's price and stock", () => {
-    const [item] = currentItems({ ...page, lastSeen: { price: 144900, currency: "GBP", inStock: false } });
+    const [item] = currentItems({ ...page, freshReads: withProductRead(page, read) });
     expect(item).toMatchObject({ price: 1449, currency: "GBP", inStock: false });
+  });
+
+  // The AI reads the product itself. The page's text also prints bundles and accessories.
+  it("keeps the product read over a price found beside the product's link", () => {
+    const freshReads = withProductRead(page, read);
+    const check = { entries: [{ url: url("triple"), prices: [49] }], judged: [judged("triple", { price: 49 })] };
+    const { reads } = readFresh({ ...page, freshReads }, { ...check, productRead: true });
+    expect(currentItems({ ...page, freshReads: reads })[0]!.price).toBe(1449);
+  });
+
+  it("keeps what an unreadable product read leaves out", () => {
+    const freshReads = withProductRead({ ...page, freshReads: withProductRead(page, read) }, {});
+    expect(currentItems({ ...page, freshReads })[0]).toMatchObject({ price: 1449, inStock: false });
   });
 
   // The page's price can sit under a link that is not the product's own.
@@ -116,6 +161,20 @@ describe("a page about one product", () => {
     const items = currentItems({ ...page, freshReads: reads });
     expect(items).toHaveLength(1);
     expect(items[0]).toMatchObject({ title: "RTX 5080 Triple Fan", price: 1449 });
+  });
+
+  it("puts it on the product when the page has no links", () => {
+    const { reads } = readFresh(page, { entries: [], judged: [judged("triple", { url: null, title: "RTX 5080" })] });
+    expect(currentItems({ ...page, freshReads: reads }).map((i) => i.price)).toEqual([1449]);
+  });
+
+  // "You may also like" would otherwise reprice the product being watched.
+  it("does not put a related product's price on it", () => {
+    const { reads } = readFresh(page, { entries: [], judged: [{ ...judged("white"), title: "RTX 5080 White" }] });
+    expect(currentItems({ ...page, freshReads: reads }).map((i) => [i.title, i.price])).toEqual([
+      ["RTX 5080 Triple Fan", 1679],
+      ["RTX 5080 White", 1449],
+    ]);
   });
 
   // Another listing's price would otherwise land on the product being watched.

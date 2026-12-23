@@ -25,3 +25,9 @@ test("names two at most, so a row stays one line", () => {
 test("says a missing word once", () => {
   expect(ruledOutReason({ title: "RTX 5070" }, { titleContains: ["5080"], mustInclude: ["5080"] })).toBe("No “5080”");
 });
+
+test("says the AI ruled an item out only when nothing plainer did", () => {
+  const card = { title: "RTX 5080", price: 1449, currency: "GBP", inStock: true, turnedDown: true };
+  expect(ruledOutReason(card, GPU)).toBe("Ruled out by the AI");
+  expect(ruledOutReason({ ...card, price: 1679 }, GPU)).toBe("Over £1,500");
+});

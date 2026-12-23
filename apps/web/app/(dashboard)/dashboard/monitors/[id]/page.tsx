@@ -47,7 +47,8 @@ import { useTier } from "@/hooks/use-tier";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { isProxyFirstHost, isProxyFloored } from "@/convex/shared";
-import { applyMatchConditions, convertibleToProduct, currentItems, getItemKey } from "@prowl/shared";
+import { applyMatchConditions, convertibleToProduct, currentItems } from "@prowl/shared";
+import { hiddenItems } from "@/lib/hidden-items";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ExtractedItem, ExtractionSchema } from "@prowl/shared";
 import { toast } from "sonner";
@@ -170,9 +171,8 @@ export default function MonitorDetailPage({
   const conditions = schema?.matchConditions ?? {};
   const matchesBeforeBlacklist = allItems.length > 0 ? applyMatchConditions(allItems, conditions) : [];
 
-  const matches = matchesBeforeBlacklist.filter(
-    (item) => !blacklist.includes(getItemKey(item))
-  );
+  const isHidden = hiddenItems(blacklist);
+  const matches = matchesBeforeBlacklist.filter((item) => !isHidden(item));
 
   if (monitor === undefined) {
     return (
@@ -398,7 +398,7 @@ export default function MonitorDetailPage({
             monitorId={monitorId}
             monitor={monitor}
             matches={matches}
-            items={allItems.filter((item) => !blacklist.includes(getItemKey(item)))}
+            items={allItems.filter((item) => !isHidden(item))}
             conditions={conditions}
             results={results}
             scores={scores}

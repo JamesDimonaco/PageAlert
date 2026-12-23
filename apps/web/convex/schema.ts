@@ -115,7 +115,9 @@ export default defineSchema({
     freshReads: v.optional(v.array(v.object({
       key: v.string(),
       price: v.optional(v.number()),
+      currency: v.optional(v.string()),
       inStock: v.optional(v.union(v.boolean(), v.null())),
+      turnedDown: v.optional(v.boolean()),
       text: v.optional(v.string()),
       found: v.optional(v.object({ title: v.string(), url: v.string(), currency: v.optional(v.string()) })),
     }))),
