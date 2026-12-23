@@ -81,8 +81,8 @@ const VARIANT = /\b(?:sizes?|colou?rs?)\b/i;
 /**
  * The alerts a prompt asks for on a page priced in `currency`, or undefined
  * when that is not known yet. None when it names a target those prices can't
- * be compared with: the target would never fire, and any product alert turns
- * off the match check that still covers it.
+ * be compared with: the target would never fire, and any product alert stops
+ * the match check re-judging a price that changes, which still covers it.
  */
 export function alertsFromPrompt(prompt: string, currency: string | undefined): AlertChoices | undefined {
   const { priceDrop, priceBelow: target, ...guess } = guessAlertOn(prompt);
