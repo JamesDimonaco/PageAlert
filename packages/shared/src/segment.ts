@@ -75,7 +75,8 @@ const OLD_BEFORE = /(?:was|rrp)\s*(?:of|from)?\s*:?\s*$/i;
 const FEE_BEFORE = /(?:deposit|upfront|\bfee|included \(|initial (?:payment|rental))\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*$/i;
 /** "£288 holding fee", but not the £1,449 in "£1,449 Deposit £100". */
 const FEE_AFTER = /^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*[$£€])/i;
-const SAVE_BEFORE = /save\s*:?\s*$/i;
+/** "Save £230", but not the price in "Subscribe & Save £9.49". */
+const SAVE_BEFORE = /(?<!subscribe\s*(?:&|and)\s*)save\s*:?\s*$/i;
 const SAVINGS_BEFORE = /savings?\s*:?\s*$/i;
 /** Enough text either side of a price for the patterns above. */
 const ASIDE_WINDOW = 48;
@@ -227,21 +228,22 @@ function pricesByEntry(text: string, marks: LinkMark[]): PriceHit[][] {
 function costsOf(all: PriceHit[]): Set<PriceHit> {
   const cents = (value: number) => Math.round(value * 100);
   const highest = all.reduce((max, hit) => Math.max(max, hit.value), 0);
-  const printed = new Set(all.filter((hit) => !hit.saving).map((hit) => cents(hit.value)));
+  const printed = new Set(all.filter((hit) => !hit.saving && !hit.underSavings).map((hit) => cents(hit.value)));
   // "Black Friday Savings £1,449 £1,679" is a badge above the price. A real
   // saving is small, or is what the highest price less another comes to.
   const isSaving = (hit: PriceHit) => {
     if (!hit.underSavings) return hit.saving;
-    const rest = cents(highest) - cents(hit.value);
-    return hit.value < highest / 2 || (rest !== cents(hit.value) && printed.has(rest));
+    return hit.value < highest / 2 || printed.has(cents(highest) - cents(hit.value));
   };
 
   const charges = all.filter((hit) => !hit.fee && !isSaving(hit));
   const highestOneOff = charges.reduce((max, hit) => (hit.recurring ? max : Math.max(max, hit.value)), 0);
-  const firstOneOff = charges.find((hit) => !hit.recurring)?.at ?? Infinity;
+  const firstOneOff = charges.find((hit) => !hit.recurring);
   // A payment is less than the price it pays off, and a subscription is
-  // offered after the price. A rent comes first, or alone, and is the price.
-  const isExtra = (hit: PriceHit) => hit.recurring && (highestOneOff > hit.value || hit.at > firstOneOff);
+  // offered after a price of much the same size. A rent is the price itself.
+  const isExtra = (hit: PriceHit) =>
+    hit.recurring &&
+    (highestOneOff > hit.value || (firstOneOff !== undefined && firstOneOff.at < hit.at && firstOneOff.value > hit.value / 2));
   return new Set(charges.filter((hit) => !hit.old && !isExtra(hit)));
 }
 
