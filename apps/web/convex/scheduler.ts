@@ -500,7 +500,7 @@ export const recordCheckResult = internalMutation({
 
     if (args.schema) {
       updates.schema = args.schema;
-      updates.freshReads = undefined;
+      updates.freshReads = [];
     }
 
     // A full read records no price or stock: only a quick check's product read
@@ -1310,9 +1310,10 @@ async function runQuickCheck(
   // Cheap short-circuit: content identical to the last scan — record the
   // check happened and stop. No result row, no match notifications. Not
   // once a wrong-page hold has run out: the read after that ends it, and an
-  // unchanged page would otherwise never get one.
+  // unchanged page would otherwise never get one. Not when this read has
+  // just confirmed a held price either: History has yet to record it.
   const holdRanOut = monitor.wrongPageSince !== undefined && Date.now() - monitor.wrongPageSince >= WRONG_PAGE_HOLD_MS;
-  if (contentHash && monitor.contentFingerprint && contentHash === monitor.contentFingerprint && !holdRanOut) {
+  if (contentHash && monitor.contentFingerprint && contentHash === monitor.contentFingerprint && !holdRanOut && !productChange) {
     await ctx.runMutation(internal.scheduler.recordCheckResult, {
       monitorId: monitor._id,
       hasNewMatches: false,

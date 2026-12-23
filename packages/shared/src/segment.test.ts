@@ -256,7 +256,7 @@ describe("a shop that prints finance and struck-out prices", () => {
   });
 
   // Dropping "£1,250 pcm" beside a deposit silenced the monitor.
-  it.each(["£1,250 pcm Deposit £1,442", "£1,250 per month, deposit: £1,442", "£1,250 pcm £288 holding fee", "£1,250 a month £2,500 upfront", "£1,250 pcm Initial payment £2,500"])(
+  it.each(["£1,250 pcm Deposit £1,442", "£1,250 per month, deposit: £1,442", "£1,250 pcm £288 holding fee", "£1,250 a month £2,500 upfront", "£1,250 pcm Initial payment £2,500", "£1,250 pcm Deposit (5 weeks' rent) £1,442", "£1,250 pcm Bills £150"])(
     "matches a rental on its rent in %j",
     (line) => {
       expect(matchPageSegments(`[2 bed flat](https://let.test/1) ${line}`, { priceMax: 1300, priceMin: 1000 })).toHaveLength(1);
@@ -265,6 +265,19 @@ describe("a shop that prints finance and struck-out prices", () => {
 
   it("matches a subscription sold by the month or the year", () => {
     expect(matchPageSegments("[Music](https://s.test/a) £9.99/mo or £99 a year", { priceMax: 10 })).toHaveLength(1);
+  });
+
+  it.each([
+    ["£1,250 pcm Deposit £1,442", [1250]],
+    ["£20/mo Save £50", [20]],
+    // The payment alone would replace the known price with £36.
+    ["RRP £1,679 From £36/mo", [1679, 36]],
+  ])("reads the price of %j", (line, prices) => {
+    expect(entryPrices(`[Thing](https://s.test/a) ${line}`)[0]!.prices).toEqual(prices);
+  });
+
+  it("does not take coffee for a fee", () => {
+    expect(entryPrices("[Lavazza](https://s.test/a) Ground Coffee £9.99 Delivery £4")[0]!.prices).toEqual([9.99, 4]);
   });
 
   // The page text can lose its line breaks, so a badge runs into the price.
@@ -288,7 +301,7 @@ describe("a shop that prints finance and struck-out prices", () => {
     expect(matchPageSegments(rental, { priceMax: 1300, priceMin: 1000 })).toHaveLength(1);
   });
 
-  it.each(["£1,449 £36/mo", "£1,449 £36 a month", "£1,449 £36 pm", "£1,449 RRP £1,679", "Save £230 £1,449", "£1,449 Holiday Savings £90.00", "Was £1,679 Now £1,449"])("reads 1449 from %j", (line) => {
+  it.each(["£1,449 £36/mo", "£1,449 £36 a month", "£1,449 £36 pm", "£1,449 RRP £1,679", "Save £230 £1,449", "£1,449 Holiday Savings £90.00", "£1,449 Save £800", "Was £3,649 Save £2,200 Now £1,449", "Was £1,679 Black Friday Savings £1,449", "£1,449 Deposit £145", "£1,449 Deposit (10%) £145", "Was £3,449 Now £1,449 Save £2,000", "Was £1,679 Now £1,449"])("reads 1449 from %j", (line) => {
     expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toEqual([{ url: "https://s.test/a", prices: [1449], currency: "GBP" }]);
   });
 });

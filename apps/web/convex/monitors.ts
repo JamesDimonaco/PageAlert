@@ -342,7 +342,7 @@ export async function saveScanResultForUser(
   const now = Date.now();
   await ctx.db.patch(id, {
     schema,
-    freshReads: undefined,
+    freshReads: [],
     contentFingerprint,
     status: monitor.pauseAfterScan ? "paused" : "active",
     pauseAfterScan: undefined,
@@ -679,7 +679,7 @@ export async function updateMonitorForUser(
   if (next) validateAlertOn(next);
   const urlChanged = fields.url !== undefined && fields.url.trim() !== existing.url;
   if (urlChanged) {
-    updates.freshReads = undefined;
+    updates.freshReads = [];
     updates.pageEntries = undefined;
     updates.wrongPageSince = undefined;
     updates.lastSeen = undefined;

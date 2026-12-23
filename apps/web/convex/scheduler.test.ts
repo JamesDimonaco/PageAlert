@@ -1847,6 +1847,7 @@ describe("the monitor page after a routine check", () => {
   interface Page {
     candidates: Offer[];
     entryPrices?: { url: string; prices: number[]; currency?: string }[];
+    contentHash?: string;
     product?: { matched: boolean; excerpt: string; hash: string };
     /** The AI's answer. */
     score?: number;
@@ -1951,7 +1952,7 @@ describe("the monitor page after a routine check", () => {
   test("a product read with no price does not bring back an old one", async () => {
     const { check } = await gpuListing(
       [{ candidates: [], product: { matched: true, excerpt: "RTX 5080", hash: "a" }, stock: { inStock: false, price: null, currency: null } }],
-      { url: CARD.url, alertOn: { priceDrop: true }, lastSeen: { inStock: true, price: 189900, currency: "GBP" } }
+      { url: CARD.url, freshReads: [], alertOn: { priceDrop: true }, lastSeen: { inStock: true, price: 189900, currency: "GBP" } }
     );
     expect((await check()).items).toMatchObject([{ price: 1679, inStock: false }]);
   });
@@ -1962,7 +1963,18 @@ describe("the monitor page after a routine check", () => {
     await t.mutation(internal.scheduler.recordCheckResult, {
       monitorId: id, hasNewMatches: false, matchCount: 0, totalItems: 1, matches: [], aiExtracted: true, schema: { items: [{ title: "Sony WH-1000XM5", price: 299 }] },
     });
-    expect((await t.run((ctx) => ctx.db.get(id)))?.freshReads).toBeUndefined();
+    expect((await t.run((ctx) => ctx.db.get(id)))?.freshReads).toEqual([]);
+  });
+
+  // The confirming read runs on a page that has not changed since.
+  test("a drop held for a second read reaches History once confirmed", async () => {
+    const page = { candidates: [], contentHash: "same", product: { matched: true, excerpt: "RTX 5080", hash: "b" }, stock: { inStock: true, price: 70000, currency: "GBP" } };
+    const { check, rows } = await gpuListing([page, page], {
+      url: CARD.url, alertOn: { priceDrop: true }, lastSeen: { inStock: true, price: 167900, currency: "GBP" },
+    });
+    expect((await check()).items[0]!.price).toBe(1679);
+    expect((await check()).items[0]!.price).toBe(700);
+    expect((await rows()).flatMap((row) => row.changes?.priceChanges ?? [])).toMatchObject([{ oldPrice: 1679, newPrice: 700 }]);
   });
 
   test("a consent wall's prices are not believed", async () => {
