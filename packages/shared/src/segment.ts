@@ -57,7 +57,7 @@ interface PriceHit {
   recurring: boolean;
   /** What it used to cost. */
   old: boolean;
-  /** A deposit or a fee. */
+  /** A deposit, a fee, or what a free extra is worth. */
   fee: boolean;
   /** Follows "Save" or "Savings", which can also be a badge above the price. */
   saving: boolean;
@@ -69,8 +69,8 @@ const SYMBOL_CODES: Record<string, string> = { "£": "GBP", "€": "EUR" };
 const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk|year|yr|annum)|\/\s*[mwy]|pcm|pm|pw|pa)\b/i;
 /** "Was: £1,859.99", "RRP £1,679". Lost line breaks give "24 DecWas:", so no word boundary. */
 const OLD_BEFORE = /(?:was|rrp)\s*(?:of|from)?\s*:?\s*$/i;
-/** "Deposit: £1,442", "Deposit (5 weeks' rent) £1,442", but not "Coffee £9.99". */
-const FEE_BEFORE = /(?:deposit|upfront|\bfee|initial (?:payment|rental))\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*$/i;
+/** "Deposit: £1,442", "Deposit (5 weeks' rent) £1,442", "2 Free Items Included ($89.00)", but not "Coffee £9.99". */
+const FEE_BEFORE = /(?:deposit|upfront|\bfee|included \(|initial (?:payment|rental))\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*$/i;
 /** "£288 holding fee", but not the £1,449 in "£1,449 Deposit £100". */
 const FEE_AFTER = /^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*[$£€])/i;
 const SAVING_BEFORE = /(?:save|savings?)\s*:?\s*$/i;

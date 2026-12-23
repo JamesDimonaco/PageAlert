@@ -270,6 +270,7 @@ describe("a shop that prints finance and struck-out prices", () => {
   it.each([
     ["£1,250 pcm Deposit £1,442", [1250]],
     ["£20/mo Save £50", [20]],
+    ["$299.992 Free Items  Included ($89.00) Add to Cart", [299.99]],
     // The payment alone would replace the known price with £36.
     ["RRP £1,679 From £36/mo", [1679, 36]],
   ])("reads the price of %j", (line, prices) => {
