@@ -174,6 +174,39 @@ describe("matchPageSegments", () => {
     ]);
   });
 
+  it("keeps products apart when only the part after # differs", () => {
+    const page = "[MacBook Pro](https://s.test/list#a) £3,499 [Sleeve](https://s.test/list#b) £24.99";
+    expect(matchPageSegments(page, { mustInclude: ["macbook"], priceMax: 500 })).toEqual([]);
+  });
+
+  it("excludes on text printed by the price, as well as by the name", () => {
+    const page = "[ThinkPad X1](https://s.test/p/1) 14 inch [(8)](https://s.test/p/1#reviews) Refurbished £450";
+    expect(matchPageSegments(page, { mustInclude: ["thinkpad"], priceMax: 500 })).toHaveLength(1);
+    expect(matchPageSegments(page, { mustInclude: ["thinkpad"], mustExclude: ["refurbished"], priceMax: 500 })).toEqual([]);
+  });
+
+  // The address is how a listing is known as seen or hidden, and where the alert links.
+  it("points at the listing when its reviews link comes first, and is named by its own link", () => {
+    const page = "[Read all 128 customer reviews](https://s.test/p/1/reviews) [ThinkPad X1](https://s.test/p/1) £450";
+    expect(matchPageSegments(page, { mustInclude: ["thinkpad"], priceMax: 500 })).toMatchObject([{ url: "https://s.test/p/1", title: "ThinkPad X1" }]);
+    expect(entryPrices(page)).toMatchObject([{ url: "https://s.test/p/1" }]);
+  });
+
+  it("stops the text after the buy button before the next card's price", () => {
+    const page = [["£45", "Kettle", 1], ["£900", "Oven", 2], ["£30", "Toaster", 3]]
+      .map(([price, name, id]) => `${price} [${name}](https://s.test/p/${id}) [Add to cart](https://s.test/cart/${id}) Free delivery on this item today `)
+      .join("");
+    const [match] = matchPageSegments(page, { mustInclude: ["kettle"], priceMax: 50 });
+    expect(match!.text).toContain("Free delivery");
+    expect(match!.text).not.toContain("£900");
+  });
+
+  it("finds a price printed above the picture, on pages that print prices first", () => {
+    const card = (price: string, name: string, id: number) => `${price} [](https://s.test/p/${id})[${name}](https://s.test/p/${id}) 14 inch, 16GB memory, next day delivery `;
+    const page = card("£450", "ThinkPad X1", 1) + card("£900", "MacBook", 2) + card("£700", "XPS", 3);
+    expect(matchPageSegments(page, { mustInclude: ["thinkpad"], priceMax: 500 })).toMatchObject([{ title: "ThinkPad X1", pricesInRange: [450] }]);
+  });
+
   // Scan prints "0 £0.00" in two basket links above its menu, and the menu names products.
   it("does not give a name the price printed above it", () => {
     const page = "[0 £0.00](https://shop.test/basket)[0](https://shop.test/basket) Menu: RTX 5080 cards [RTX 5080 Ventus](https://shop.test/p/1) £1,699.00";
