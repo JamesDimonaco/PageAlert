@@ -438,6 +438,16 @@ describe("matchPageSegments", () => {
     expect(applyMatchConditions([{ title }], { mustExclude: [keyword] })).toHaveLength(0);
   });
 
+  // The reviews link has the keywords in its address, and not the word that rules the product out.
+  it("holds an excluded word in the name against the product's later links", () => {
+    const listing = (after: string) =>
+      `[ThinkPad X1 Refurbished](https://s.test/p/thinkpad-x1) 14 inch ${after} £450`;
+    const conditions = { mustInclude: ["thinkpad"], mustExclude: ["refurbished"], priceMax: 500 };
+    expect(matchPageSegments(listing("[(8)](https://s.test/p/thinkpad-x1#reviews)"), conditions)).toEqual([]);
+    // Nor is a later link's: B&H puts one like this under everything it sells.
+    expect(matchPageSegments("[ThinkPad X1](https://s.test/p/thinkpad-x1) £450 [Refurbished & more](https://s.test/p/thinkpad-x1#styles)", conditions)).toHaveLength(1);
+  });
+
   it("does not find a keyword across the gap between two words", () => {
     expect(matchPageSegments("[Car amp](https://s.test/amp) £20", { mustInclude: ["ram"] })).toHaveLength(0);
   });

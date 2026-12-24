@@ -706,8 +706,10 @@ export function matchPageSegments(
       return mustExclude.some((kw) => hasKeyword(visible, kw));
     };
     const lastExcluded = card.map((segment) => excluded(segment.text.replace(LINK_RE, " "))).lastIndexOf(true);
+    // Past a name that is ruled out, a link such as its reviews has the keywords in its address alone.
+    const ruledOutAt = card.findIndex((segment) => excluded(segment.title));
     const named = card.findIndex((segment, i) => {
-      return i >= lastExcluded && mustInclude.every((kw) => hasKeyword(segment.text, kw)) && !excluded(segment.text);
+      return i >= lastExcluded && (ruledOutAt < 0 || i < ruledOutAt) && mustInclude.every((kw) => hasKeyword(segment.text, kw)) && !excluded(segment.text);
     });
     if (named < 0) continue;
 
