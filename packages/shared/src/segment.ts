@@ -90,7 +90,7 @@ const DASH_PRICE_RE = new RegExp(String.raw`${euroNumberBefore("whole")}[,:]-`, 
 const TWO_DECIMALS_RE = /[.,]\d\d$/;
 
 /** Stops an index page of thousands of links doing per-segment work forever. */
-const MAX_SEGMENTS = 500;
+const MAX_SEGMENTS = 3000;
 
 interface LinkMark {
   at: number;
@@ -330,7 +330,9 @@ function findEuropean(text: string, { re, currency }: (typeof EUROPEAN_PRICES)[n
 }
 
 /** "From £42.21 per month", "£36/mo", "£1,250 pcm", "£99 a year". */
-const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk|year|yr|annum)|\/\s*[mwy]|pcm|pm|pw|pa)\b|^\s*(?:(?:\/|per|pro|par|im|al|por)\s*(?:monat|månad|mån|måned|md|maand|mois|mes|mese)\b|měsíčně|miesięcznie)/i;
+const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk|year|yr|annum)|\/\s*[mwy]|pcm|pm|pw|pa)\b|^\s*(?:(?:\/|per|pro|par|im|al|por)\s*(?:monat|månad|mån|måned|md|maand|mois|mes|mese)\b|(?:suggested )?monthly payment|měsíčně|miesięcznie)/i;
+/** "4 payments of £25". */
+const RECURRING_BEFORE = /\bpayments of\s*$/i;
 /** "Was: £1,859.99", "RRP £1,679", "Previous price £9". Lost line breaks give "24 DecWas:", so no word boundary. */
 const OLD_BEFORE = /(?:was|rrp|mrp|uvp|(?:previous|retail) price|tidigare pris|(?<=\d)reg)\s*(?:of|from)?\s*:?\s*$/i;
 /** "Deposit: £1,442", "Deposit (5 weeks' rent) £1,442", "2 Free Items Included ($89.00)", but not "Coffee £9.99". */
@@ -391,7 +393,7 @@ function findPriceHits(text: string): PriceHit[] {
       const after = text.slice(amount.end, amount.end + ASIDE_WINDOW);
       return {
         ...amount,
-        recurring: RECURRING_AFTER.test(after),
+        recurring: RECURRING_AFTER.test(after) || RECURRING_BEFORE.test(before),
         old: OLD_BEFORE.test(before),
         fee: FEE_AFTER.test(after) || FEE_BEFORE.test(before),
         saving: SAVE_BEFORE.test(before) || SAVE_AFTER.test(after),

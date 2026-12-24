@@ -409,6 +409,17 @@ describe("findPrices", () => {
   });
 });
 
+describe("segmentPage on a long page", () => {
+  // Umart, Sweetwater and Mwave print more than 500 menu links above their first product.
+  it("reads the products below a long menu, and stops on an index page", () => {
+    const menu = (links: number) => Array.from({ length: links }, (_, i) => `[Menu ${i}](https://s.test/menu/${i})`).join("\n");
+    const item = "\n[Laptop](https://s.test/laptop) £500";
+    const urls = (links: number) => segmentPage(menu(links) + item).map(({ url }) => url);
+    expect(urls(2_999)).toContain("https://s.test/laptop");
+    expect(urls(3_000)).not.toContain("https://s.test/laptop");
+  });
+});
+
 describe("matchPageSegments", () => {
   it("applies a price limit on a page that writes prices the European way", () => {
     const page = [
@@ -954,6 +965,8 @@ describe("a shop that prints finance and struck-out prices", () => {
     ["£1,999.01 Earn £99 from My Rewards, click to check more.£99\nJOIN REWARDS!", [1999.01]],
     ["1\u00a0179€95 Jusqu'à 80 € supplémentaires sur le montant de la reprise", [1179.95]],
     ["£499 Up to £80 trade-in", [499]],
+    ["$329.99 Or $55.00 suggested monthly payment§ with 6 month‡ special financing", [329.99]],
+    ["$899 or 4x fortnightly payments of $330 with ZipPay", [899]],
     ["Refurbished Available at $35 $65 Save $26! $39", [65, 39]],
     ["$939.99 More options from $899.99", [939.99]],
     ["£7.49 + 3 offers from £5", [7.49]],
