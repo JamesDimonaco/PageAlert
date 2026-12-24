@@ -418,7 +418,7 @@ export async function getTextWithLinks(page: Page): Promise<string> {
     clone.querySelectorAll("a[href]").forEach((a) => {
       const href = a.getAttribute("href");
       // On one line, as a link broken over two is not read as one. A no-break space can group thousands.
-      const text = (a.textContent ?? "").replace(splitCents, "$1").replace(/[^\S\u00a0\u202f]+/g, " ").trim();
+      const text = (a.textContent ?? "").replace(splitCents, "$1").replace(splitPrice, "$1$2.$3").replace(/[^\S\u00a0\u202f]+/g, " ").trim();
       if (!href || !text) return;
 
       if (!href.trim() || href.trim() === "#") return;

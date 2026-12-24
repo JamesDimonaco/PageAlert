@@ -84,7 +84,7 @@ beforeAll(async () => {
     if (path === "/raised-cents") {
       res.end(html(`<p>${FILLER}</p><p><span><span>$1,289</span><sup>99</sup></span></p><p>16 cores<sup>12</sup></p>
         <div><span>1.599</span>\n<sup><span>95</span>\n<span>&euro;</span></sup></div><p>Now <sup>45 &euro;</sup></p>
-        <div><div>$</div><div>1,939</div><div>49</div></div><div><div>$</div><div>25</div><div>12 left</div></div>`));
+        <div><div>$</div><div>1,939</div><div>49</div></div><a href="/webcam"><div>$</div><div>19</div><div>99</div><div>Webcam</div></a><div><div>$</div><div>25</div><div>12 left</div></div>`));
       return;
     }
     if (path === "/struck-out") {
@@ -349,7 +349,7 @@ describe("scrapeUrl prices", () => {
     expect(text).toMatch(/1\.599,95\s€/);
     expect(text).toContain("Now 45 €");
     // Best Buy gives the sign, the dollars and the cents a box each.
-    expect(text).toContain("$1,939.49\n$\n25\n12 left");
+    expect(text).toContain(`$1,939.49\n[$19.99 Webcam](${base}/webcam)\n$\n25\n12 left`);
   });
 
   // Lost in plain text, the line through a price leaves two that a shopper could pay.

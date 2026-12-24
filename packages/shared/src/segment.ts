@@ -343,7 +343,7 @@ const PRICE_AHEAD = String.raw`(?:[$£€₹]|\d[\d.,\u00a0\u202f]*[-–—]?\s*
 /** "£288 holding fee", but not the £1,449 in "£1,449 Deposit £100". */
 const FEE_AFTER = new RegExp(String.raw`^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*${PRICE_AHEAD})`, "i");
 /** "Save £230", "Save a further £977", "Up to £80 trade-in" and "-1 000 kr", but not the price in "Subscribe & Save £9.49" or the far end of "£899-£1,479". */
-const SAVE_BEFORE = /(?:(?<!subscribe\s*(?:&|and)\s*)save(?:\s+an?)?(?:\s+(?:further|extra|additional))?|ušetříte|up to|jusqu['’]à)\s*:?\s*$|(?:^|[\s([])[-−]$/i;
+const SAVE_BEFORE = /(?:(?<!subscribe\s*(?:&|and)\s*)save(?:\s+an?)?(?:\s+(?:further|extra|additional))?|ušetříte|säästä|spara|sparen|économisez|ahorra|bespaar|risparmi|up to|jusqu['’]à)\s*:?\s*$|(?:^|[\s([])[-−]$/i;
 /** "£20 off". */
 const SAVE_AFTER = /^\s*off\b/i;
 /** "Earn £99 in rewards". */
