@@ -149,6 +149,7 @@ export async function deleteAllUserData(
     await ctx.scheduler.runAfter(0, internal.tiers.revokeOnDelete, {
       who: email ?? userId,
       customerId: tierRow.polarCustomerId,
+      deletedAt: Date.now(),
     });
   }
 

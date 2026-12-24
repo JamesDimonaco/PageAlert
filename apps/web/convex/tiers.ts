@@ -721,9 +721,16 @@ export const REVOKE_RETRY_DELAYS_MS = [5 * 60_000, 60 * 60_000];
 
 /**
  * The statuses Polar may still charge. Its `active=true` filter leaves out
- * past_due, where it goes on retrying the failed payment.
+ * past_due, where it goes on retrying the failed payment, and paused, which
+ * can resume.
  */
-const BILLABLE_STATUSES = ["trialing", "active", "past_due"];
+const BILLABLE_STATUSES = ["trialing", "active", "past_due", "paused"];
+
+/** Polar's answer to revoking a subscription that has already ended. A token without the scope is a 403 too. */
+async function alreadyCancelled(res: Response): Promise<boolean> {
+  const body = (await res.json().catch(() => null)) as { error?: string } | null;
+  return body?.error === "AlreadyCanceledSubscription";
+}
 
 /**
  * Ends a deleted account's Polar subscriptions now, not at period end: the
@@ -739,8 +746,8 @@ const BILLABLE_STATUSES = ["trialing", "active", "past_due"];
  * last, and when a retry succeeds.
  */
 export const revokeOnDelete = internalAction({
-  args: { who: v.string(), customerId: v.string(), attempt: v.optional(v.number()) },
-  handler: async (ctx, { who, customerId, attempt = 0 }) => {
+  args: { who: v.string(), customerId: v.string(), deletedAt: v.number(), attempt: v.optional(v.number()) },
+  handler: async (ctx, { who, customerId, deletedAt, attempt = 0 }) => {
     const notify = (text: string) => ctx.scheduler.runAfter(0, internal.admin.notify, { text });
     try {
       const token = process.env.POLAR_ACCESS_TOKEN;
@@ -752,7 +759,7 @@ export const revokeOnDelete = internalAction({
       );
       if (!list.ok) throw new Error(`list: HTTP ${list.status}`);
       const { items } = (await list.json()) as {
-        items?: { id: string; status?: string; customer_id?: string }[];
+        items?: { id: string; status?: string; customer_id?: string; created_at?: string }[];
       };
       if (!Array.isArray(items)) throw new Error("list: no items in response");
       // Only Polar's filter stands between this loop and every subscription
@@ -761,15 +768,19 @@ export const revokeOnDelete = internalAction({
       if (strangers.length) {
         throw new Error(`list: ${strangers.length} subscription(s) of another customer, revoked nothing`);
       }
-      for (const { id, status } of items) {
+      const failed: string[] = [];
+      for (const { id, status, created_at } of items) {
         if (!status || !BILLABLE_STATUSES.includes(status)) continue;
+        // Signing up again with the same email gets the same Polar customer.
+        if (created_at && Date.parse(created_at) > deletedAt) continue;
         const res = await fetch(`${polarBase()}/v1/subscriptions/${encodeURIComponent(id)}`, {
           method: "DELETE",
           headers,
           signal: AbortSignal.timeout(20_000),
         });
-        if (!res.ok) throw new Error(`revoke ${id}: HTTP ${res.status}`);
+        if (!res.ok && !(await alreadyCancelled(res))) failed.push(`revoke ${id}: HTTP ${res.status}`);
       }
+      if (failed.length) throw new Error(failed.join(", "));
       if (attempt > 0) await notify(`✅ Polar subscription for deleted account ${who} now cancelled (customer ${customerId}).`);
     } catch (err) {
       const reason = err instanceof Error ? err.message : String(err);
@@ -784,7 +795,7 @@ export const revokeOnDelete = internalAction({
       if (attempt === 0) {
         await notify(`⚠️ Could not cancel the Polar subscription for deleted account ${who}: ${reason}. Retrying.`);
       }
-      await ctx.scheduler.runAfter(delay, internal.tiers.revokeOnDelete, { who, customerId, attempt: attempt + 1 });
+      await ctx.scheduler.runAfter(delay, internal.tiers.revokeOnDelete, { who, customerId, deletedAt, attempt: attempt + 1 });
     }
   },
 });
