@@ -394,7 +394,10 @@ export async function scoreCandidates(
   const listed = candidates
     .map((candidate, i) => {
       const price = candidate.price != null ? `\nPrice: ${candidate.price}` : "";
-      return `[${i + 1}] ${candidate.title}${price}\n${candidate.snippet}`;
+      // Shops cut long names short, and the address then holds the only full copy.
+      const path = candidate.url?.replace(/^https?:\/\/[^/]+|[?#].*$/g, "");
+      const address = path && path !== "/" ? `\nAddress: ${path}` : "";
+      return `[${i + 1}] ${candidate.title}${address}${price}\n${candidate.snippet}`;
     })
     .join("\n\n---\n\n");
 
