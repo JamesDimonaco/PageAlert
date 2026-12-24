@@ -48,6 +48,19 @@ function linkMarks(text: string): LinkMark[] {
   return marks;
 }
 
+/**
+ * Which listing each link belongs to, by canonicalUrl. A listing's reviews page
+ * counts as the listing, because a card's price often follows its review count.
+ */
+function listingKeys(marks: LinkMark[]): string[] {
+  const keys = marks.map((mark) => canonicalUrl(mark.url));
+  const onPage = new Set(keys);
+  return keys.map((key) => {
+    const listing = key.replace(/\/reviews$/, "");
+    return onPage.has(listing) ? listing : key;
+  });
+}
+
 interface PriceHit {
   value: number;
   at: number;
@@ -123,6 +136,11 @@ export function currencyFits(printed: string | undefined, known: string | undefi
   return printed === "$" ? code !== "GBP" && code !== "EUR" : printed === code;
 }
 
+/** Text as the page shows it: link titles without their addresses. */
+export function stripLinkTargets(text: string): string {
+  return text.replace(/\]\((https?:\/\/[^)\s]+)\)/g, "]");
+}
+
 /**
  * An entry's text with its link target removed.
  *
@@ -135,7 +153,7 @@ export function currencyFits(printed: string | undefined, known: string | undefi
  * slug only promotes the entry to being judged, and the judge drops it.
  */
 export function withoutLinkTargets(text: string): string {
-  return text.replace(/\]\((https?:\/\/[^)\s]+)\)/g, "]").toLowerCase();
+  return stripLinkTargets(text).toLowerCase();
 }
 
 /**
@@ -212,14 +230,15 @@ function pricesByEntry(text: string, marks: LinkMark[]): PriceHit[][] {
     if (owner >= 0) owned[owner]!.push(hit);
   }
   // Taken over all of a listing's links: "Finance" can be a link of its own.
+  const keys = listingKeys(marks);
   const byListing = new Map<string, PriceHit[]>();
   owned.forEach((prices, i) => {
-    const key = canonicalUrl(marks[i]!.url);
+    const key = keys[i]!;
     byListing.set(key, [...(byListing.get(key) ?? []), ...prices]);
   });
   const costs = new Map([...byListing].map(([key, all]) => [key, costsOf(all)]));
   return owned.map((prices, i) => {
-    const cost = costs.get(canonicalUrl(marks[i]!.url))!;
+    const cost = costs.get(keys[i]!)!;
     return cost.size > 0 ? prices.filter((hit) => cost.has(hit)) : prices;
   });
 }
@@ -261,12 +280,12 @@ export interface EntryPrices {
  */
 export function entryPrices(text: string): EntryPrices[] {
   const marks = linkMarks(text);
+  const keys = listingKeys(marks);
   const byListing = new Map<string, { url: string; hits: PriceHit[] }>();
   pricesByEntry(text, marks).forEach((hits, i) => {
     if (hits.length === 0) return;
-    const { url } = marks[i]!;
-    const key = canonicalUrl(url);
-    const listing = byListing.get(key) ?? { url, hits: [] };
+    const key = keys[i]!;
+    const listing = byListing.get(key) ?? { url: marks[keys.indexOf(key)]!.url, hits: [] };
     byListing.set(key, { ...listing, hits: [...listing.hits, ...hits] });
   });
   return [...byListing.values()].map(({ url, hits }) => {
@@ -276,14 +295,17 @@ export function entryPrices(text: string): EntryPrices[] {
 }
 
 /** Each listing's fullest link text. A card's price often follows its review link, whose text is "(28)". */
-function listingTitles(marks: LinkMark[]): Map<string, string> {
+function listingTitles(marks: LinkMark[], keys: string[]): Map<string, string> {
   const titles = new Map<string, string>();
-  for (const { url, title } of marks) {
-    const key = canonicalUrl(url);
+  marks.forEach(({ title }, i) => {
+    const key = keys[i]!;
     if (title.length > (titles.get(key)?.length ?? 0)) titles.set(key, title);
-  }
+  });
   return titles;
 }
+
+/** A buy button links to the basket, not the listing, and the stock can be printed after it. */
+const BUY_LINK = /^(?:add to (?:cart|basket|bag|trolley)|buy now)$/i;
 
 function inRange(price: number, c: MatchConditions): boolean {
   if (c.priceMin != null && price < c.priceMin) return false;
@@ -298,6 +320,10 @@ function inRange(price: number, c: MatchConditions): boolean {
  * price in range appeared somewhere on the page, so a £200 case and a £3000
  * laptop listed together satisfied "laptop under £500" between them. Nothing
  * tied the two facts to the same product.
+ *
+ * Neighbouring links to one listing are one card: the name follows the first
+ * and the price often follows a later one. Links to it further away are not
+ * joined, or a "Quick view" to the page itself would hold every price on it.
  */
 export function matchPageSegments(
   text: string,
@@ -320,25 +346,36 @@ export function matchPageSegments(
     ? []
     : findPrices(text).filter((price) => inRange(price, conditions));
 
-  const titles = listingTitles(marks);
+  const keys = listingKeys(marks);
+  const titles = listingTitles(marks, keys);
   const matches: SegmentMatch[] = [];
-  segments.forEach((segment, i) => {
-    const withLinks = segment.text.toLowerCase();
-    if (!mustInclude.every((kw) => withLinks.includes(kw.toLowerCase()))) return;
+  for (let start = 0, end = 1; start < segments.length; start = end, end++) {
+    while (end < marks.length && keys[end] === keys[start]) end++;
 
-    const visible = withoutLinkTargets(segment.text);
-    if (mustExclude.some((kw) => visible.includes(kw.toLowerCase()))) return;
+    // Excludes are held to the link that has the keywords. A shop's "Styles,
+    // Configurations & Kits" beside every product is not the product's name.
+    const offset = segments.slice(start, end).findIndex((segment) => {
+      const withLinks = segment.text.toLowerCase();
+      const visible = withoutLinkTargets(segment.text);
+      return mustInclude.every((kw) => withLinks.includes(kw.toLowerCase())) && !mustExclude.some((kw) => visible.includes(kw.toLowerCase()));
+    });
+    if (offset < 0) continue;
+    const named = start + offset;
 
     const pricesInRange = anyEntryPriced
-      ? (perEntry[i] ?? []).filter((price) => inRange(price, conditions))
+      ? perEntry.slice(named, end).flat().filter((price) => inRange(price, conditions))
       : pagePricesInRange;
 
     // An entry with no price cannot be known to sit inside a price range.
-    if (hasPriceFilter && pricesInRange.length === 0) return;
+    if (hasPriceFilter && pricesInRange.length === 0) continue;
 
-    const title = (segment.url && titles.get(canonicalUrl(segment.url))) || segment.title;
-    matches.push({ ...segment, title, pricesInRange });
-  });
+    matches.push({
+      url: segments[start]!.url,
+      title: titles.get(keys[start]!) || segments[named]!.title,
+      text: segments.slice(named, BUY_LINK.test(marks[end]?.title ?? "") ? end + 1 : end).map((segment) => segment.text).join(""),
+      pricesInRange,
+    });
+  }
 
   return matches;
 }

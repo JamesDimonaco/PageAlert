@@ -1,7 +1,7 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { entryPrices, matchPageSegments, productExcerpt, segmentPage } from "@prowl/shared";
+import { entryPrices, matchPageSegments, productExcerpt, segmentPage, stripLinkTargets } from "@prowl/shared";
 import { PAGE_NOT_FOUND } from "@prowl/shared";
 import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/scraper.js";
 import { MAX_URL_LENGTH } from "../utils/url-validation.js";
@@ -116,7 +116,8 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
         url: segment.url,
         price: segment.pricesInRange.length > 0 ? Math.min(...segment.pricesInRange) : null,
         // Enough of the entry for the AI to judge it without re-reading the page.
-        snippet: segment.text.trim().slice(0, MAX_SNIPPET_LENGTH),
+        // Without link addresses, which can fill it before the price and stock.
+        snippet: stripLinkTargets(segment.text).replace(/\s+/g, " ").trim().slice(0, MAX_SNIPPET_LENGTH),
       }));
     const product = productTitle ? productExcerpt(text, productTitle) : null;
 

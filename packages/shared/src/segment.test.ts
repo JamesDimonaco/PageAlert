@@ -122,6 +122,72 @@ describe("matchPageSegments", () => {
       .toEqual([2000]);
   });
 
+  // Prod pages, 24/12/2026. A card's name is one link and its price follows
+  // another link to the same listing. Read link by link, no entry held both,
+  // so monitors on B&H and most of Scan never saw a match between full reads.
+  const BH = [
+    "[Intel Core Ultra 7 270K Plus 24-Core LGA 1851 Processor](https://bh.test/c/product/1952531-REG/intel.html)BH # IN80768270K",
+    "[2 Reviews](https://bh.test/c/product/1952531-REG/intel.html/reviews)Key Features24 Cores & 24 ThreadsShow MoreAvailable in other ",
+    "[Styles, Configurations & Kits](https://bh.test/c/product/1952531-REG/intel.html)$299.99 ",
+    "[Add to Cart](https://bh.test/a/add-to-cart/items/1952531_REG_1)In Stock",
+    "[Intel Core Ultra 7 270K Plus Processor & ASUS Motherboard Kit](https://bh.test/c/product/1961867-REG/kit.html)BH # IN80768270M5",
+    "[Styles, Configurations & Kits](https://bh.test/c/product/1961867-REG/kit.html)$529.98 ",
+    "[Add to Cart](https://bh.test/a/add-to-cart/items/1961867_REG_1)In Stock",
+  ].join("");
+
+  it("finds a listing whose name and price follow two links to it", () => {
+    const [match, ...rest] = matchPageSegments(BH, { mustInclude: ["270K Plus"], priceMax: 400 });
+    expect(rest).toEqual([]);
+    expect(match).toMatchObject({
+      url: "https://bh.test/c/product/1952531-REG/intel.html",
+      title: "Intel Core Ultra 7 270K Plus 24-Core LGA 1851 Processor",
+      pricesInRange: [299.99],
+    });
+    // The AI judges the entry from this text alone.
+    expect(match!.text).toContain("24-Core LGA 1851");
+    expect(match!.text).toContain("$299.99");
+  });
+
+  // A sold-out entry only alerts once its text says it is back, and on B&H
+  // that text sits after the buy button.
+  it("carries the stock printed after the buy button, and stops at the next card", () => {
+    const [match] = matchPageSegments(BH, { mustInclude: ["270K Plus"], priceMax: 400 });
+    expect(match!.text).toMatch(/\[Add to Cart\]\(\S+\)In Stock$/);
+  });
+
+  it("finds a price that follows the listing's reviews page link", () => {
+    const page = "[RTX 5080 Ventus](https://bh.test/p/5080.html)MFR # V[8 Reviews](https://bh.test/p/5080.html/reviews)Key Features $1,699.00 In Stock";
+    expect(matchPageSegments(page, { mustInclude: ["RTX 5080"], priceMax: 1750 }).map((m) => m.url)).toEqual(["https://bh.test/p/5080.html"]);
+  });
+
+  // The price shown for a listing is looked up by the listing's address.
+  it("lists that price under the listing, not its reviews page", () => {
+    const page = "[RTX 5080 Ventus](https://bh.test/p/5080.html)MFR # V[8 Reviews](https://bh.test/p/5080.html/reviews)Key Features $1,699.00 In Stock";
+    expect(entryPrices(page)).toEqual([{ url: "https://bh.test/p/5080.html", prices: [1699], currency: "$" }]);
+  });
+
+  // "Kits" is in a link B&H prints on every card. An exclude that fires on it
+  // drops the listing for good, and nothing later can bring it back.
+  it("excludes on the listing's name, not on the shop's other links to it", () => {
+    expect(matchPageSegments(BH, { mustInclude: ["270K Plus"], mustExclude: ["Kit"] }).map((m) => m.url)).toEqual([
+      "https://bh.test/c/product/1952531-REG/intel.html",
+    ]);
+  });
+
+  // Scan prints "0 £0.00" in two basket links above its menu, and the menu names products.
+  it("does not give a name the price printed above it", () => {
+    const page = "[0 £0.00](https://shop.test/basket)[0](https://shop.test/basket) Menu: RTX 5080 cards [RTX 5080 Ventus](https://shop.test/p/1) £1,699.00";
+    expect(matchPageSegments(page, { mustInclude: ["RTX 5080"], priceMax: 1500 })).toEqual([]);
+  });
+
+  // "Quick view" on every card links to the page itself. Joined up, they would
+  // be one listing with every name and every price on the page.
+  it("does not join up a link repeated across the page", () => {
+    const card = (n: number) => `[Laptop ${n}](https://shop.test/laptop-${n}) 13 inch [Quick view](https://shop.test/laptops#) £${n}00.00 `;
+    const page = [30, 31, 32, 33, 34, 35, 2].map(card).join("");
+    expect(matchPageSegments(page, { mustInclude: ["laptop 31"], priceMax: 500 })).toEqual([]);
+  });
+
   it("honours excludes within the entry", () => {
     const matches = matchPageSegments(LISTING, {
       mustInclude: ["thinkpad"],

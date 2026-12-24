@@ -49,6 +49,18 @@ describe("quick-check route", () => {
     expect(Object.keys(over)).not.toContain("text");
   });
 
+  // Scan's addresses run past 150 characters and repeat, which pushed the
+  // price and stock out of the part of the entry the AI judges.
+  it("sends the entry's price and stock, not its link addresses", async () => {
+    const url = `https://shop.test/products/${"a-very-long-slug-".repeat(20)}`;
+    const card = `[Kingston FURY 32GB](${url})\nLN1\nKey Specifications [(7)](${url}#reviews)Get it Sunday £234.98Free delivery In stock`;
+    vi.mocked(scrapeUrl).mockResolvedValueOnce(scraped(card));
+    const body = await check({ matchConditions: { mustInclude: ["32GB"], priceMax: 300 } });
+    expect(body).toMatchObject({
+      candidates: [{ url, price: 234.98, snippet: "[Kingston FURY 32GB] LN1 Key Specifications [(7)]Get it Sunday £234.98Free delivery In stock" }],
+    });
+  });
+
   // The web app counts a failed check against the monitor and, on the
   // third, emails its owner. A fault of the scraper's own is not the page's,
   // so it says so in a field an older web app ignores.
