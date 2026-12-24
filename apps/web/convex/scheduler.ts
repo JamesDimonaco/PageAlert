@@ -1304,7 +1304,8 @@ async function runQuickCheck(
   // so a monitor that has just switched an alert on takes its baseline
   // even on a page that has not moved.
   let productChange: PriceChange | undefined;
-  if (readsProduct && result.product && result.product.hash !== monitor.productFingerprint && !alreadyKnown(monitor, result.product.hash)) {
+  const held = monitor.lastSeen?.pendingPrice !== undefined || monitor.lastSeen?.pendingCurrency !== undefined;
+  if (readsProduct && result.product && (held || result.product.hash !== monitor.productFingerprint)) {
     if (result.product.matched === false) {
       console.warn(`[scheduler] Quick check ${monitor._id}: product title not on the page, reading around the first price`);
     }
@@ -1594,21 +1595,21 @@ async function scoreQuickCheckCandidates(
 const MAX_PRODUCT_READINGS = 30;
 
 /**
- * Whether the product's text was read before and said what is already known.
+ * The last reading of the product's text, if it said what is already known.
  *
  * A text that said anything else is read again rather than replayed: one
  * misread would otherwise send the same false alert each time it came round.
- * So is any text while a price or currency waits to be confirmed. Turning an
- * alert on clears what is known, so the next text is read for a new baseline.
+ * So is any text while a price or currency waits to be confirmed.
  */
-function alreadyKnown(monitor: Doc<"monitors">, hash: string): boolean {
-  const seen = monitor.lastSeen;
-  if (!seen || seen.pendingPrice !== undefined || seen.pendingCurrency !== undefined) return false;
-  const reading = monitor.productReadings?.find((r) => r.hash === hash);
-  if (!reading) return false;
-  return (
-    (reading.inStock === null || reading.inStock === seen.inStock) &&
-    (reading.price === null || reading.currency === null || (reading.price === seen.price && reading.currency === seen.currency))
+function knownReading(monitor: Doc<"monitors">, hash: string) {
+  const seen = monitor.lastSeen ?? {};
+  if (seen.pendingPrice !== undefined || seen.pendingCurrency !== undefined) return undefined;
+  return monitor.productReadings?.find(
+    (r) =>
+      r.hash === hash &&
+      r.inStock === (seen.inStock ?? null) &&
+      r.price === (seen.price ?? null) &&
+      r.currency === (seen.currency ?? null)
   );
 }
 
@@ -1627,6 +1628,14 @@ async function readProduct(
   scraperUrl: string,
   scraperKey: string
 ): Promise<PriceChange | undefined> {
+  const known = knownReading(monitor, product.hash);
+  if (known) {
+    // Recorded like a paid read: it moves the fingerprint on, and puts the
+    // price and stock back where a full read has cleared them.
+    const { hash, ...reading } = known;
+    await ctx.runMutation(internal.scheduler.recordProductRead, { monitorId: monitor._id, url: monitor.url, productFingerprint: hash, ...reading });
+    return undefined;
+  }
   const [scored] = await scoreQuickCheckCandidates(
     [{ title: productTitle(monitor), url: monitor.url, price: null, snippet: product.excerpt }],
     monitor,

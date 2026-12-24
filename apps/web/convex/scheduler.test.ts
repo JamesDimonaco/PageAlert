@@ -2,6 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import schema from "./schema";
+import { updateMonitorForUser } from "./monitors";
 import { api, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
 import type { Doc } from "./_generated/dataModel";
@@ -422,7 +423,7 @@ test("a read in a new currency gives up after three confirming reads with no pri
 });
 
 /**
- * A product monitor whose page shows `pages` in turn, one per check. Every
+ * A product monitor whose page shows `pages` in turn, over and over. Every
  * read answers from the page's own words, unless `misread` says otherwise.
  * Returns the texts that were paid for.
  */
@@ -433,7 +434,7 @@ async function onChangingPage(pages: string[], misread: (text: string) => Partia
   const paid: string[] = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     if (url.endsWith("/api/quick-check")) {
-      const text = pages[Math.min(checkNo++, pages.length - 1)]!;
+      const text = pages[checkNo++ % pages.length]!;
       return Response.json({
         accessible: true, contentHash: `page-${checkNo}`, candidates: [], totalEntries: 1,
         product: { excerpt: text, hash: `hash of ${text}`, matched: true },
@@ -496,13 +497,9 @@ describe("a product's text that was read before", () => {
   });
 
   // A failed read learned nothing. Remembered, it would silence the text for good.
-  test("is read again when the first read failed", async () => {
-    let fail = true;
-    const { checkAll, paid } = await onChangingPage([A, B, A], (text) => {
-      if (text !== A || !fail) return {};
-      fail = false;
-      return null;
-    });
+  test("is read again when the first reads failed", async () => {
+    let failures = 2;
+    const { checkAll, paid } = await onChangingPage([A, B, A], () => (failures-- > 0 ? null : {}));
     await checkAll();
     expect(paid).toEqual([A, B, A]);
   });
@@ -518,13 +515,66 @@ describe("a product's text that was read before", () => {
     expect((await t.run((ctx) => ctx.db.get(id)))?.lastSeen?.pendingPrice).toBeUndefined();
   });
 
+  // The page going back to the very text read before the drop settles it too.
+  // Left held, the same misread days later would count as its confirmation.
+  test("settles a held drop when the page returns to the last text read", async () => {
+    const drop = "Rated 4,0/5 £100 In stock";
+    const { checkAll, paid, alertsScheduled } = await onChangingPage([A, drop, A, drop]);
+    await checkAll();
+    expect(paid).toEqual([A, drop, A, drop]);
+    expect(await alertsScheduled()).toBe(0);
+  });
+
+  // A failed read leaves its text as the last one seen. A known text shown
+  // after it has to take that place, or the unread text never gets its read.
+  test("does not hide a failed text that comes back after it", async () => {
+    const cheaper = "Rated 4,0/5 £200 In stock";
+    let fail = true;
+    const { checkAll, paid, alertsScheduled } = await onChangingPage([A, cheaper, A, cheaper], (text) => {
+      if (text !== cheaper || !fail) return {};
+      fail = false;
+      return null;
+    });
+    await checkAll();
+    expect(paid).toEqual([A, cheaper, cheaper]);
+    expect(await alertsScheduled()).toBe(1);
+  });
+
+  // The AI could not tell the stock once. Taken as "nothing new", a restocked
+  // page would stay unread every time it came round.
+  test("is read again when the AI could not make out what is known", async () => {
+    let blind = true;
+    const { checkAll, paid } = await onChangingPage([A, B, A, B], (text) => {
+      if (text !== B || !blind) return {};
+      blind = false;
+      return { inStock: null };
+    });
+    await checkAll();
+    expect(paid).toEqual([A, B, B]);
+  });
+
+  // A full read clears what checks had learned. With no paid read to put the
+  // price back, the monitor page would show the full read's guess for 14 days.
+  test("still puts the known price back on the monitor page after a full read", async () => {
+    const { t, id, checkAll, paid } = await onChangingPage([A, B]);
+    await checkAll();
+    await t.run((ctx) => ctx.db.patch(id, { freshReads: [], productFingerprint: "other" }));
+    await checkAll();
+    expect(paid).toEqual([A, B]);
+    expect((await t.run((ctx) => ctx.db.get(id)))?.freshReads).toMatchObject([{ price: 300, currency: "GBP", inStock: true }]);
+  });
+
+  // The AI reads stock and price in the light of the prompt: "the black one".
   // Turning an alert on clears the baseline, and needs a read to set a new one.
-  test("is read again after the owner changes the alerts", async () => {
-    const { t, id, checkAll, paid } = await onChangingPage([A]);
-    await checkAll();
-    await t.run((ctx) => ctx.db.patch(id, { productFingerprint: undefined, lastSeen: { inStock: true } }));
-    await checkAll();
-    expect(paid).toEqual([A, A]);
+  test("is read again after the owner changes the prompt or the alerts", async () => {
+    for (const edit of [{ prompt: "tell me when the white one is in stock" }, { alertOn: { priceDrop: true, backInStock: true } }]) {
+      const { t, id, checkAll, paid } = await onChangingPage([A, B]);
+      if (edit.alertOn) await t.run((ctx) => ctx.db.patch(id, { alertOn: { priceDrop: true } }));
+      await checkAll();
+      await t.run((ctx) => updateMonitorForUser(ctx, "user_1", id, edit));
+      await checkAll();
+      expect(paid).toEqual([A, B, A, B]);
+    }
   });
 
   // A page with a countdown never repeats itself. Unbounded, the row would

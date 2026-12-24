@@ -696,7 +696,6 @@ export async function updateMonitorForUser(
     updates.wrongPageSince = undefined;
     updates.lastSeen = undefined;
     updates.productFingerprint = undefined;
-    updates.productReadings = undefined;
     // A new page is no longer the product's listing, so it leaves the
     // product rather than the listing taking on a page it doesn't describe.
     updates.productTitle = undefined;
@@ -714,6 +713,8 @@ export async function updateMonitorForUser(
     };
     updates.productFingerprint = undefined;
   }
+  // Read under the old page or prompt, or before there was a use for them.
+  if (urlChanged || promptChanged || stockTurnedOn || priceChoiceSet) updates.productReadings = undefined;
   // The schema, and the product title in it, describe the old page. Zero
   // makes the drift refresh due, so the next check re-reads the new page
   // and product reads wait until it has (see runQuickCheck).
