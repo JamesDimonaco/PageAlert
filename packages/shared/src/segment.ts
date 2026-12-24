@@ -26,9 +26,11 @@ const LINK_RE = /\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g;
  *
  * The cap on the length of a number before a code is new. Every digit in a
  * long run started a new try that ran to the end of it, which took seconds.
+ *
+ * Not a literal: the web app targets ES2017, where one with named groups does not compile.
  */
 const POUND_DOLLAR_RE =
-  /(?:\b(?:NZ|AU|US|CA|HK|A|C))?(?<sign>[$£₹])\s?(?<signed>\d[\d,]*(?:\.\d{1,2})?)|(?<coded>\d[\d,]{0,40}(?:\.\d{1,2})?)\s?(?<code>USD|GBP|AUD|CAD)\b|(?<!\d\s?)\b(?<codeBefore>USD|GBP|AUD|CAD)[^\S\n]?(?<codedAfter>\d[\d,]*\.\d\d)/gi;
+  new RegExp(String.raw`(?:\b(?:NZ|AU|US|CA|HK|A|C))?(?<sign>[$£₹])\s?(?<signed>\d[\d,]*(?:\.\d{1,2})?)|(?<coded>\d[\d,]{0,40}(?:\.\d{1,2})?)\s?(?<code>USD|GBP|AUD|CAD)\b|(?<!\d\s?)\b(?<codeBefore>USD|GBP|AUD|CAD)[^\S\n]?(?<codedAfter>\d[\d,]*\.\d\d)`, "gi");
 
 /**
  * A number as a euro price is written: "1.299,00", "1,299.00", "49,99", "5".
