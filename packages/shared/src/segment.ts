@@ -412,7 +412,7 @@ export function findPrices(text: string): number[] {
 }
 
 /** Where a page prints what something costs, and not a monthly payment, a saving or an old price. */
-export function findCosts(text: string): { at: number; end: number }[] {
+export function findCosts(text: string): { value: number; at: number; end: number }[] {
   return findPriceHits(text).filter((hit) => !hit.recurring && !hit.old && !hit.fee && !hit.saving && !hit.earned && !hit.otherOffer);
 }
 

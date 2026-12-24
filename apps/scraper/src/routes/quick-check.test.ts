@@ -34,6 +34,21 @@ describe("quick-check route", () => {
     });
   });
 
+  // Proshop names a card by its whole spec sheet, so the AI saw neither price nor stock.
+  it("keeps the price and what stands round it when an entry is too long", async () => {
+    const card = (specs: number) => `[Radeon RX 9070 ${"x".repeat(specs)}](https://shop.test/9070)\nOn stock - 2 days\n£899\nBuy ${"more ".repeat(100)}`;
+    const snippetOf = async (specs: number) => {
+      vi.mocked(scrapeUrl).mockResolvedValueOnce(scraped(card(specs)));
+      const { candidates } = (await check({ matchConditions: { mustInclude: ["9070"], priceMax: 900 } })) as unknown as { candidates: { snippet: string }[] };
+      return candidates[0]!.snippet;
+    };
+    const long = await snippetOf(900);
+    expect(long).toMatch(/^\[Radeon RX 9070 x+ … x+\] On stock - 2 days £899 Buy more/);
+    expect(long).toHaveLength(600);
+    // One with room for them is cut at the end, as before.
+    expect(await snippetOf(400)).toMatch(/^\[Radeon RX 9070 x{400}\] On stock - 2 days £899 Buy (?:more )+/);
+  });
+
   // The drift refresh hands this text to /api/extract, so the page is fetched once.
   it("sends the page text back when asked", async () => {
     const body = await check({ includeText: true });
