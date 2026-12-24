@@ -1,3 +1,4 @@
+import { hasKeyword } from "./match";
 import type { MatchConditions } from "./types";
 import { canonicalUrl } from "./url-identity";
 
@@ -684,10 +685,10 @@ export function matchPageSegments(
       const { key } = links[marked.main]!;
       const cardText = text.slice(marked.at + "• ".length, marked.end);
       const ownUrls = marks.slice(start, end).flatMap(({ url }, i) => (links[start + i]!.key === key ? [url] : []));
-      const included = `${withoutLinkTargets(cardText)} ${ownUrls.join(" ").toLowerCase()}`;
+      const included = `${stripLinkTargets(cardText)} ${ownUrls.join(" ")}`;
       // The names of its other links are not the product's, as below.
-      const visible = cardText.replace(LINK_RE, (_, title: string, url: string) => (ownUrls.includes(url) ? title : " ")).toLowerCase();
-      if (!mustInclude.every((kw) => included.includes(kw.toLowerCase())) || mustExclude.some((kw) => visible.includes(kw.toLowerCase()))) continue;
+      const visible = cardText.replace(LINK_RE, (_, title: string, url: string) => (ownUrls.includes(url) ? title : " "));
+      if (!mustInclude.every((kw) => hasKeyword(included, kw)) || mustExclude.some((kw) => hasKeyword(visible, kw))) continue;
       const pricesInRange = anyEntryPriced ? perEntry[marked.main]!.filter((price) => inRange(price, conditions)) : pagePricesInRange;
       if (hasPriceFilter && pricesInRange.length === 0) continue;
       matches.push({ url: marks[marked.main]!.url, title: titles.get(key) || marks[marked.main]!.title, text: cardText, pricesInRange });
@@ -701,13 +702,12 @@ export function matchPageSegments(
     // after it. The titles of later links are left out: "Styles,
     // Configurations & Kits" beside every product is not the product's name.
     const excluded = (linkText: string) => {
-      const visible = withoutLinkTargets(linkText);
-      return mustExclude.some((kw) => visible.includes(kw.toLowerCase()));
+      const visible = stripLinkTargets(linkText);
+      return mustExclude.some((kw) => hasKeyword(visible, kw));
     };
     const lastExcluded = card.map((segment) => excluded(segment.text.replace(LINK_RE, " "))).lastIndexOf(true);
     const named = card.findIndex((segment, i) => {
-      const withLinks = segment.text.toLowerCase();
-      return i >= lastExcluded && mustInclude.every((kw) => withLinks.includes(kw.toLowerCase())) && !excluded(segment.text);
+      return i >= lastExcluded && mustInclude.every((kw) => hasKeyword(segment.text, kw)) && !excluded(segment.text);
     });
     if (named < 0) continue;
 

@@ -421,6 +421,27 @@ describe("segmentPage on a long page", () => {
 });
 
 describe("matchPageSegments", () => {
+  // Scan prints "32GB(2x16GB)" on one kit and "32GB (2x16GB)" on the next.
+  it.each([
+    ["32GB(2x16GB) Corsair", "32GB (2x16GB)"],
+    ["32GB (2x16GB) Corsair", "32gb(2x16gb)"],
+    ["32GB\u00a0( 2x16GB ) Corsair", "32GB (2x16GB) Corsair"],
+    ["RTX  5070\u00a0Ti", "RTX 5070 Ti"],
+  ])("finds %j by the keyword %j, however it is spaced", (title, keyword) => {
+    const page = `[${title}](https://s.test/kit) £529`;
+    expect(matchPageSegments(page, { mustInclude: [keyword] })).toHaveLength(1);
+    expect(matchPageSegments(page, { mustExclude: [keyword] })).toHaveLength(0);
+    expect(matchPageSegments(`• ${page}\n\n`, { mustInclude: [keyword] })).toHaveLength(1);
+    expect(matchPageSegments(`• ${page}\n\n`, { mustExclude: [keyword] })).toHaveLength(0);
+    expect(applyMatchConditions([{ title }], { titleContains: [keyword], mustInclude: [keyword] })).toHaveLength(1);
+    expect(applyMatchConditions([{ title }], { titleExcludes: [keyword] })).toHaveLength(0);
+    expect(applyMatchConditions([{ title }], { mustExclude: [keyword] })).toHaveLength(0);
+  });
+
+  it("does not find a keyword across the gap between two words", () => {
+    expect(matchPageSegments("[Car amp](https://s.test/amp) £20", { mustInclude: ["ram"] })).toHaveLength(0);
+  });
+
   it("applies a price limit on a page that writes prices the European way", () => {
     const page = [
       "[Laptop Pro 16](https://shop.test/laptop)",
