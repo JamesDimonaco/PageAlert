@@ -18,7 +18,7 @@ export interface SegmentMatch extends PageSegment {
 const LINK_RE = /\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g;
 
 /**
- * Pound and dollar prices. This is the pattern every page was read with
+ * Pound, dollar and rupee prices. This is the pattern every page was read with
  * before euros got their own, so a UK or US page reads exactly as it did:
  * "£24.9912 reviews" is 24.99, because page text often has no gap between a
  * price and what follows it.
@@ -27,7 +27,7 @@ const LINK_RE = /\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g;
  * long run started a new try that ran to the end of it, which took seconds.
  */
 const POUND_DOLLAR_RE =
-  /[$£]\s?(\d[\d,]*(?:\.\d{1,2})?)|(\d[\d,]{0,40}(?:\.\d{1,2})?)\s?(?:USD|GBP|AUD|CAD)\b/gi;
+  /(?<sign>[$£₹])\s?(?<signed>\d[\d,]*(?:\.\d{1,2})?)|(?<coded>\d[\d,]{0,40}(?:\.\d{1,2})?)\s?(?<code>USD|GBP|AUD|CAD)\b|\b(?<codeBefore>USD|GBP|AUD|CAD)\s?(?<codedAfter>\d[\d,]*\.\d\d)/gi;
 
 /**
  * A number as a euro price is written: "1.299,00", "1,299.00", "49,99", "5".
@@ -51,26 +51,37 @@ const euroNumber = (groupMarks: string, mark: string) =>
  * space never does: "€ 5\u00a0250 ml" is 5 and "PlayStation 5 549,99 €" is 549,99.
  */
 const euroNumberBefore = (name: string) =>
-  String.raw`(?<!\d|\d[.,]|[$£]\s?)(?<${name}>${euroNumber(String.raw`.,\u00a0\u202f`, `${name}Mark`)})`;
+  String.raw`(?<!\d|\d[.,]|[$£₹]\s?)(?<${name}>${euroNumber(String.raw`.,\u00a0\u202f`, `${name}Mark`)})`;
 
 /** One line break, with the page's own indentation. */
 const LINE_BREAK = String.raw`[^\S\n]*\n[^\S\n]*`;
 
 /**
- * One euro sign with the number before it ("49,99 €", "99,- €": most of
+ * One currency sign with the number before it ("49,99 €", "99,- €": most of
  * mainland Europe), the number after it ("€ 49,99": Ireland, the
- * Netherlands), or both. Or a number and the code EUR.
+ * Netherlands), or both.
  *
  * A number on the line above counts only when the sign has none on its own
  * line, or "Maat 16\n€ 12,50" would read 16. The number after is looked at, not
  * consumed, so it can still be the number before the next sign: "79,99 € 59,99 €".
  */
-const EURO_RE = new RegExp(
-  String.raw`(?:${euroNumberBefore("before")}(?:[.,][-–—])?(?:(?<breakBefore>${LINE_BREAK})(?!€[^\S\n]?[\d€])|[^\S\n]?))?€` +
-    String.raw`(?:(?=(?<gap>${LINE_BREAK}|\s?)(?<after>${euroNumber(".,", "afterMark")}))|)` +
-    String.raw`|${euroNumberBefore("coded")}\s?EUR\b`,
-  "gi"
-);
+const signedAmount = (sign: string) =>
+  String.raw`(?:${euroNumberBefore("before")}(?:[.,][-–—])?(?:(?<breakBefore>${LINE_BREAK})(?!${sign}[^\S\n]?(?:\d|${sign}))|[^\S\n]?))?(?<sign>${sign})` +
+  String.raw`(?:(?=(?<gap>${LINE_BREAK}|\s?)(?<after>${euroNumber(".,", "afterMark")}))|)`;
+
+/**
+ * The currencies written the European way. "kr" is the krona and both krones,
+ * so it stays "kr", and it is a word's start in "5 kryddor".
+ */
+const EUROPEAN_PRICES: { re: RegExp; currency: string }[] = [
+  { re: new RegExp(String.raw`${signedAmount("€")}|${euroNumberBefore("coded")}\s?EUR\b`, "gi"), currency: "EUR" },
+  { re: new RegExp(signedAmount(String.raw`kr(?!\p{Ll})\.?`), "gu"), currency: "kr" },
+  { re: new RegExp(signedAmount("zł"), "g"), currency: "PLN" },
+  { re: new RegExp(signedAmount("Kč"), "g"), currency: "CZK" },
+];
+
+/** "13 390,-" and "249:-": a price in whole units, with no word on the currency. */
+const DASH_PRICE_RE = new RegExp(String.raw`${euroNumberBefore("whole")}[,:]-`, "g");
 
 /** Two decimals, as a price has. A rating ("4,5") or a count ("24") has not. */
 const TWO_DECIMALS_RE = /[.,]\d\d$/;
@@ -183,7 +194,7 @@ interface Amount {
   value: number;
   at: number;
   end: number;
-  /** "$" when the text says no more than that, else a currency code. */
+  /** "$" or "kr" when the text says no more than that, "" when it says nothing, else a currency code. */
   currency: string;
 }
 
@@ -200,6 +211,8 @@ interface PriceHit extends Amount {
   underSavings: boolean;
   /** Says it leaves VAT out. */
   exVat: boolean;
+  /** "(£12)". */
+  bracketed: boolean;
 }
 
 /**
@@ -236,9 +249,9 @@ function decimalMarkOf(numbers: (string | undefined)[]): string | undefined {
 }
 
 /**
- * Euro amounts in page text.
+ * Amounts in page text written with one of EUROPEAN_PRICES.
  *
- * Each euro sign is read on its own, so nothing else on the page can change
+ * Each sign is read on its own, so nothing else on the page can change
  * which number a sign with one number beside it reads. With a number on both
  * sides of the sign, the number on the sign's own line beats one on the next
  * line ("899 €\n3 Bewertungen"), and then the one with two decimals beats the
@@ -246,8 +259,8 @@ function decimalMarkOf(numbers: (string | undefined)[]): string | undefined {
  * ("79,99 € 59,99 €") reads the way round most other signs on the page did.
  * A tie reads sign-first, as every page did before.
  */
-function findEuros(text: string): Amount[] {
-  const found = [...text.matchAll(EURO_RE)];
+function findEuropean(text: string, { re, currency }: (typeof EUROPEAN_PRICES)[number]): Amount[] {
+  const found = [...text.matchAll(re)];
   /** The digit a number after its sign was cut at: the "9" in "€1,29924 reviews". */
   const cutAt = (m: RegExpMatchArray): string | undefined => {
     const { gap = "", after = "" } = m.groups!;
@@ -265,12 +278,12 @@ function findEuros(text: string): Amount[] {
   };
   const eitherWay: { before: [number, Amount]; after: [number, Amount] }[] = [];
   let signLastLead = 0;
-  const euros = (number: string, at: number, end: number): Amount => ({ value: parseEuro(number, decimalMark), at, end, currency: "EUR" });
+  const euros = (number: string, at: number, end: number): Amount => ({ value: parseEuro(number, decimalMark), at, end, currency });
 
   for (const m of found) {
     const at = m.index ?? 0;
     const end = at + m[0].length;
-    const { before: numberBefore, breakBefore, gap = "", coded } = m.groups!;
+    const { before: numberBefore, breakBefore, sign = "", gap = "", coded } = m.groups!;
     let numberAfter = m.groups!.after;
     if (coded) {
       claim([at, euros(coded, at, end)]);
@@ -283,7 +296,7 @@ function findEuros(text: string): Amount[] {
     const afterAt = end + gap.length;
     const before: [number, Amount] | null = numberBefore ? [at, euros(numberBefore, at, end)] : null;
     const after: [number, Amount] | null = numberAfter
-      ? [afterAt, euros(numberAfter, end - 1, afterAt + numberAfter.length)]
+      ? [afterAt, euros(numberAfter, end - sign.length, afterAt + numberAfter.length)]
       : null;
 
     let hit = before ?? after;
@@ -310,39 +323,55 @@ function findEuros(text: string): Amount[] {
 }
 
 /** "From £42.21 per month", "£36/mo", "£1,250 pcm", "£99 a year". */
-const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk|year|yr|annum)|\/\s*[mwy]|pcm|pm|pw|pa)\b/i;
+const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk|year|yr|annum)|\/\s*[mwy]|pcm|pm|pw|pa)\b|^\s*(?:(?:\/|per|pro|par|im|al|por)\s*(?:monat|månad|mån|måned|md|maand|mois|mes|mese)\b|měsíčně|miesięcznie)/i;
 /** "Was: £1,859.99", "RRP £1,679". Lost line breaks give "24 DecWas:", so no word boundary. */
 const OLD_BEFORE = /(?:was|rrp)\s*(?:of|from)?\s*:?\s*$/i;
 /** "Deposit: £1,442", "Deposit (5 weeks' rent) £1,442", "2 Free Items Included ($89.00)", but not "Coffee £9.99". */
 const FEE_BEFORE = /(?:deposit|upfront|\bfee|included \(|initial (?:payment|rental))\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*$/i;
+/** The start of a price, for what stands between two. */
+const PRICE_AHEAD = String.raw`(?:[$£€₹]|\d[\d.,\u00a0\u202f]*\s?(?:€|EUR\b|kr|zł|Kč))`;
 /** "£288 holding fee", but not the £1,449 in "£1,449 Deposit £100". */
-const FEE_AFTER = /^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*(?:[$£€]|\d[\d.,\u00a0\u202f]*\s?(?:€|EUR\b)))/i;
-/** "Save £230", but not the price in "Subscribe & Save £9.49". */
-const SAVE_BEFORE = /(?<!subscribe\s*(?:&|and)\s*)save\s*:?\s*$/i;
+const FEE_AFTER = new RegExp(String.raw`^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*${PRICE_AHEAD})`, "i");
+/** "Save £230" and "-1 000 kr", but not the price in "Subscribe & Save £9.49" or the far end of "£899-£1,479". */
+const SAVE_BEFORE = /(?:(?<!subscribe\s*(?:&|and)\s*)save|ušetříte)\s*:?\s*$|(?:^|[\s([])[-−]$/i;
+/** "£20 off". */
+const SAVE_AFTER = /^\s*off\b/i;
 const SAVINGS_BEFORE = /savings?\s*:?\s*$/i;
 const EX_VAT = String.raw`\(?(?:ex(?:cl(?:uding)?)?\.?\s*(?:vat|gst|btw)|e[kx]s?kl\.?\s*(?:moms|mva)|zzgl\.?\s*mwst|bez\s*dph)`;
 const EX_VAT_BEFORE = new RegExp(String.raw`${EX_VAT}\s*:?\s*$`, "i");
 /** "£10 ex VAT", but not the £12 in "£12 ex VAT £10". */
-const EX_VAT_AFTER = new RegExp(String.raw`^\s*${EX_VAT}(?!\s*:?\s*(?:[$£€₹]|\d[\d.,\u00a0\u202f]*\s?(?:€|EUR\b)))`, "i");
+const EX_VAT_AFTER = new RegExp(String.raw`^\s*${EX_VAT}(?!\s*:?\s*${PRICE_AHEAD})`, "i");
 /** Enough text either side of a price for the patterns above. */
 const ASIDE_WINDOW = 48;
+
+const SIGN_CURRENCY: Record<string, string> = { "£": "GBP", "₹": "INR" };
 
 function findPoundsAndDollars(text: string): Amount[] {
   return [...text.matchAll(POUND_DOLLAR_RE)].map((m) => {
     const at = m.index ?? 0;
-    const unit = m[1] ? m[0][0]! : m[0].slice(-3).toUpperCase();
+    const { sign, signed, coded, code, codeBefore, codedAfter } = m.groups!;
     return {
-      value: parseFloat((m[1] ?? m[2])!.replace(/,/g, "")),
+      value: parseFloat((signed ?? coded ?? codedAfter)!.replace(/,/g, "")),
       at,
       end: at + m[0].length,
-      currency: unit === "£" ? "GBP" : unit,
+      currency: sign ? (SIGN_CURRENCY[sign] ?? sign) : (code ?? codeBefore)!.toUpperCase(),
     };
+  });
+}
+
+function findDashPrices(text: string): Amount[] {
+  return [...text.matchAll(DASH_PRICE_RE)].map((m) => {
+    const at = m.index ?? 0;
+    return { value: parseEuro(m.groups!.whole!, ","), at, end: at + m[0].length, currency: "" };
   });
 }
 
 /** Currency amounts in page text, in page order. */
 function findPriceHits(text: string): PriceHit[] {
-  return [...findEuros(text), ...findPoundsAndDollars(text)]
+  const signed = [...EUROPEAN_PRICES.flatMap((prices) => findEuropean(text, prices)), ...findPoundsAndDollars(text)];
+  // "€ 95,-" is one price, already read by its sign.
+  const dashed = findDashPrices(text).filter((dash) => !signed.some((amount) => amount.at <= dash.at && dash.at < amount.end));
+  return [...signed, ...dashed]
     // A run of hundreds of digits is not a price.
     .filter((amount) => Number.isFinite(amount.value))
     .sort((a, b) => a.at - b.at)
@@ -354,8 +383,9 @@ function findPriceHits(text: string): PriceHit[] {
         recurring: RECURRING_AFTER.test(after),
         old: OLD_BEFORE.test(before),
         fee: FEE_AFTER.test(after) || FEE_BEFORE.test(before),
-        saving: SAVE_BEFORE.test(before),
+        saving: SAVE_BEFORE.test(before) || SAVE_AFTER.test(after),
         underSavings: SAVINGS_BEFORE.test(before),
+        bracketed: /\(\s*$/.test(before) && /^\s*\)/.test(after),
         exVat: EX_VAT_AFTER.test(after) || EX_VAT_BEFORE.test(before),
       };
     });
@@ -374,6 +404,7 @@ export function printedCurrency(text: string, price: number | null): string | un
 export function currencyFits(printed: string | undefined, known: string | undefined): boolean {
   const code = known?.toUpperCase();
   if (!printed || code?.length !== 3) return true;
+  if (printed === "kr") return code === "SEK" || code === "DKK" || code === "NOK" || code === "ISK";
   return printed === "$" ? code !== "GBP" && code !== "EUR" : printed === code;
 }
 
@@ -539,7 +570,9 @@ function costsOf(all: PriceHit[]): Set<PriceHit> {
   const isExtra = (hit: PriceHit) =>
     hit.recurring &&
     (highestOneOff > hit.value || (firstOneOff !== undefined && firstOneOff.at < hit.at && firstOneOff.value > hit.value / 2));
-  return new Set(charges.filter((hit) => !hit.old && !hit.exVat && !isExtra(hit)));
+  // "£12 (£10)" is the price without VAT, or by the litre. "£10 (£12)" is what it used to cost.
+  const isAside = (hit: PriceHit) => hit.bracketed && charges.some((other) => !other.bracketed && other.value > hit.value);
+  return new Set(charges.filter((hit) => !hit.old && !hit.exVat && !isAside(hit) && !isExtra(hit)));
 }
 
 export interface EntryPrices {

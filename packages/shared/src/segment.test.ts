@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { applyMatchConditions } from "./match";
-import { alertsOnScore, entryPrices, findPrices, matchPageSegments, segmentPage } from "./segment";
+import { alertsOnScore, currencyFits, entryPrices, findPrices, matchPageSegments, segmentPage } from "./segment";
 import { canonicalUrl } from "./url-identity";
 
 /**
@@ -154,6 +154,8 @@ describe("findPrices", () => {
     };
     for (let i = 0; i < 5000; i++) {
       const text = Array.from({ length: 1 + below(24) }, () => pieces[below(pieces.length)]).join("");
+      // Prices the old pattern had no way to read: "249:-", "GBP 49.99".
+      if (/[,:]-|(?:USD|GBP|AUD|CAD)\s?\d/i.test(text)) continue;
       const old = [...text.matchAll(OLD_PRICE_RE)].map((m) => parseFloat((m[1] ?? m[2])!.replace(/,/g, "")));
       expect(findPrices(text), JSON.stringify(text)).toEqual(old);
     }
@@ -239,7 +241,7 @@ describe("findPrices", () => {
     // Not read, as before: a currency code before the number, Swiss and Indian grouping.
     ["EUR 1.299", []],
     ["CHF 1'299.00", []],
-    ["₹1,23,456.00", []],
+    ["₹1,23,456.00", [123456]],
   ] as [string, number[]][])("reads the euro price %j as %j", (text, prices) => {
     expect(findPrices(text)).toEqual(prices);
   });
@@ -351,6 +353,36 @@ describe("findPrices", () => {
     expect(findPrices(item)).toEqual([49.99]);
     expect(findPrices(`${item}\n19,99 €\nNeu`)).toEqual([49.99, 19.99]);
     expect(findPrices(`Gratis Versand ab €50\n${item}`)).toEqual([50, 49.99]);
+  });
+
+  // Whole shops read as having no prices at all, so nothing on them could
+  // alert. The spaces inside these numbers are no-break spaces, as printed.
+  it.each([
+    ["₹62,999 ₹21,355 66% off", [62999, 21355]],
+    ["₹1,25,999", [125999]],
+    ["6\u00a0790\u00a0kr 5\u00a0790\u00a0kr", [6790, 5790]],
+    ["På lager 13.990,00 kr. 11.192,50 kr.", [13990, 11192.5]],
+    ["kr. 1.299,00", [1299]],
+    ["184\u00a0999\u00a0krExkl. moms", [184999]],
+    ["3\u00a0176,53\u00a0zł", [3176.53]],
+    ["1\u00a0290\u00a0Kč", [1290]],
+    ["Skladem 13\u00a0390,- Do košíku", [13390]],
+    ["Vit249:-2 för 399:-4.7/5", [249, 399]],
+    ["Price GBP 722.24GBP722.24", [722.24]],
+  ])("reads the price in %j", (text, prices) => {
+    expect(findPrices(text)).toEqual(prices);
+  });
+
+  it.each([
+    "Yuvarlak 5 kryddor",
+    "5 krokodiler",
+    "AutoCAD 2024",
+    "Prices in GBP 2026",
+    "10-12 ,- x",
+    "€ 95,-",
+    "95,- €",
+  ])("takes no extra price from %j", (text) => {
+    expect(findPrices(text)).toEqual(text.includes("€") ? [95] : []);
   });
 
   // A run of three-digit numbers took minutes: every one started a thousands
@@ -844,6 +876,11 @@ describe("a shop that prints finance and struck-out prices", () => {
 
   it("says which currency an entry is priced in", () => {
     expect(entryPrices("[A](https://s.test/a) £10\n[B](https://s.test/b) $10\n[C](https://s.test/c) 10 EUR").map((e) => e.currency)).toEqual(["GBP", "$", "EUR"]);
+    expect(entryPrices("[A](https://s.test/a) ₹10\n[B](https://s.test/b) 10 kr\n[C](https://s.test/c) 10 zł\n[D](https://s.test/d) 10,-\n[E](https://s.test/e) 10 Kč").map((e) => e.currency)).toEqual(["INR", "kr", "PLN", "", "CZK"]);
+  });
+
+  it("takes \"kr\" for any of the currencies written that way, and no other", () => {
+    expect(["SEK", "DKK", "NOK", "GBP", "EUR"].map((known) => currencyFits("kr", known))).toEqual([true, true, true, false, false]);
   });
 
   // The sign can come after the number, so what stands beside a euro price
@@ -881,6 +918,28 @@ describe("a shop that prints finance and struck-out prices", () => {
 
   it("keeps a price without VAT when it is the only one", () => {
     expect(entryPrices("[Card](https://s.test/a) £1,207.50 ex VAT")).toMatchObject([{ prices: [1207.5] }]);
+  });
+
+  // What stands beside the price on shops abroad, each once taken for the price.
+  it.each([
+    ["24\u00a0990,- Od 575,- měsíčně", [24990]],
+    ["7\u00a0390,- Ušetříte 1\u00a0000,-", [7390]],
+    ["-1\u00a0000\u00a0kr 5\u00a0790\u00a0kr", [5790]],
+    ["5\u00a0790\u00a0kr 499\u00a0kr/mån", [5790]],
+    ["5.790 kr 499 kr/md.", [5790]],
+    ["Was kr. 1.500,00\nkr. 1.400,00", [1400]],
+    ["£10 (£12)", [10, 12]],
+    ["1.599,00 € 44,42 € pro Monat", [1599]],
+    ["3.814,00 kr. (3.051,20 kr.)", [3814]],
+    ["3.814,00 kr. ekskl. moms 3.051,20 kr.", [3814]],
+    ["GBP 816.75 Save GBP 35.63 GBP 35.63 off coupon", [816.75]],
+  ])("reads only what a listing costs in %j", (line, prices) => {
+    expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toMatchObject([{ prices }]);
+  });
+
+  it("keeps both ends of a price range", () => {
+    expect(entryPrices("[Card](https://s.test/a) £899 - £1,479")).toMatchObject([{ prices: [899, 1479] }]);
+    expect(entryPrices("[Card](https://s.test/a) £899-£1,479")).toMatchObject([{ prices: [899, 1479] }]);
   });
 
   const priceList = (...lines: string[]) => entryPrices(lines.map((line, i) => `[Card ${i}](https://s.test/${i}) ${line}`).join("\n")).map((e) => e.prices);
