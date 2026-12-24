@@ -50,9 +50,9 @@ ldlc-list	ldlc.com/fiche/PB00671039.html	9070	1 599€95	159995	EUR	in
 materiel-list	materiel.net/produit/202504080108.html	5070	1 849€95	184995	EUR	-
 materiel-list	materiel.net/produit/202611160086.html	9060	1 399€95	139995	EUR	in
 materiel-list	materiel.net/produit/202511190089.html	9070	1 599€95	159995	EUR	in
-coolmod-list	coolmod.com/asus-dual-geforce-rtx-5060-ti-oc-8gb-gddr7-dlss4	5060	634 95 €	63495	EUR	in
+coolmod-list	coolmod.com/asus-dual-geforce-rtx-5060-ti-oc-8gb-gddr7-dlss4	5060	634,95 €	63495	EUR	in
 coolmod-list	coolmod.com/msi-geforce-rtx-5070-ti-ventus-3x-oc-16gb-gddr7-dlss4	5070	1.599,95 €	159995	EUR	in
-coolmod-list	coolmod.com/asus-dual-radeon-rx-9060-xt-16gb-gddr6	9060	849 95 €	84995	EUR	in
+coolmod-list	coolmod.com/asus-dual-radeon-rx-9060-xt-16gb-gddr6	9060	849,95 €	84995	EUR	in
 inet-list	inet.se/produkt/5415579/asus-geforce-rtx-5050-8gb-dual-oc	5050	4 890 kr	489000	SEK	in
 inet-list	inet.se/produkt/5416328/gigabyte-radeon-rx-9070-xt-16gb-gaming	9070	14 790 kr	1479000	SEK	out
 inet-list	inet.se/produkt/5414642/gigabyte-geforce-rtx-5080-16gb-aorus-xtreme-waterforce-wb	5080	24 990 kr	2499000	SEK	in
@@ -172,7 +172,7 @@ dustin-list	dustin.se/product/5020058316/rtx-pro-4000-blackwell-oem	4000	34 999 
 baxshop-list	bax-shop.nl/elektrische-gitaren/fazley-fst118sb-elektrische-gitaar-sunburst	FST118	€ 95,-	9500	EUR	in
 baxshop-list	bax-shop.nl/elektrische-gitaren/fazley-ftl200nt-elektrische-gitaar-naturel	FTL218	€ 99,-	9900	EUR	in
 baxshop-list	bax-shop.nl/elektrische-gitaren/fazley-fst118bk-elektrische-gitaar-zwart	FST118	€ 89,-	8900	EUR	in
-jbhifi-list	jbhifi.com.au/products/beats-solo-4-wireless-on-ear-headphones-sandstone	Beats	$164.50	16450	AUD	-
+jbhifi-list	jbhifi.com.au/products/beats-solo-4-wireless-on-ear-headphones-sandstone	Beats	$ 164.50	16450	AUD	-
 books-list	books.toscrape.com/catalogue/sharp-objects_997/index.html	Sharp	£47.82	4782	GBP	in
 books-list	books.toscrape.com/catalogue/sapiens-a-brief-history-of-humankind_996/index.html	Sapiens	£54.23	5423	GBP	in
 totalcards-list	totalcards.net/collections/pokemon-booster-boxes/products/pokemon-reward-round-simplified-chinese-standard-booster-box-15-packs	Reward	£29.95	2995	GBP	out
@@ -246,7 +246,7 @@ caseking-p1		INNO3D GeForce RTX 5080 X3 OC, 16384 MB GDDR7	1.949,00 €	194900	E
 ccl-p1		INNO3D GeForce RTX 5060 Ti Twin X2 8GB GDDR7 Graphics Card	£499.99	49999	GBP	in
 coolblue-p1		Bose QuietComfort Ultra Headphones (2e gen) Zwart	319,-	31900	EUR	in
 coolblue-p2		Pioneer DJ HDJ-X5 Zwart	82,-	8200	EUR	in
-coolmod-p1		Tarjeta Gráfica Asus Dual GeForce RTX 5060 Ti OC 16GB GDDR7 DLSS4	899 95 €	89995	EUR	in
+coolmod-p1		Tarjeta Gráfica Asus Dual GeForce RTX 5060 Ti OC 16GB GDDR7 DLSS4	899,95 €	89995	EUR	in
 inet-p1		Gigabyte Radeon RX 9070 XT 16GB Gaming OC	12 890 kr	1289000	SEK	in
 ldlc-p1		PowerColor Reaper AMD Radeon RX 9060 XT 8GB	729€95	72995	EUR	in
 ldlc-p2		ASRock AMD Radeon RX 9070 XT Steel Legend 16GB	1 599€95	159995	EUR	in
@@ -263,7 +263,7 @@ proshopdk-p1		MSI GeForce RTX 5070 Ti GAMING TRIO OC - 16GB GDDR7 RAM - Grafikko
 proshopdk-p2		NVIDIA RTX PRO 6000 Blackwell Workstation (Retail) - 96GB GDDR7 RAM - Grafikkort	134.990,00 kr.	13499000	DKK	out
 scan-p1		ZOTAC NVIDIA GeForce RTX 5070 Ti SOLID SFF OC 16GB Blackwell Graphics Card	£1,349.99	134999	GBP	in
 scan-p2		EK-Quantum Vector³ Custom Liquid Cooling Block for ASUS TUF GAMING RTX 5090 Blackwell GPU	£199.99	19999	GBP	in
-sweetwater-p1		PRS SE Custom 24-08 Quilt Electric Guitar - Lake Blue	$ 1,069 .00	106900	USD	in
+sweetwater-p1		PRS SE Custom 24-08 Quilt Electric Guitar - Lake Blue	$ 1,069.00	106900	USD	in
 thomann-p1		Strandberg Boden Metal NX 6 Tremo B-Stock	£1,444	144400	GBP	in
 thomannde-p1		music2me Guitar - Jahreszugang (ESD)	115 €	11500	EUR	in
 thomannde-p2		Yamaha PSR-A700	1.198 €	119800	EUR	out

@@ -360,11 +360,14 @@ export async function getTextWithLinks(page: Page): Promise<string> {
       clone.querySelectorAll(selector).forEach((el) => el.remove());
     });
 
-    // "$549" with a raised "99" would read as $54999.
+    // "$549" with a raised "99" would read as $54999, and "1.599" with a raised "95 €" as 95 €.
     clone.querySelectorAll("sup").forEach((sup) => {
       const cents = sup.textContent?.trim() ?? "";
       const price = sup.parentElement?.textContent?.trim() ?? "";
-      if (/^\d\d$/.test(cents) && price.endsWith(cents) && /[$£€₹]\s*[\d,]*\d$/.test(price.slice(0, -2))) sup.textContent = `.${cents}`;
+      if (!price.endsWith(cents)) return;
+      const whole = price.slice(0, -cents.length);
+      if (/^\d\d$/.test(cents) && /[$£€₹]\s*[\d,]*\d$/.test(whole)) sup.textContent = `.${cents}`;
+      if (/^\d\d\s*€$/.test(cents) && /\d\s*$/.test(whole)) sup.textContent = `,${cents}`;
     });
 
     // Boxes side by side need no space in the markup: "156" reviews and "189 €" would read as 156189 €.
@@ -374,6 +377,8 @@ export async function getTextWithLinks(page: Page): Promise<string> {
     });
     // A shop can keep a price's cents in a box of their own.
     const splitCents = /(\d)\s*\n\s*(?=[.,]\d\d(?!\d))/g;
+    // Or the sign, the dollars and the cents in a box each.
+    const splitPrice = /([$£])\s*\n\s*(\d[\d,]*)\s*\n\s*(\d\d)(?=\s*(?:\n|[\uE000\uE001]|$))/g;
 
     // Three or more siblings that each hold a link and a price are cards. The
     // marks are characters no page prints, until the last line below.
@@ -421,6 +426,7 @@ export async function getTextWithLinks(page: Page): Promise<string> {
 
     return clone.innerText
       .replace(splitCents, "$1")
+      .replace(splitPrice, "$1$2.$3")
       .replace(/[\s\uE000\uE001]+/g, (gap) => (gap.includes(CARD_START) ? "\n\n• " : gap.includes(CARD_END) ? "\n\n" : gap.includes("\n") ? "\n" : gap))
       .trim();
   });

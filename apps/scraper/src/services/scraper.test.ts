@@ -82,7 +82,9 @@ beforeAll(async () => {
     }
     // B&H's markup. The second is a footnote, not cents.
     if (path === "/raised-cents") {
-      res.end(html(`<p>${FILLER}</p><p><span><span>$1,289</span><sup>99</sup></span></p><p>16 cores<sup>12</sup></p>`));
+      res.end(html(`<p>${FILLER}</p><p><span><span>$1,289</span><sup>99</sup></span></p><p>16 cores<sup>12</sup></p>
+        <div><span>1.599</span>\n<sup><span>95</span>\n<span>&euro;</span></sup></div><p>Now <sup>45 &euro;</sup></p>
+        <div><div>$</div><div>1,939</div><div>49</div></div><div><div>$</div><div>25</div><div>12 left</div></div>`));
       return;
     }
     // Two offers for one thing, then three cards that say the same things in the same boxes, as a shop's grid does.
@@ -331,6 +333,11 @@ describe("scrapeUrl prices", () => {
     const { text } = await scrapeUrl(`${base}/raised-cents`);
     expect(text).toContain("$1,289.99");
     expect(text).toContain("16 cores12");
+    // Coolmod's 1599,95 € read as 95 €.
+    expect(text).toMatch(/1\.599,95\s€/);
+    expect(text).toContain("Now 45 €");
+    // Best Buy gives the sign, the dollars and the cents a box each.
+    expect(text).toContain("$1,939.49\n$\n25\n12 left");
   });
 
   // Thomann's "156" reviews and "189 €" read as 156189 €, and a link holding

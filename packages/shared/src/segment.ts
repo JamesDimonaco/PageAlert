@@ -69,12 +69,15 @@ const signedAmount = (sign: string) =>
   String.raw`(?:${euroNumberBefore("before")}(?:[.,][-–—])?(?:(?<breakBefore>${LINE_BREAK})(?!${sign}[^\S\n]?(?:\d|${sign}))|[^\S\n]?))?(?<sign>${sign})` +
   String.raw`(?:(?=(?<gap>${LINE_BREAK}|\s?)(?<after>${euroNumber(".,", "afterMark")}))|)`;
 
+/** "1 179€95", as French shops can write it. The 59 in "79€59€" is a price of its own. */
+const SIGN_AS_MARK = String.raw`(?<!\d|[$£₹€]\s?)(?<whole>\d{1,3}(?:[.\u00a0\u202f]\d{3})+|\d+)€(?<cents>\d\d)(?![\d.,]|\s?€)`;
+
 /**
  * The currencies written the European way. "kr" is the krona and both krones,
  * so it stays "kr", and it is a word's start in "5 kryddor".
  */
 const EUROPEAN_PRICES: { re: RegExp; currency: string }[] = [
-  { re: new RegExp(String.raw`${signedAmount("€")}|${euroNumberBefore("coded")}\s?EUR\b`, "gi"), currency: "EUR" },
+  { re: new RegExp(String.raw`${SIGN_AS_MARK}|${signedAmount("€")}|${euroNumberBefore("coded")}\s?EUR\b`, "gi"), currency: "EUR" },
   { re: new RegExp(signedAmount(String.raw`kr(?!\p{Ll})\.?`), "gu"), currency: "kr" },
   { re: new RegExp(signedAmount("zł"), "g"), currency: "PLN" },
   { re: new RegExp(signedAmount("Kč"), "g"), currency: "CZK" },
@@ -283,10 +286,10 @@ function findEuropean(text: string, { re, currency }: (typeof EUROPEAN_PRICES)[n
   for (const m of found) {
     const at = m.index ?? 0;
     const end = at + m[0].length;
-    const { before: numberBefore, breakBefore, sign = "", gap = "", coded } = m.groups!;
+    const { before: numberBefore, breakBefore, sign = "", gap = "", coded, whole, cents } = m.groups!;
     let numberAfter = m.groups!.after;
-    if (coded) {
-      claim([at, euros(coded, at, end)]);
+    if (coded || whole) {
+      claim([at, euros(coded ?? `${whole},${cents}`, at, end)]);
       continue;
     }
     // Cut to "1,29" where the page writes "19.99": the comma groups thousands.
