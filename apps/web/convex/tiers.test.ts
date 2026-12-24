@@ -642,7 +642,7 @@ async function tierRows(t: T) {
   return await t.run((ctx) => ctx.db.query("userTiers").collect());
 }
 
-test("a late revoke or cancel for a deleted account writes no tier row", async () => {
+test("a late revoke or cancel for a deleted account writes no tier row and no alert", async () => {
   const t = await setup();
   await deleteTheAccount(t);
 
@@ -651,6 +651,8 @@ test("a late revoke or cancel for a deleted account writes no tier row", async (
   await t.mutation(internal.tiers.clearCancellation, { ...SUB });
 
   expect(await tierRows(t)).toEqual([]);
+  // Polar sends the revoke after every deletion that worked, so it is not news.
+  expect((await operatorAlerts(t)).filter((text) => text.includes("no account"))).toEqual([]);
 });
 
 test("a late paid subscription event for a deleted account writes no row and tells the operator", async () => {
