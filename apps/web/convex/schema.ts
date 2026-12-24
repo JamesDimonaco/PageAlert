@@ -197,9 +197,16 @@ export default defineSchema({
     // baseline. Cleared by a rise or a currency switch. The dashboard shows it
     // whether or not an alert fired. See recordProductRead.
     lastPriceDrop: v.optional(v.object({ from: v.number(), to: v.number(), currency: v.string(), at: v.number() })),
-    // Hash of the product's own text at the last read, or of the whole page
-    // when its title could not be found — see productExcerpt
+    // Hash of the product's own text at the last read. See productExcerpt.
     productFingerprint: v.optional(v.string()),
+    // What the AI made of the product's recent texts, newest last. A shop that
+    // rotates layouts shows the same few again and again: see knownReading.
+    productReadings: v.optional(v.array(v.object({
+      hash: v.string(),
+      inStock: v.union(v.boolean(), v.null()),
+      price: v.union(v.number(), v.null()),
+      currency: v.union(v.string(), v.null()),
+    }))),
     // The product this monitor watches one listing of. Its alertOn, channels
     // and interval are copied from there.
     groupId: v.optional(v.id("monitorGroups")),
