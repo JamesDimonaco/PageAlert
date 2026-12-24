@@ -592,7 +592,8 @@ const updateFields = {
 };
 
 export const update = mutation({
-  args: { id: v.id("monitors"), ...updateFields },
+  // Only pause and resume. startRescan starts a scan.
+  args: { id: v.id("monitors"), ...updateFields, status: v.optional(v.union(v.literal("active"), v.literal("paused"))) },
   handler: async (ctx, { id, ...fields }) => updateMonitorForUser(ctx, await getAuthUserId(ctx), id, fields),
 });
 
@@ -729,9 +730,10 @@ export async function updateMonitorForUser(
   //
   // nextCheckAt is set on every resume, not just an auto-paused one: without
   // it a monitor that was parked (nextCheckAt unset) and then paused comes
-  // back active with nothing scheduled and never runs again.
+  // back active with nothing scheduled and never runs again. A time still to
+  // come is kept, so a resume never brings a check forward.
   if (fields.status !== undefined && fields.status !== "paused" && existing.status === "paused") {
-    updates.nextCheckAt = now;
+    updates.nextCheckAt = Math.max(now, existing.nextCheckAt ?? 0);
     updates.autoPausedAt = undefined;
     updates.resumeToken = undefined;
     // Proof of life for the inactivity job. A dashboard resume also moves the

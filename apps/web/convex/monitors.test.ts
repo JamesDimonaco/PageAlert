@@ -346,8 +346,38 @@ test("a rescan dates its own scan", async () => {
   const owner = await seedUser(t, "a@example.com");
   const id = await owner.mutation(api.monitors.create, MONITOR);
   await t.run((ctx) => ctx.db.patch(id, { status: "paused", scanStartedAt: 0 }));
-  await owner.mutation(api.monitors.update, { id, status: "scanning" });
+  await owner.mutation(api.monitors.startRescan, { id });
   expect((await t.run((ctx) => ctx.db.get(id)))?.scanStartedAt).toBeGreaterThan(Date.now() - 60_000);
+});
+
+// Only startRescan starts a scan, and it counts it.
+test("an edit cannot start a scan", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run((ctx) => ctx.db.patch(id, { status: "active" }));
+  // @ts-expect-error the client's type refuses it too
+  await expect(owner.mutation(api.monitors.update, { id, status: "scanning" })).rejects.toThrow(/Validator/);
+  expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("active");
+});
+
+// The plan sets how often a page is checked, paused in between or not.
+test("a resume keeps the next check's time, and one that has passed is due now", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  const resumeWith = async (nextCheckAt: number | undefined) => {
+    await t.run((ctx) => ctx.db.patch(id, { status: "paused", nextCheckAt }));
+    await owner.mutation(api.monitors.update, { id, status: "active" });
+    return (await t.run((ctx) => ctx.db.get(id)))?.nextCheckAt;
+  };
+  const now = Date.now();
+  expect(await resumeWith(now + 3 * 3_600_000)).toBe(now + 3 * 3_600_000);
+  for (const past of [now - 3_600_000, undefined]) {
+    const due = await resumeWith(past);
+    expect(due).toBeGreaterThanOrEqual(now);
+    expect(due).toBeLessThan(now + 60_000);
+  }
 });
 
 // The monitor count is the main thing each plan sells, and the top of what a
