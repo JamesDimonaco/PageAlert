@@ -87,6 +87,13 @@ beforeAll(async () => {
         <div><div>$</div><div>1,939</div><div>49</div></div><div><div>$</div><div>25</div><div>12 left</div></div>`));
       return;
     }
+    if (path === "/struck-out") {
+      res.end(html(`<style>.rrp{text-decoration:line-through}</style><p>${FILLER}</p>`
+        + `<p><a href="/a">Card</a> <span class="rrp">&pound;802</span> <b>&pound;749</b></p>`
+        + `<p><del><span>6 790 kr</span></del> <ins>5 790 kr</ins></p><p>Was <s>&pound;50</s> &pound;40</p><p><s>RRP: &pound;30</s> &pound;20</p><p><s>From <del>&pound;8</del></s> &pound;6</p>`
+        + `<p><s>Sold in 5s</s> <a href="/b">Pad <s>$9</s> $7</a></p>`));
+      return;
+    }
     if (path === "/blank-lines") {
       const gap = "\n".repeat(20_000);
       res.end(html(`<p>${FILLER}</p><pre>$${gap}5${gap}x</pre>`));
@@ -343,6 +350,15 @@ describe("scrapeUrl prices", () => {
     expect(text).toContain("Now 45 €");
     // Best Buy gives the sign, the dollars and the cents a box each.
     expect(text).toContain("$1,939.49\n$\n25\n12 left");
+  });
+
+  // Lost in plain text, the line through a price leaves two that a shopper could pay.
+  it("says which prices the page strikes out", async () => {
+    const { text } = await scrapeUrl(`${base}/struck-out`);
+    expect(text).toContain(`[Card](${base}/a) Was £802 £749`);
+    expect(text).toContain("Was 6 790 kr 5 790 kr");
+    expect(text).toContain("\nWas £50 £40\nRRP: £30 £20\nWas From £8 £6\n");
+    expect(text).toContain(`\nSold in 5s [Pad Was $9 $7](${base}/b)`);
   });
 
   // Two thousand blank lines around a split price took five seconds, and the browser with them.

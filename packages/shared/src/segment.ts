@@ -28,7 +28,7 @@ const LINK_RE = /\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g;
  * long run started a new try that ran to the end of it, which took seconds.
  */
 const POUND_DOLLAR_RE =
-  /(?<sign>[$£₹])\s?(?<signed>\d[\d,]*(?:\.\d{1,2})?)|(?<coded>\d[\d,]{0,40}(?:\.\d{1,2})?)\s?(?<code>USD|GBP|AUD|CAD)\b|\b(?<codeBefore>USD|GBP|AUD|CAD)\s?(?<codedAfter>\d[\d,]*\.\d\d)/gi;
+  /(?:\b(?:NZ|AU|US|CA|HK|A|C))?(?<sign>[$£₹])\s?(?<signed>\d[\d,]*(?:\.\d{1,2})?)|(?<coded>\d[\d,]{0,40}(?:\.\d{1,2})?)\s?(?<code>USD|GBP|AUD|CAD)\b|\b(?<codeBefore>USD|GBP|AUD|CAD)\s?(?<codedAfter>\d[\d,]*\.\d\d)/gi;
 
 /**
  * A number as a euro price is written: "1.299,00", "1,299.00", "49,99", "5".
@@ -335,7 +335,7 @@ const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|
 /** "4 payments of £25". */
 const RECURRING_BEFORE = /\bpayments of\s*$/i;
 /** "Was: £1,859.99", "RRP £1,679", "Previous price £9". Lost line breaks give "24 DecWas:", so no word boundary. */
-const OLD_BEFORE = /(?:was|rrp|mrp|uvp|(?:previous|retail) price|tidigare pris|(?<=\d)reg)\s*(?:of|from)?\s*:?\s*$/i;
+const OLD_BEFORE = /(?:was|rrp|mrp|uvp|(?:previous|retail) price|tidigare pris|reduced|reduziert von|30-(?:days best price|tage-bestpreis)|(?<=\d)reg)\s*(?:of|from)?\s*:?\s*$/i;
 /** "Deposit: £1,442", "Deposit (5 weeks' rent) £1,442", "2 Free Items Included ($89.00)", but not "Coffee £9.99". */
 const FEE_BEFORE = /(?:deposit|upfront|\bfee|included \(|initial (?:payment|rental))\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*$/i;
 /** The start of a price, for what stands between two. */
@@ -348,8 +348,8 @@ const SAVE_BEFORE = /(?:(?<!subscribe\s*(?:&|and)\s*)save(?:\s+an?)?(?:\s+(?:fur
 const SAVE_AFTER = /^\s*off\b/i;
 /** "Earn £99 in rewards". */
 const EARN_BEFORE = /\bearn\s*$/i;
-/** "Refurbished available at £35", "3 offers from £5". */
-const OFFER_BEFORE = /\b(?:available|options|offers)\s+(?:at|for|from)\s*:?\s*$/i;
+/** "Refurbished available at £35", "3 offers from £5 - £9", "2 for £8". */
+const OFFER_BEFORE = /(?:\b(?:available|options|offers)\s+(?:at|for|from)\s*:?\s*(?:[$£€]?[\d.,]+\s*[-–]\s*)?|\b\d{1,2}\s+f[oöü]r\s*)$/i;
 const SAVINGS_BEFORE = /savings?\s*:?\s*$/i;
 const EX_VAT = String.raw`\(?(?:ex(?:cl(?:uding)?)?\.?\s*(?:vat|gst|btw)|e[kx]s?kl\.?\s*(?:moms|mva)|zzgl\.?\s*mwst|bez\s*dph)`;
 const EX_VAT_BEFORE = new RegExp(String.raw`${EX_VAT}\s*:?\s*$`, "i");
@@ -576,8 +576,9 @@ function costsOf(all: PriceHit[]): Set<PriceHit> {
   const cents = (value: number) => Math.round(value * 100);
   const highest = all.reduce((max, hit) => Math.max(max, hit.value), 0);
   const printed = new Set(all.filter((hit) => !hit.saving && !hit.underSavings).map((hit) => cents(hit.value)));
-  // Shops repeat the amount: "Earn £99 in rewards £99".
+  // Shops repeat these amounts: "Earn £99 in rewards £99".
   const earned = new Set(all.filter((hit) => hit.earned).map((hit) => cents(hit.value)));
+  const old = new Set(all.filter((hit) => hit.old).map((hit) => cents(hit.value)));
   // "Black Friday Savings £1,449 £1,679" is a badge above the price. A real
   // saving is small, or is what the highest price less another comes to.
   const isSaving = (hit: PriceHit) => {
@@ -596,7 +597,7 @@ function costsOf(all: PriceHit[]): Set<PriceHit> {
   // "£12 (£10)" is the price without VAT, or by the litre. "£10 (£12)" is what it used to cost.
   const highestOutside = charges.reduce((max, hit) => (hit.bracketed ? max : Math.max(max, hit.value)), 0);
   const isAside = (hit: PriceHit) => (hit.bracketed && highestOutside > hit.value) || hit.otherOffer;
-  return new Set(charges.filter((hit) => !hit.old && !hit.exVat && !isAside(hit) && !isExtra(hit)));
+  return new Set(charges.filter((hit) => !old.has(cents(hit.value)) && !hit.exVat && !isAside(hit) && !isExtra(hit)));
 }
 
 export interface EntryPrices {

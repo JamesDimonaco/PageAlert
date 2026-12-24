@@ -356,6 +356,16 @@ export async function getTextWithLinks(page: Page): Promise<string> {
     const boxes = [...document.body.querySelectorAll("*")].flatMap((el, i) =>
       /^(?:inline.*|contents|none)$/.test(getComputedStyle(el).display) ? [] : [copies[i]!]
     );
+    const PRICE_SIGN = /[$£€₹]|kr\b|zł|Kč|\d[,:]-|\b(?:USD|GBP|EUR|AUD|CAD)/;
+    // An old price is often told only by the line through it. The marks here
+    // and below are characters no page prints, until the last lines.
+    const STRUCK = "\uE002";
+    let struck: Element | null = null;
+    document.body.querySelectorAll("*").forEach((el, i) => {
+      if (struck?.contains(el) || !getComputedStyle(el).textDecorationLine.includes("line-through") || !PRICE_SIGN.test(el.textContent ?? "")) return;
+      struck = el;
+      copies[i]!.prepend(STRUCK);
+    });
     selectorsToRemove.forEach((selector) => {
       clone.querySelectorAll(selector).forEach((el) => el.remove());
     });
@@ -381,8 +391,7 @@ export async function getTextWithLinks(page: Page): Promise<string> {
     // Or the sign, the dollars and the cents in a box each.
     const splitPrice = /([$£])[^\S\n]*\n\s*(\d[\d,]*)[^\S\n]*\n\s*(\d\d)(?=[^\S\n]*(?:\n|[\uE000\uE001]|$))/g;
 
-    // Three or more siblings that each hold a link and a price are cards. The
-    // marks are characters no page prints, until the last line below.
+    // Three or more siblings that each hold a link and a price are cards.
     const CARD_START = "\uE000";
     const CARD_END = "\uE001";
     const linked = new Set<Element>();
@@ -392,7 +401,7 @@ export async function getTextWithLinks(page: Page): Promise<string> {
     const priced = new Set<Element>();
     const texts = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
     while (texts.nextNode()) {
-      if (!/[$£€₹]|kr\b|zł|Kč|\d[,:]-|\b(?:USD|GBP|EUR|AUD|CAD)/.test(texts.currentNode.nodeValue ?? "")) continue;
+      if (!PRICE_SIGN.test(texts.currentNode.nodeValue ?? "")) continue;
       for (let el = texts.currentNode.parentElement; el && !priced.has(el); el = el.parentElement) priced.add(el);
     }
     new Set([...priced].map((el) => el.parentElement)).forEach((parent) => {
@@ -429,6 +438,7 @@ export async function getTextWithLinks(page: Page): Promise<string> {
       .replace(splitCents, "$1")
       .replace(splitPrice, "$1$2.$3")
       .replace(/[\s\uE000\uE001]+/g, (gap) => (gap.includes(CARD_START) ? "\n\n• " : gap.includes(CARD_END) ? "\n\n" : gap.includes("\n") ? "\n" : gap))
+      .replace(/(\b(?:was|rrp|mrp|uvp)\s*:?\s*)?\uE002+(\s*(?:was|rrp|mrp|uvp)\b)?/gi, (_, above?: string, inside?: string) => (above ?? "") + (inside ?? "") || "Was ")
       .trim();
   });
 }

@@ -88,7 +88,8 @@ const CURRENCY_MARKS: Record<string, RegExp> = {
   GBP: /£|GBP/, EUR: /€|EUR/, SEK: /kr|SEK|:-/i, DKK: /kr|DKK/i, NOK: /kr|NOK|,-/i, PLN: /zł|PLN/i, CZK: /Kč|CZK|,-/, INR: /₹|Rs|INR/, CHF: /CHF|Fr\./,
 };
 
-interface Result { target: Target; price: Verdict; currency: Verdict; stock: Verdict; read: string }
+/** alone: a listing's price is read with no other beside it, or a routine check can't update the price on show. See fresh.ts. */
+interface Result { target: Target; price: Verdict; alone: Verdict; currency: Verdict; stock: Verdict; read: string }
 
 function scoreProduct(target: Target, text: string): Result {
   const { excerpt } = readPage(text, {}, target.find).product!;
@@ -96,6 +97,7 @@ function scoreProduct(target: Target, text: string): Result {
   return {
     target,
     price,
+    alone: "skipped",
     currency: price !== "correct" ? "missing" : (CURRENCY_MARKS[target.currency] ?? /\$/).test(excerpt) ? "correct" : "missing",
     stock: stockVerdict(excerpt, target.stock),
     read: excerpt,
@@ -116,6 +118,7 @@ function scoreListing(target: Target, text: string): Result {
   return {
     target,
     price,
+    alone: shown?.prices.length !== 1 ? "missing" : shownWrong ? "wrong" : "correct",
     currency: !shown?.currency ? "missing" : currencyFits(shown.currency, target.currency) ? "correct" : "wrong",
     stock: stockVerdict(candidate?.snippet, target.stock),
     read: `${priced?.price ?? null} of ${JSON.stringify(shown?.prices ?? [])} | ${candidate?.snippet ?? "not found"}`,
@@ -130,7 +133,7 @@ const results = targets
 console.log(`${heldOut ? "held-out" : "working"} set: ${new Set(results.map((r) => r.target.page)).size} pages, ${results.length} products`);
 for (const kind of ["listings", "product pages", "all"] as const) {
   const rows = results.filter((r) => kind === "all" || (kind === "listings") === Boolean(r.target.url));
-  const line = (["price", "currency", "stock"] as const).map((field) => {
+  const line = (["price", "alone", "currency", "stock"] as const).map((field) => {
     const count = (verdict: Verdict) => rows.filter((r) => r[field] === verdict).length;
     return `${field} ${count("correct")} correct, ${count("wrong")} wrong, ${count("missing")} missing`;
   });

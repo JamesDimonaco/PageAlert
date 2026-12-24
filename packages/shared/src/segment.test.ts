@@ -1001,6 +1001,10 @@ describe("a shop that prints finance and struck-out prices", () => {
     ["Refurbished Available at $35 $65 Save $26! $39", [65, 39]],
     ["$939.99 More options from $899.99", [939.99]],
     ["£7.49 + 3 offers from £5", [7.49]],
+    ["$749.99 More options from $749.99 - $1,452.63", [749.99]],
+    ["249:- 2 för 399:-", [249]],
+    ["Buy 2 for £8 £5", [5]],
+    ["Regular Price Was NZ$31.34 Sale Price NZ$28.83", [28.83]],
     // With no other price, it is the price.
     ["Refurbished Available at $35", [35]],
     ["More options from $899.99", [899.99]],
@@ -1015,6 +1019,13 @@ describe("a shop that prints finance and struck-out prices", () => {
     "£7 -28% UVP: £9",
     "£7reg £9 Sale",
     "£7 Tidigare pris £9",
+    "Price reduced from £9 to £7",
+    "Preis reduziert von £9 bis £7",
+    "£7 -9% 30-days best price: £9",
+    "£7 -9% 30-Tage-Bestpreis: £9",
+    // Said once and printed twice.
+    "£7 The price was £9 £9",
+    "£9 £7 The price was £9",
   ])("leaves out the old price in %j", (line) => {
     expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toMatchObject([{ prices: [7] }]);
   });
