@@ -52,18 +52,21 @@ const euroNumber = (groupMarks: string, mark: string) =>
 const euroNumberBefore = (name: string) =>
   String.raw`(?<![\d.,])(?<${name}>${euroNumber(String.raw`.,\u00a0\u202f`, `${name}Mark`)})`;
 
+/** One line break, with the page's own indentation. */
+const LINE_BREAK = String.raw`[^\S\n]*\n[^\S\n]*`;
+
 /**
  * One euro sign with the number before it ("49,99 €", "99,- €": most of
  * mainland Europe), the number after it ("€ 49,99": Ireland, the
  * Netherlands), or both. Or a number and the code EUR.
  *
- * A number before the sign shares its line, or "Maat 16\n€ 12,50" would read
- * 16. The number after is looked at, not consumed, so it can still be the
- * number before the next sign: "79,99 € 59,99 €".
+ * A number on the line above counts only when the sign has none on its own
+ * line, or "Maat 16\n€ 12,50" would read 16. The number after is looked at, not
+ * consumed, so it can still be the number before the next sign: "79,99 € 59,99 €".
  */
 const EURO_RE = new RegExp(
-  String.raw`(?:${euroNumberBefore("before")}(?:[.,][-–—])?[^\S\n]?)?€` +
-    String.raw`(?:(?=(?<gap>\s?)(?<after>${euroNumber(".,", "afterMark")}))|)` +
+  String.raw`(?:${euroNumberBefore("before")}(?:[.,][-–—])?(?:(?<breakBefore>${LINE_BREAK})(?!€[^\S\n]?[\d€])|[^\S\n]?))?€` +
+    String.raw`(?:(?=(?<gap>${LINE_BREAK}|\s?)(?<after>${euroNumber(".,", "afterMark")}))|)` +
     String.raw`|${euroNumberBefore("coded")}\s?EUR\b`,
   "gi"
 );
@@ -173,7 +176,7 @@ function findEuros(text: string): Amount[] {
   for (const m of found) {
     const at = m.index ?? 0;
     const end = at + m[0].length;
-    const { before: numberBefore, gap = "", after: numberAfter, coded } = m.groups!;
+    const { before: numberBefore, breakBefore, gap = "", after: numberAfter, coded } = m.groups!;
     if (coded) {
       byNumber.set(at, euros(coded, at, end));
       continue;
@@ -185,7 +188,7 @@ function findEuros(text: string): Amount[] {
       : null;
 
     let hit = before ?? after;
-    if (before && after && gap !== "\n") {
+    if (before && after && (breakBefore || !gap.includes("\n"))) {
       const pricedBefore = TWO_DECIMALS_RE.test(numberBefore!);
       if (pricedBefore === TWO_DECIMALS_RE.test(numberAfter!)) {
         eitherWay.push({ before, after });

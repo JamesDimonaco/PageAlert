@@ -257,6 +257,32 @@ describe("findPrices", () => {
     expect(findPrices("1.299,00 €\n3 Jahre Garantie\n49,99 €\n12 Bewertungen")).toEqual([1299, 49.99]);
   });
 
+  // The page's own indentation is kept, so a sign in its own element can
+  // stand on its own line, a few spaces in.
+  it.each([
+    ["49,99\n€", [49.99]],
+    ["49,99\n        €\n        inkl. MwSt.", [49.99]],
+    ["[Hülle 49,99\n  €](https://shop.test/a)", [49.99]],
+    ["€\n        49,99", [49.99]],
+    ["49,99\n€\n3 Bewertungen", [49.99]],
+    ["3 Bewertungen\n49,99\n€\n1.299,00\n€", [49.99, 1299]],
+    ["€\n  12,50\n€\n  9,99", [12.5, 9.99]],
+    ["Maat 16\n  € 12,50", [12.5]],
+    ["Top 10\n€€ Italiaans", []],
+    // A blank line between them: the number belongs to something else.
+    ["Preise in €\n\n16 Zoll", []],
+    ["Größe 16\n\n€", []],
+  ] as [string, number[]][])("reads a euro sign on its own line in %j", (text, prices) => {
+    expect(findPrices(text)).toEqual(prices);
+  });
+
+  // Not a kilo price: the pack size runs straight on from the price.
+  it("does not read a pack size into the price before it", () => {
+    expect(findPrices("£24.99500g")).toEqual([24.99]);
+    expect(findPrices("€24.99500g")).toEqual([24.99]);
+    expect(findPrices("24,99 €500g")).toEqual([24.99]);
+  });
+
   it("reads the number with two decimals when a euro sign sits between two numbers", () => {
     expect(findPrices("1.299,00 €24 Bewertungen")).toEqual([1299]);
     expect(findPrices("49,99 € 2 Stück")).toEqual([49.99]);
@@ -306,6 +332,8 @@ describe("findPrices", () => {
     expect(findPrices(groups.replaceAll("\u00a0", " "))).toEqual([]);
     expect(findPrices("9".repeat(100_000))).toEqual([]);
     expect(findPrices("1,".repeat(50_000))).toEqual([]);
+    expect(findPrices(`5${" ".repeat(50_000)}`.repeat(2))).toEqual([]);
+    expect(findPrices(`€${" ".repeat(100)}`.repeat(1_000))).toEqual([]);
     expect(performance.now() - started).toBeLessThan(1000);
   });
 });
