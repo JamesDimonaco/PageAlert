@@ -1338,15 +1338,19 @@ test("one subscription Polar will not revoke does not keep the others billing", 
   const email = "subscriber@example.test";
   const userId = await seedCustomer(t, email, SUBSCRIBER);
   const polar = stubPolar({
-    subs: [live("sub_stuck"), live("sub_live")],
-    revoke: (url) => new Response(null, { status: url.endsWith("sub_stuck") ? 409 : 200 }),
+    subs: [live("sub_locked"), live("sub_slow"), live("sub_live")],
+    revoke: (url) => {
+      if (url.endsWith("sub_locked")) return new Response(null, { status: 409 });
+      if (url.endsWith("sub_slow")) throw new DOMException("timed out", "TimeoutError");
+      return Response.json({ status: "canceled" });
+    },
   });
 
   await t.withIdentity({ subject: userId, email }).mutation(api.account.deleteAccount, {});
   await settle(t);
 
   expect(polar.revokes()).toContain("https://sandbox-api.polar.sh/v1/subscriptions/sub_live");
-  expect(await adminAlerts(t, "revoke sub_stuck: HTTP 409")).toBe(2);
+  expect(await adminAlerts(t, "revoke sub_locked: HTTP 409, revoke sub_slow: timed out")).toBe(2);
 });
 
 // Polar gives someone who signs up again with the same email the same

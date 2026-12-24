@@ -8,6 +8,17 @@ import betterAuthSchema from "./betterAuth/schema";
 import { SPRINT_DAYS } from "./betterAuth/auth";
 import { DAILY_SCAN_LIMITS, SCAN_BURST_LIMIT, SCRAPE_COVER_MS } from "./tiers";
 
+// convex-test returns null for an id the real database refuses to decode.
+const UNDECODABLE_ID = "typed-by-hand";
+vi.mock("./account", async (original) => {
+  const actual = await original<typeof import("./account")>();
+  const isLiveAccount: typeof actual.isLiveAccount = async (ctx, userId) => {
+    if (userId === "typed-by-hand") throw new Error("Unable to decode ID");
+    return actual.isLiveAccount(ctx, userId);
+  };
+  return { ...actual, isLiveAccount };
+});
+
 const modules = import.meta.glob("./**/*.*s");
 const betterAuthModules = import.meta.glob("./betterAuth/**/*.*s");
 
@@ -662,12 +673,24 @@ test("a pass paid for after the account was deleted writes no row and is flagged
   expect(await operatorAlerts(t)).toContainEqual(expect.stringMatching(/REFUND NEEDED.*no account.*order_late/));
 });
 
-// Reconcile grants what Polar bills. For a user who is gone, that grant would
-// recreate the row the deletion removed; what the operator needs is to hear
-// that Polar is still billing someone with no account.
-test("reconcile writes no row for a Polar subscriber with no account, and reports them", async () => {
+// A big account is swept over several rounds, so its tier row can outlive it
+// by a few seconds. Money that lands then must not vanish with the row.
+test("a pass or a subscription that lands while the tier row waits to be swept is not applied, and the operator is told", async () => {
   const t = await setup();
   await deleteTheAccount(t);
+  await t.run((ctx) => ctx.db.insert("userTiers", { userId: USER, tier: "free", updatedAt: NOW }));
+
+  await t.mutation(internal.tiers.grantPass, { ...PASS, orderId: "order_late" });
+  expect(await t.mutation(internal.tiers.update, { ...SUB, tier: "pro" })).toBe(false);
+
+  expect(await tierRows(t)).toMatchObject([{ tier: "free" }]);
+  const alerts = await operatorAlerts(t);
+  expect(alerts).toContainEqual(expect.stringMatching(/REFUND NEEDED.*no account.*order_late/));
+  expect(alerts).toContainEqual(expect.stringMatching(new RegExp(`Polar says pro for no account ${USER}`)));
+});
+
+/** Runs a live reconcile against a Polar that bills a Pro subscription to each user, and returns what it told the operator. */
+async function reconcilePros(t: T, userIds: string[]) {
   vi.stubEnv("POLAR_ACCESS_TOKEN", "polar_test");
   vi.stubEnv("POLAR_PRO_PRODUCT_ID", "prod_pro");
   vi.stubEnv("POLAR_MAX_PRODUCT_ID", "prod_max");
@@ -681,15 +704,41 @@ test("reconcile writes no row for a Polar subscriber with no account, and report
       return Response.json({ ok: true });
     }
     return Response.json({
-      items: [{ id: "sub_1", product_id: "prod_pro", customer_id: "cus_1", customer: { external_id: USER } }],
+      items: userIds.map((id, i) => ({
+        id: `sub_${i + 1}`, status: "active", product_id: "prod_pro", customer_id: `cus_${i + 1}`, customer: { external_id: id },
+      })),
       pagination: { max_page: 1 },
     });
   }));
+  try {
+    await t.action(internal.tiers.reconcile, {});
+  } finally {
+    vi.unstubAllGlobals();
+    vi.unstubAllEnvs();
+  }
+  return telegram.join("\n");
+}
 
-  await t.action(internal.tiers.reconcile, {});
+// Reconcile grants what Polar bills. For a user who is gone, that grant would
+// recreate the row the deletion removed; what the operator needs is to hear
+// that Polar is still billing someone with no account.
+test("reconcile writes no row for a Polar subscriber with no account, and reports them", async () => {
+  const t = await setup();
+  await deleteTheAccount(t);
+
+  const report = await reconcilePros(t, [USER]);
 
   expect(await tierRows(t)).toEqual([]);
-  expect(telegram.join("\n")).toMatch(new RegExp(`no account ${USER}: Polar bills pro \\(sub sub_1, customer cus_1\\)`));
-  vi.unstubAllGlobals();
-  vi.unstubAllEnvs();
+  expect(report).toMatch(new RegExp(`no account ${USER}: Polar bills pro \\(sub sub_1, customer cus_1\\)`));
+});
+
+// Convex throws when it looks up an id it cannot decode, such as one typed
+// into Polar by hand. That one customer must not stop everyone else's repair.
+test("reconcile still repairs the other customers when one has an id that is not ours", async () => {
+  const t = await setup();
+
+  const report = await reconcilePros(t, [UNDECODABLE_ID, USER]);
+
+  expect(await tierRows(t)).toMatchObject([{ userId: USER, tier: "pro" }]);
+  expect(report).toMatch(new RegExp(`no account ${UNDECODABLE_ID}`));
 });

@@ -63,7 +63,7 @@ export default function TermsPage() {
           <h2>Plans and billing</h2>
           <ul className="list-disc pl-6 space-y-2">
             <li>The free plan includes 3 monitors, checks every 6 hours, and email, push and Telegram alerts on every monitor</li>
-            <li>Pro and Max are monthly subscriptions, billed through Polar. You can cancel at any time — access continues until the end of the billing period</li>
+            <li>Pro and Max are monthly subscriptions, billed through Polar. You can cancel at any time — access continues until the end of the billing period. Deleting your account is different: it ends the subscription, and your access, at once</li>
             <li>Sprint is a single payment for 30 days of access. It is not a subscription: there is nothing to cancel, it expires on its own, and buying another adds 30 more days</li>
             <li>Refunds are handled on a case-by-case basis — contact us</li>
             <li>We may change pricing with 30 days notice</li>
