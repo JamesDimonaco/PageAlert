@@ -111,6 +111,7 @@ export function useTier(): TierInfo {
   const [polarTier, setPolarTier] = useState<Tier | null>(null);
   const [polarLoading, setPolarLoading] = useState(true);
   const [polarChecked, setPolarChecked] = useState(false);
+  const [now, setNow] = useState(Date.now);
 
   // Use the higher of Convex or Polar tier (handles stale Convex before webhook fires)
   const convexValue = convexTier?.tier ?? null;
@@ -136,6 +137,7 @@ export function useTier(): TierInfo {
   // Stable identity: callers hold refetch in dependency arrays.
   const refetch = useCallback(() => {
     setPolarLoading(true);
+    setNow(Date.now());
     sync(true);
   }, [sync]);
 
@@ -167,7 +169,6 @@ export function useTier(): TierInfo {
   const grantUntil = convexTier?.grantUntil ?? null;
   const grantSource = convexTier?.grantSource ?? null;
 
-  const [now] = useState(Date.now);
   const daysRemaining = periodEnd ? Math.max(0, Math.ceil((periodEnd - now) / (1000 * 60 * 60 * 24))) : null;
 
   return {
