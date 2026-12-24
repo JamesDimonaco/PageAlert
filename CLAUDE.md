@@ -20,7 +20,8 @@
 - Env: `apps/web/.env.local` holds the Convex, scraper, auth, Resend, PostHog and Polar vars.
   `.env.example` lists every name. Anything read inside Convex is set in the Convex dashboard too.
   The scraper reads `apps/scraper/.env` (`SCRAPER_API_KEY`, `ANTHROPIC_API_KEY`, `SCRAPFLY_API_KEY`).
-- Deploy = merge to main. No CI. Railway rebuilds the scraper and Vercel runs `build:production`
+- Deploy = merge to main. CI (`.github/workflows/ci.yml`) runs lint, typecheck and tests, but no deploy
+  waits for it. Railway rebuilds the scraper and Vercel runs `build:production`
   (`convex deploy` then `turbo build`). The two land in no fixed order, so a scraper response-shape
   change must work with either side first. `gh api repos/JamesDimonaco/PageAlert/commits/<sha>/status`
   shows both results.
