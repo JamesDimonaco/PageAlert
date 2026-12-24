@@ -62,7 +62,7 @@ function listingLinks(marks: LinkMark[]): ListingLink[] {
   const keys = marks.map((mark) => canonicalUrl(mark.url));
   const onPage = new Set(keys);
   return keys.map((key) => {
-    const listing = key.replace(/\/reviews$/, "");
+    const listing = key.replace(/(?:\/reviews)+$/, "");
     return listing !== key && onPage.has(listing) ? { key: listing, own: false } : { key, own: true };
   });
 }
@@ -378,10 +378,14 @@ export function matchPageSegments(
     // Excludes are held to the link that has the keywords, and to the text
     // after it. The titles of later links are left out: "Styles,
     // Configurations & Kits" beside every product is not the product's name.
+    const excluded = (linkText: string) => {
+      const visible = withoutLinkTargets(linkText);
+      return mustExclude.some((kw) => visible.includes(kw.toLowerCase()));
+    };
+    const lastExcluded = card.map((segment) => excluded(segment.text.replace(LINK_RE, " "))).lastIndexOf(true);
     const named = card.findIndex((segment, i) => {
       const withLinks = segment.text.toLowerCase();
-      const visible = withoutLinkTargets(segment.text + card.slice(i + 1).map((later) => later.text.replace(LINK_RE, " ")).join(""));
-      return mustInclude.every((kw) => withLinks.includes(kw.toLowerCase())) && !mustExclude.some((kw) => visible.includes(kw.toLowerCase()));
+      return i >= lastExcluded && mustInclude.every((kw) => withLinks.includes(kw.toLowerCase())) && !excluded(segment.text);
     });
     if (named < 0) continue;
 

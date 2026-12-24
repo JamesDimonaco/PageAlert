@@ -207,6 +207,11 @@ describe("matchPageSegments", () => {
     expect(matchPageSegments(page, { mustInclude: ["thinkpad"], priceMax: 500 })).toMatchObject([{ title: "ThinkPad X1", pricesInRange: [450] }]);
   });
 
+  it("reads a page that links to a reviews page's own reviews page", () => {
+    const page = "[A](https://s.test/p/1) [B](https://s.test/p/1/reviews) [C](https://s.test/p/1/reviews/reviews) £450";
+    expect(entryPrices(page)).toMatchObject([{ url: "https://s.test/p/1", prices: [450] }]);
+  });
+
   // Scan prints "0 £0.00" in two basket links above its menu, and the menu names products.
   it("does not give a name the price printed above it", () => {
     const page = "[0 £0.00](https://shop.test/basket)[0](https://shop.test/basket) Menu: RTX 5080 cards [RTX 5080 Ventus](https://shop.test/p/1) £1,699.00";
