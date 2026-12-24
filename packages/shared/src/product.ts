@@ -1,3 +1,4 @@
+import { findCosts } from "./segment";
 import { canonicalUrl } from "./url-identity";
 import type { ExtractedItem } from "./types";
 
@@ -153,11 +154,12 @@ function wordsTogether(flat: string, needle: string): number[] {
   });
 }
 
-/**
- * A price followed by text that is not more of it, so a window cut
- * mid-price ("$31" of "$319.00") does not count as holding one.
- */
-const WHOLE_PRICE = /[$£€]\s?\d[\d,]*(\.\d\d)?(?=[.,]?[^\d.,])/;
+/** What a shop prints beside the price of what the page sells, in stock or not. */
+const BUY_BOX =
+  /add to (?:cart|basket|bag|trolley)|buy now|in stock|out of stock|sold out|notify me|in den warenkorb|auf lager|sofort (?:verfügbar|lieferbar)|ausverkauft|ajouter au panier|en stock|rupture|añadir|agotado|aggiungi al carrello|in winkelwagen|op voorraad|uitverkocht|lägg i (?:varukorg|kundvagn)|i lager|slutsåld|læg i kurv|på lager|udsolgt|utsolgt|do koszyka|do košíku|skladem/i;
+/** How far from the price that can be: an "In stock!" just above it, or a button below the delivery options. */
+const BUY_BOX_BEFORE = 60;
+const BUY_BOX_AFTER = 300;
 
 /**
  * The part of a product page that describes the product.
@@ -173,21 +175,56 @@ const WHOLE_PRICE = /[$£€]\s?\d[\d,]*(\.\d\d)?(?=[.,]?[^\d.,])/;
  * taken around the first price instead, or from the top of the page.
  */
 export function productExcerpt(text: string, title: string): { excerpt: string; matched: boolean } {
-  const flat = normaliseForMatch(text.replace(/\]\([^)\s]*\)/g, "]"));
+  // A blank line only ever sets off a card. See getTextWithLinks.
+  let flat = "";
+  const cards: { at: number; end: number }[] = [];
+  for (const block of text.split("\n\n")) {
+    const part = normaliseForMatch(block.replace(/\]\([^)\s]*\)/g, "]"));
+    if (!part) continue;
+    if (flat) flat += " ";
+    if (part.startsWith("• ")) cards.push({ at: flat.length, end: flat.length + part.length });
+    flat += part;
+  }
   const needle = normaliseForMatch(title);
   // A case-insensitive search on the string being sliced, so the index lines
   // up. Lowercasing a copy can change its length.
   const exact = needle ? [...flat.matchAll(new RegExp(escapeRegExp(needle), "gi"))].map((hit) => hit.index) : [];
   const mentions = exact.length > 0 ? exact : wordsTogether(flat, needle);
-  // Shops repeat the title in breadcrumbs and review forms above the buy box.
-  // The first mention whose window reaches a price is the buy box; failing
-  // that, the first mention, as before.
-  // A window that reaches the end of the page is not cut, so the page's last price counts.
-  const holdsPrice = (m: number) => WHOLE_PRICE.test(m + EXCERPT_AFTER >= flat.length ? `${flat.slice(m)} ` : flat.slice(m, m + EXCERPT_AFTER));
-  const at = mentions.find(holdsPrice) ?? mentions[0];
-  if (at !== undefined) {
-    return { excerpt: flat.slice(Math.max(0, at - EXCERPT_BEFORE), at + EXCERPT_AFTER).trim(), matched: true };
+
+  const prices = findCosts(flat);
+  const first = mentions[0];
+  if (first === undefined) {
+    const price = prices[0]?.at ?? 0;
+    return { excerpt: flat.slice(Math.max(0, price - EXCERPT_BEFORE), price + EXCERPT_AFTER).trim(), matched: false };
   }
-  const price = Math.max(0, flat.search(/[$£€]\s?\d/));
-  return { excerpt: flat.slice(Math.max(0, price - EXCERPT_BEFORE), price + EXCERPT_AFTER).trim(), matched: false };
+
+  // Shops repeat the title in breadcrumbs and review forms above the buy box,
+  // so the mention to start from is the first with a price in its window. A
+  // price in a link, or in a card without the title, is another product's.
+  const isAnothers = new Uint8Array(flat.length);
+  for (const link of flat.matchAll(/\[[^[\]]*\]/g)) isAnothers.fill(1, link.index, link.index + link[0].length);
+  let next = 0;
+  for (const card of cards) {
+    while (mentions[next]! < card.at) next++;
+    if (!(mentions[next]! < card.end)) isAnothers.fill(1, card.at, card.end);
+  }
+  const own = prices.filter((price) => !isAnothers[price.at]);
+  const buyable = own.filter((price) => BUY_BOX.test(flat.slice(Math.max(0, price.at - BUY_BOX_BEFORE), price.end + BUY_BOX_AFTER)));
+  // A price cut by the window's edge does not count: "$31" of "$319.00".
+  const reaching = (found: { at: number; end: number }[]) => {
+    let after = 0;
+    return mentions.find((m) => {
+      while (after < found.length && found[after]!.at < m) after++;
+      return after < found.length && found[after]!.end < m + EXCERPT_AFTER;
+    });
+  };
+  const near = reaching(buyable) ?? reaching(own);
+  const far = buyable.find((price) => price.at > first);
+  if (near === undefined && far) {
+    const name = `${flat.slice(first, first + Math.min(needle.length, EXCERPT_BEFORE))} … `;
+    const start = far.at - BUY_BOX_BEFORE;
+    return { excerpt: `${name}${flat.slice(start, start + PRODUCT_EXCERPT_MAX - name.length)}`.trim(), matched: true };
+  }
+  const at = near ?? reaching(prices) ?? first;
+  return { excerpt: flat.slice(Math.max(0, at - EXCERPT_BEFORE), at + EXCERPT_AFTER).trim(), matched: true };
 }
