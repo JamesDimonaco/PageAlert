@@ -375,10 +375,11 @@ export async function getTextWithLinks(page: Page): Promise<string> {
       box.before("\n");
       box.after("\n");
     });
-    // A shop can keep a price's cents in a box of their own.
-    const splitCents = /(\d)\s*\n\s*(?=[.,]\d\d(?!\d))/g;
+    // A shop can keep a price's cents in a box of their own. Each gap can match
+    // only one way, or a run of blank lines takes seconds.
+    const splitCents = /(\d)[^\S\n]*\n\s*(?=[.,]\d\d(?!\d))/g;
     // Or the sign, the dollars and the cents in a box each.
-    const splitPrice = /([$£])\s*\n\s*(\d[\d,]*)\s*\n\s*(\d\d)(?=\s*(?:\n|[\uE000\uE001]|$))/g;
+    const splitPrice = /([$£])[^\S\n]*\n\s*(\d[\d,]*)[^\S\n]*\n\s*(\d\d)(?=[^\S\n]*(?:\n|[\uE000\uE001]|$))/g;
 
     // Three or more siblings that each hold a link and a price are cards. The
     // marks are characters no page prints, until the last line below.

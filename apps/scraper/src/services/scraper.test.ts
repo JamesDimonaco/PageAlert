@@ -87,6 +87,11 @@ beforeAll(async () => {
         <div><div>$</div><div>1,939</div><div>49</div></div><div><div>$</div><div>25</div><div>12 left</div></div>`));
       return;
     }
+    if (path === "/blank-lines") {
+      const gap = "\n".repeat(20_000);
+      res.end(html(`<p>${FILLER}</p><pre>$${gap}5${gap}x</pre>`));
+      return;
+    }
     // Two offers for one thing, then three cards that say the same things in the same boxes, as a shop's grid does.
     if (path === "/grid") {
       const card = (name: string, price: string) => `<li><div><a href="/${name}">${name}</a></div><p>4.8 stars</p>\n\n\n<b>&pound;${price}</b></li>`;
@@ -339,6 +344,13 @@ describe("scrapeUrl prices", () => {
     // Best Buy gives the sign, the dollars and the cents a box each.
     expect(text).toContain("$1,939.49\n$\n25\n12 left");
   });
+
+  // Two thousand blank lines around a split price took five seconds, and the browser with them.
+  it("reads a page of blank lines in linear time", async () => {
+    const started = performance.now();
+    await scrapeUrl(`${base}/blank-lines`);
+    expect(performance.now() - started).toBeLessThan(10_000);
+  }, 20_000);
 
   // Thomann's "156" reviews and "189 €" read as 156189 €, and a link holding
   // a line break was not read as a link, so its card had no name or address.

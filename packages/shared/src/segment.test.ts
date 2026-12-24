@@ -403,6 +403,8 @@ describe("findPrices", () => {
     expect(findPrices("1,".repeat(50_000))).toEqual([]);
     expect(findPrices(`5${" ".repeat(50_000)}`.repeat(2))).toEqual([]);
     expect(findPrices(`€${" ".repeat(100)}`.repeat(1_000))).toEqual([]);
+    findPrices(`${"123.".repeat(50_000)}€`);
+    entryPrices(`[Card](https://s.test/a) ${"(£5) ".repeat(50_000)}`);
     expect(performance.now() - started).toBeLessThan(1000);
   });
 });
@@ -944,6 +946,33 @@ describe("a shop that prints finance and struck-out prices", () => {
     ["GBP 816.75 Save GBP 35.63 GBP 35.63 off coupon", [816.75]],
   ])("reads only what a listing costs in %j", (line, prices) => {
     expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toMatchObject([{ prices }]);
+  });
+
+  // Each once taken for the price, as the lowest amount in the listing.
+  it.each([
+    ["£2080.00 £88.66 a month with Klarna* Save a further £977.60 with Cycle2work", [2080]],
+    ["£1,999.01 Earn £99 from My Rewards, click to check more.£99\nJOIN REWARDS!", [1999.01]],
+    ["1\u00a0179€95 Jusqu'à 80 € supplémentaires sur le montant de la reprise", [1179.95]],
+    ["£499 Up to £80 trade-in", [499]],
+    ["Refurbished Available at $35 $65 Save $26! $39", [65, 39]],
+    ["$939.99 More options from $899.99", [939.99]],
+    ["£7.49 + 3 offers from £5", [7.49]],
+    // With no other price, it is the price.
+    ["Refurbished Available at $35", [35]],
+    ["More options from $899.99", [899.99]],
+  ])("does not take another offer for the price in %j", (line, prices) => {
+    expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toMatchObject([{ prices }]);
+  });
+
+  it.each([
+    "£7 Previous price £9",
+    "Recommended Retail Price: £9 Price: £7",
+    "£7 MRP £9",
+    "£7 -28% UVP: £9",
+    "£7reg £9 Sale",
+    "£7 Tidigare pris £9",
+  ])("leaves out the old price in %j", (line) => {
+    expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toMatchObject([{ prices: [7] }]);
   });
 
   it("keeps both ends of a price range", () => {

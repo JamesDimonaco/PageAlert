@@ -70,7 +70,7 @@ const signedAmount = (sign: string) =>
   String.raw`(?:(?=(?<gap>${LINE_BREAK}|\s?)(?<after>${euroNumber(".,", "afterMark")}))|)`;
 
 /** "1 179€95", as French shops can write it. The 59 in "79€59€" is a price of its own. */
-const SIGN_AS_MARK = String.raw`(?<!\d|[$£₹€]\s?)(?<whole>\d{1,3}(?:[.\u00a0\u202f]\d{3})+|\d+)€(?<cents>\d\d)(?![\d.,]|\s?€)`;
+const SIGN_AS_MARK = String.raw`(?<!\d|[$£₹€]\s?)(?<whole>\d{1,3}(?:[.\u00a0\u202f]\d{3}){1,4}|\d+)€(?<cents>\d\d)(?![\d.,]|\s?€)`;
 
 /**
  * The currencies written the European way. "kr" is the krona and both krones,
@@ -216,6 +216,10 @@ interface PriceHit extends Amount {
   exVat: boolean;
   /** "(£12)". */
   bracketed: boolean;
+  /** What a purchase gives back. */
+  earned: boolean;
+  /** What the same thing costs used, or from another seller. */
+  otherOffer: boolean;
 }
 
 /**
@@ -327,18 +331,22 @@ function findEuropean(text: string, { re, currency }: (typeof EUROPEAN_PRICES)[n
 
 /** "From £42.21 per month", "£36/mo", "£1,250 pcm", "£99 a year". */
 const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk|year|yr|annum)|\/\s*[mwy]|pcm|pm|pw|pa)\b|^\s*(?:(?:\/|per|pro|par|im|al|por)\s*(?:monat|månad|mån|måned|md|maand|mois|mes|mese)\b|měsíčně|miesięcznie)/i;
-/** "Was: £1,859.99", "RRP £1,679". Lost line breaks give "24 DecWas:", so no word boundary. */
-const OLD_BEFORE = /(?:was|rrp)\s*(?:of|from)?\s*:?\s*$/i;
+/** "Was: £1,859.99", "RRP £1,679", "Previous price £9". Lost line breaks give "24 DecWas:", so no word boundary. */
+const OLD_BEFORE = /(?:was|rrp|mrp|uvp|(?:previous|retail) price|tidigare pris|(?<=\d)reg)\s*(?:of|from)?\s*:?\s*$/i;
 /** "Deposit: £1,442", "Deposit (5 weeks' rent) £1,442", "2 Free Items Included ($89.00)", but not "Coffee £9.99". */
 const FEE_BEFORE = /(?:deposit|upfront|\bfee|included \(|initial (?:payment|rental))\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*$/i;
 /** The start of a price, for what stands between two. */
 const PRICE_AHEAD = String.raw`(?:[$£€₹]|\d[\d.,\u00a0\u202f]*[-–—]?\s*(?:€|EUR\b|kr|zł|Kč))`;
 /** "£288 holding fee", but not the £1,449 in "£1,449 Deposit £100". */
 const FEE_AFTER = new RegExp(String.raw`^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*${PRICE_AHEAD})`, "i");
-/** "Save £230" and "-1 000 kr", but not the price in "Subscribe & Save £9.49" or the far end of "£899-£1,479". */
-const SAVE_BEFORE = /(?:(?<!subscribe\s*(?:&|and)\s*)save|ušetříte)\s*:?\s*$|(?:^|[\s([])[-−]$/i;
+/** "Save £230", "Save a further £977", "Up to £80 trade-in" and "-1 000 kr", but not the price in "Subscribe & Save £9.49" or the far end of "£899-£1,479". */
+const SAVE_BEFORE = /(?:(?<!subscribe\s*(?:&|and)\s*)save(?:\s+an?)?(?:\s+(?:further|extra|additional))?|ušetříte|up to|jusqu['’]à)\s*:?\s*$|(?:^|[\s([])[-−]$/i;
 /** "£20 off". */
 const SAVE_AFTER = /^\s*off\b/i;
+/** "Earn £99 in rewards". */
+const EARN_BEFORE = /\bearn\s*$/i;
+/** "Refurbished available at £35", "3 offers from £5". */
+const OFFER_BEFORE = /\b(?:available|options|offers)\s+(?:at|for|from)\s*:?\s*$/i;
 const SAVINGS_BEFORE = /savings?\s*:?\s*$/i;
 const EX_VAT = String.raw`\(?(?:ex(?:cl(?:uding)?)?\.?\s*(?:vat|gst|btw)|e[kx]s?kl\.?\s*(?:moms|mva)|zzgl\.?\s*mwst|bez\s*dph)`;
 const EX_VAT_BEFORE = new RegExp(String.raw`${EX_VAT}\s*:?\s*$`, "i");
@@ -388,6 +396,8 @@ function findPriceHits(text: string): PriceHit[] {
         fee: FEE_AFTER.test(after) || FEE_BEFORE.test(before),
         saving: SAVE_BEFORE.test(before) || SAVE_AFTER.test(after),
         underSavings: SAVINGS_BEFORE.test(before),
+        earned: EARN_BEFORE.test(before),
+        otherOffer: OFFER_BEFORE.test(before),
         bracketed: /\(\s*$/.test(before) && /^\s*\)/.test(after),
         exVat: EX_VAT_AFTER.test(after) || EX_VAT_BEFORE.test(before),
       };
@@ -558,6 +568,8 @@ function costsOf(all: PriceHit[]): Set<PriceHit> {
   const cents = (value: number) => Math.round(value * 100);
   const highest = all.reduce((max, hit) => Math.max(max, hit.value), 0);
   const printed = new Set(all.filter((hit) => !hit.saving && !hit.underSavings).map((hit) => cents(hit.value)));
+  // Shops repeat the amount: "Earn £99 in rewards £99".
+  const earned = new Set(all.filter((hit) => hit.earned).map((hit) => cents(hit.value)));
   // "Black Friday Savings £1,449 £1,679" is a badge above the price. A real
   // saving is small, or is what the highest price less another comes to.
   const isSaving = (hit: PriceHit) => {
@@ -565,7 +577,7 @@ function costsOf(all: PriceHit[]): Set<PriceHit> {
     return hit.value < highest / 2 || printed.has(cents(highest) - cents(hit.value));
   };
 
-  const charges = all.filter((hit) => !hit.fee && !isSaving(hit));
+  const charges = all.filter((hit) => !hit.fee && !isSaving(hit) && !earned.has(cents(hit.value)));
   const highestOneOff = charges.reduce((max, hit) => (hit.recurring ? max : Math.max(max, hit.value)), 0);
   const firstOneOff = charges.find((hit) => !hit.recurring);
   // A payment is less than the price it pays off, and a subscription is
@@ -574,7 +586,8 @@ function costsOf(all: PriceHit[]): Set<PriceHit> {
     hit.recurring &&
     (highestOneOff > hit.value || (firstOneOff !== undefined && firstOneOff.at < hit.at && firstOneOff.value > hit.value / 2));
   // "£12 (£10)" is the price without VAT, or by the litre. "£10 (£12)" is what it used to cost.
-  const isAside = (hit: PriceHit) => hit.bracketed && charges.some((other) => !other.bracketed && other.value > hit.value);
+  const highestOutside = charges.reduce((max, hit) => (hit.bracketed ? max : Math.max(max, hit.value)), 0);
+  const isAside = (hit: PriceHit) => (hit.bracketed && highestOutside > hit.value) || hit.otherOffer;
   return new Set(charges.filter((hit) => !hit.old && !hit.exVat && !isAside(hit) && !isExtra(hit)));
 }
 
