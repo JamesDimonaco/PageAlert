@@ -997,6 +997,8 @@ describe("a shop that prints finance and struck-out prices", () => {
     ["1\u00a0179€95 Jusqu'à 80 € supplémentaires sur le montant de la reprise", [1179.95]],
     ["£499 Up to £80 trade-in", [499]],
     ["Säästä 95,00 € 799,90 €", [799.9]],
+    // Power.dk, which told a shopper the saving was the price.
+    ["SPAR 1.300,-\n2299\nDKK\nFørpris: 3.599,-", [2299]],
     ["Spara 1\u00a0000 kr 5\u00a0790 kr", [5790]],
     ["Sie sparen: 20,00 € 99,00 €", [99]],
     ["Économisez 20 € 99 €", [99]],
@@ -1067,6 +1069,12 @@ describe("a shop that prints finance and struck-out prices", () => {
   it("keeps a monthly price when it is the only kind there is", () => {
     const rental = "[2 bed flat, Leith](https://let.test/1)\n£1,250 pcm\n£288 pw";
     expect(matchPageSegments(rental, { priceMax: 1300, priceMin: 1000 })).toHaveLength(1);
+  });
+
+  it.each(["DKK", "SEK", "NOK", "PLN", "CZK"])("reads a price in %s by its code", (code) => {
+    expect(entryPrices(`[Card](https://s.test/a) 1.299,00 ${code}`)).toEqual([{ url: "https://s.test/a", prices: [1299], currency: code }]);
+    expect(entryPrices(`[Card](https://s.test/a) ${code} 1.299,00`)).toEqual([{ url: "https://s.test/a", prices: [1299], currency: code }]);
+    expect(findPrices(`5 ${code}X`)).toEqual([]);
   });
 
   it.each(["£1,449 £36/mo", "£1,449 £36 a month", "£1,449 £36 pm", "£1,449 RRP £1,679", "Save £230 £1,449", "£1,449 Holiday Savings £90.00", "£1,449 Save £800", "Was £3,649 Save £2,200 Now £1,449", "Was £1,679 Black Friday Savings £1,449", "£1,449 Deposit £145", "From £36/mo Black Friday Savings £1,449", "£1,449 Deposit (10%) £145", "Was £3,449 Now £1,449 Save £2,000", "Was £1,679 Now £1,449"])("reads 1449 from %j", (line) => {

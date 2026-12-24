@@ -356,7 +356,7 @@ export async function getTextWithLinks(page: Page): Promise<string> {
     const boxes = [...document.body.querySelectorAll("*")].flatMap((el, i) =>
       /^(?:inline.*|contents|none)$/.test(getComputedStyle(el).display) ? [] : [copies[i]!]
     );
-    const PRICE_SIGN = /[$£€₹]|kr\b|zł|Kč|\d[,:]-|\b(?:USD|GBP|EUR|AUD|CAD)/;
+    const PRICE_SIGN = /[$£€₹]|kr\b|zł|Kč|\d[,:]-|\b(?:USD|GBP|EUR|AUD|CAD|DKK|SEK|NOK|PLN|CZK)/;
     // An old price is often told only by the line through it. The marks here
     // and below are characters no page prints, until the last lines.
     const STRUCK = "\uE002";

@@ -82,6 +82,7 @@ const EUROPEAN_PRICES: { re: RegExp; currency: string }[] = [
   { re: new RegExp(signedAmount(String.raw`kr(?!\p{Ll})\.?`), "gu"), currency: "kr" },
   { re: new RegExp(signedAmount("zł"), "g"), currency: "PLN" },
   { re: new RegExp(signedAmount("Kč"), "g"), currency: "CZK" },
+  ...["DKK", "SEK", "NOK", "PLN", "CZK"].map((code) => ({ re: new RegExp(signedAmount(String.raw`${code}\b`), "g"), currency: code })),
 ];
 
 /** "13 390,-" and "249:-": a price in whole units, with no word on the currency. */
@@ -335,7 +336,7 @@ const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|
 /** "4 payments of £25". */
 const RECURRING_BEFORE = /\bpayments of\s*$/i;
 /** "Was: £1,859.99", "RRP £1,679", "Previous price £9". Lost line breaks give "24 DecWas:", so no word boundary. */
-const OLD_BEFORE = /(?:was|rrp|mrp|uvp|(?:previous|retail) price|tidigare pris|reduced|reduziert von|30-(?:days best price|tage-bestpreis)|(?<=\d)reg)\s*(?:of|from)?\s*:?\s*$/i;
+const OLD_BEFORE = /(?:was|rrp|mrp|uvp|(?:previous|retail) price|tidigare pris|førpris|reduced|reduziert von|30-(?:days best price|tage-bestpreis)|(?<=\d)reg)\s*(?:of|from)?\s*:?\s*$/i;
 /** "Deposit: £1,442", "Deposit (5 weeks' rent) £1,442", "2 Free Items Included ($89.00)", but not "Coffee £9.99". */
 const FEE_BEFORE = /(?:deposit|upfront|\bfee|included \(|initial (?:payment|rental))\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*$/i;
 /** The start of a price, for what stands between two. */
@@ -343,7 +344,7 @@ const PRICE_AHEAD = String.raw`(?:[$£€₹]|\d[\d.,\u00a0\u202f]*[-–—]?\s*
 /** "£288 holding fee", but not the £1,449 in "£1,449 Deposit £100". */
 const FEE_AFTER = new RegExp(String.raw`^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*${PRICE_AHEAD})`, "i");
 /** "Save £230", "Save a further £977", "Up to £80 trade-in" and "-1 000 kr", but not the price in "Subscribe & Save £9.49" or the far end of "£899-£1,479". */
-const SAVE_BEFORE = /(?:(?<!subscribe\s*(?:&|and)\s*)save(?:\s+an?)?(?:\s+(?:further|extra|additional))?|ušetříte|säästä|spara|sparen|économisez|ahorra|bespaar|risparmi|up to|jusqu['’]à)\s*:?\s*$|(?:^|[\s([])[-−]$/i;
+const SAVE_BEFORE = /(?:(?<!subscribe\s*(?:&|and)\s*)save(?:\s+an?)?(?:\s+(?:further|extra|additional))?|ušetříte|säästä|spar(?:a|en)?|économisez|ahorra|bespaar|risparmi|up to|jusqu['’]à)\s*:?\s*$|(?:^|[\s([])[-−]$/i;
 /** "£20 off". */
 const SAVE_AFTER = /^\s*off\b/i;
 /** "Earn £99 in rewards". */
