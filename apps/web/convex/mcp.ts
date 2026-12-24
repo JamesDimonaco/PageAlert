@@ -1,5 +1,5 @@
-import { ConvexError, v, type Infer } from "convex/values";
-import { action, mutation, query, type QueryCtx } from "./_generated/server";
+import { ConvexError, v } from "convex/values";
+import { action, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { api } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -8,12 +8,10 @@ import {
   MAX_AGENT_MATCHES,
   MAX_AGENT_MONITORS,
   SEARCH_REGIONS,
-  guessAlertOn,
   isComparisonSite,
   isProductMonitor,
   itemIdentity,
   toAgentItem,
-  toMinorUnits,
   type AgentItem,
   type ProductListing,
 } from "@prowl/shared";
@@ -32,6 +30,7 @@ import { addListingsForUser, createProductForUser, setPausedForUser, updateCrite
 import { findListings } from "./productSearch";
 import { alertOnValidator, checkIntervalValidator } from "./schema";
 import { displayHost, isPausedOrPausing, matchKey, pausePending, previewUserPrefix, wantsProductAlerts } from "./shared";
+import { spendScan } from "./tiers";
 
 /**
  * What the MCP route calls, one function per tool step. Each takes the raw API
@@ -70,6 +69,12 @@ function asToolError(e: unknown): never {
   throw new ConvexError(toolError(e instanceof Error ? e.message : "Something went wrong"));
 }
 
+/** Spend one of the user's daily scans, the same ones the web app's rescans use. */
+async function spendScanOrThrow(ctx: MutationCtx, userId: string): Promise<void> {
+  const spend = await spendScan(ctx, userId).catch(asToolError);
+  if (!spend.success) throw new ConvexError(toolError(spend.error));
+}
+
 /** Scan history rows looked through for matches. Most checks find nothing, so this is a lookback, not a page size. */
 const MATCH_LOOKBACK_RESULTS = 50;
 
@@ -78,20 +83,6 @@ async function ownedMonitor(ctx: QueryCtx, userId: string, monitorId: string) {
   const monitor = id ? await ctx.db.get(id) : null;
   if (!monitor || monitor.userId !== userId) throw new ConvexError(toolError("Monitor not found"));
   return monitor;
-}
-
-type AlertOn = Infer<typeof alertOnValidator>;
-
-/** Stock and price alerts read from the prompt, for an agent that sent none. */
-function guessedAlertOn(prompt: string): AlertOn | undefined {
-  const guess = guessAlertOn(prompt);
-  const currency = guess.priceBelow?.currency;
-  const amount = guess.priceBelow && currency ? toMinorUnits(guess.priceBelow.amount, currency) : null;
-  const alertOn: AlertOn = {
-    ...(guess.backInStock ? { backInStock: true } : {}),
-    ...(amount !== null && currency ? { priceBelow: { amount, currency } } : guess.priceDrop ? { priceDrop: true } : {}),
-  };
-  return Object.keys(alertOn).length > 0 ? alertOn : undefined;
 }
 
 /** Said when stock or price alerts are on but the page reads as a listing, so they will not run. */
@@ -388,16 +379,18 @@ export const createMonitor = mutation({
   },
   handler: async (ctx, { apiKey, checkInterval, alertOn, folderId, ...args }): Promise<Id<"monitors">> => {
     const owner = await requireKeyOwner(ctx, apiKey);
-    const comparison = isComparisonSite(args.url);
-    if (comparison && wantsProductAlerts(alertOn)) throw new ConvexError(toolError(COMPARISON_PAGE_ALERTS));
+    if (isComparisonSite(args.url) && wantsProductAlerts(alertOn)) throw new ConvexError(toolError(COMPARISON_PAGE_ALERTS));
     const id = await createMonitorForUser(ctx, owner, {
       ...args,
-      // Same default as the web form.
+      // Same default as the web form. Free has no hourly checks, so there it is lowered to 6h.
       checkInterval: checkInterval ?? "1h",
-      alertOn: alertOn ?? (comparison ? undefined : guessedAlertOn(args.prompt)),
+      alertOn,
     }).catch(asToolError);
     // A throw here rolls back the monitor too.
     if (folderId !== undefined) await setMonitorFolder(ctx, owner.userId, id, folderId).catch(asToolError);
+    // The route runs the first scan next, so it is paid for here. A refusal
+    // rolls back the monitor, which nothing else would scan for hours.
+    await spendScanOrThrow(ctx, owner.userId);
     return id;
   },
 });
@@ -598,6 +591,15 @@ export const createFolder = mutation({
     const folderId = await createFolderForUser(ctx, userId, name).catch(asToolError);
     const folder = await ctx.db.get(folderId);
     return { folderId, name: folder!.name };
+  },
+});
+
+/** One scan for a preview. The route calls it before it reads the page. */
+export const consumeScan = mutation({
+  args: { apiKey: v.string() },
+  handler: async (ctx, { apiKey }) => {
+    const { userId } = await requireKeyOwner(ctx, apiKey);
+    await spendScanOrThrow(ctx, userId);
   },
 });
 

@@ -157,7 +157,7 @@ test("creating through a key gets the web form's limits, with the reason readabl
     /^Creation limit reached: your free plan allows 3 new monitors per 5 hours/
   );
   const [first] = (await t.query(api.mcp.listMonitors, { apiKey: key })).filter((m) => m.id === id);
-  expect(first).toMatchObject({ status: "scanning", checkInterval: "1h", neverSucceeded: true });
+  expect(first).toMatchObject({ status: "scanning", checkInterval: "6h", neverSucceeded: true });
 });
 
 test("a saved first scan makes the monitor active and its matches readable", async () => {
@@ -302,7 +302,7 @@ test("an agent can rename, re-prompt, slow down and pause a monitor", async () =
   });
   const monitor = await t.run((ctx) => ctx.db.get(id));
   // 5m is not on the free plan, so it is clamped as in the web app.
-  expect(monitor).toMatchObject({ name: "Milford, Feb", prompt: "any Feb start under $100", checkInterval: "1h", status: "paused" });
+  expect(monitor).toMatchObject({ name: "Milford, Feb", prompt: "any Feb start under $100", checkInterval: "6h", status: "paused" });
 
   await t.mutation(api.mcp.updateMonitor, { apiKey: key, monitorId: id, paused: false });
   const resumed = await t.run((ctx) => ctx.db.get(id));
@@ -348,6 +348,32 @@ test("deleting a monitor removes it and its history", async () => {
   expect(await t.run((ctx) => ctx.db.query("priceReads").collect())).toEqual([]);
 });
 
+// A check log holds the URL, the prompt and the AI's raw reply. The delete
+// dialog, the FAQ and this tool all say the history goes with the monitor.
+test("deleting a monitor removes its check logs, and no other monitor's", async () => {
+  const t = setup();
+  const { key, userId } = await seedUser(t, "a@example.com");
+  const id = await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR });
+  const kept = await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR, url: "https://example.com/other" });
+  await t.run(async (ctx) => {
+    for (const monitorId of [id, kept]) {
+      await ctx.db.insert("scrapeLogs", {
+        userId,
+        monitorId,
+        url: MONITOR.url,
+        prompt: MONITOR.prompt,
+        status: "success",
+        durationMs: 1,
+        rawResponse: "{}",
+        createdAt: NOW,
+      });
+    }
+  });
+
+  await t.mutation(api.mcp.deleteMonitor, { apiKey: key, monitorId: id });
+  expect((await t.run((ctx) => ctx.db.query("scrapeLogs").collect())).map((log) => log.monitorId)).toEqual([kept]);
+});
+
 test("an agent can set stock and price alerts, and is told when the page is not a product page", async () => {
   const t = setup();
   const { key } = await seedUser(t, "a@example.com");
@@ -368,7 +394,7 @@ test("an agent can set stock and price alerts, and is told when the page is not 
   expect((await t.mutation(api.mcp.updateMonitor, { apiKey: key, monitorId: product, alertOn: { backInStock: true } })).note).toBeUndefined();
 });
 
-test("create_monitor takes stock and price alerts, and guesses them from the prompt when left out", async () => {
+test("create_monitor takes stock and price alerts, and the first scan sets them from the prompt when left out", async () => {
   const t = setup();
   const { key } = await seedUser(t, "a@example.com");
   const given = await t.mutation(api.mcp.createMonitor, {
@@ -381,13 +407,19 @@ test("create_monitor takes stock and price alerts, and guesses them from the pro
     ...MONITOR,
     prompt: "The Noctua NH-L9a-AM5 is back in stock, under NZ$95.",
   });
+  const plain = await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR });
+  for (const id of [given, guessed, plain]) {
+    await t.mutation(api.mcp.saveScanResult, { apiKey: key, id, schema: { items: [{ title: "NH-L9a-AM5", currency: "NZD" }] }, matches: [] });
+  }
   expect((await t.run((ctx) => ctx.db.get(given)))?.alertOn).toEqual({ priceBelow: { amount: 9500, currency: "NZD" } });
   expect((await t.run((ctx) => ctx.db.get(guessed)))?.alertOn).toEqual({
     backInStock: true,
     priceBelow: { amount: 9500, currency: "NZD" },
   });
+  // Alerts the agent chose stay when it edits the prompt.
+  await t.mutation(api.mcp.updateMonitor, { apiKey: key, monitorId: given, prompt: "under NZ$80" });
+  expect((await t.run((ctx) => ctx.db.get(given)))?.alertOn).toEqual({ priceBelow: { amount: 9500, currency: "NZD" } });
   // A prompt with nothing to guess leaves alerts off, as before.
-  const plain = await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR });
   expect((await t.run((ctx) => ctx.db.get(plain)))?.alertOn).toBeUndefined();
 });
 
@@ -964,7 +996,7 @@ test("update_monitor returns the monitor as saved", async () => {
     alertOn: { priceBelow: { amount: 9500, currency: "NZD" } },
   });
   const [listed] = await t.query(api.mcp.listMonitors, { apiKey: key });
-  expect(result).toMatchObject({ ...listed, name: "Milford, Feb", checkInterval: "1h", alertOn: { priceBelow: { amount: 9500, currency: "NZD" } } });
+  expect(result).toMatchObject({ ...listed, name: "Milford, Feb", checkInterval: "6h", alertOn: { priceBelow: { amount: 9500, currency: "NZD" } } });
 });
 
 test("get_product returns each shop's last price, stock and check time", async () => {
@@ -990,7 +1022,8 @@ test("get_product returns each shop's last price, stock and check time", async (
     name: "Gigabyte RX 9060 XT",
     region: "NZ",
     alertOn: { priceBelow: { amount: 80000, currency: "NZD" } },
-    checkInterval: "1h",
+    // No interval was given. The default is 1h, which Free lowers to 6h.
+    checkInterval: "6h",
     folder: "PC build",
     summary: { listings: 2, working: 1, inStock: 0, cheapestInStock: null },
     listings: [
@@ -1395,4 +1428,80 @@ test("update_product removes a listing named twice once, and keeps the rest of t
   const saved = await t.mutation(api.mcp.updateProduct, { apiKey: key, productId, checkInterval: "6h", removeMonitorIds: [monitorIds[1]!, monitorIds[1]!] });
   expect(saved).toMatchObject({ checkInterval: "6h", listings: [{ monitorId: monitorIds[0] }] });
   expect(await t.run((ctx) => ctx.db.get(monitorIds[1]!))).toBeNull();
+});
+
+async function scansUsed(t: T, userId: string) {
+  const row = await t.run((ctx) => ctx.db.query("userTiers").withIndex("by_userId", (q) => q.eq("userId", userId)).unique());
+  return row?.dailyScans ?? 0;
+}
+
+// A preview is a scrape and a model call, the same as a rescan in the web app.
+test("a preview and a rescan in the web app spend the same daily scans", async () => {
+  const t = setup();
+  const { userId, asUser, key } = await seedUser(t, "a@example.com");
+
+  await t.mutation(api.mcp.consumeScan, { apiKey: key });
+  expect(await asUser.mutation(api.tiers.startScan, {})).toMatchObject({ success: true, remaining: 8, limit: 10 });
+  expect(await scansUsed(t, userId)).toBe(2);
+});
+
+test("a preview with the day's scans spent is refused, with when to try again", async () => {
+  const t = setup();
+  const { userId, key } = await seedUser(t, "a@example.com");
+  await t.run((ctx) =>
+    ctx.db.insert("userTiers", { userId, tier: "free", dailyScans: 10, dailyScansDate: new Date(NOW).toISOString().slice(0, 10), updatedAt: NOW })
+  );
+
+  expect(await toolErrorOf(t.mutation(api.mcp.consumeScan, { apiKey: key }))).toEqual({
+    code: "limit_reached",
+    message: "You have used all 10 of today's scans. Try again after midnight UTC. Automatic checks keep running.",
+    retry: true,
+  });
+  expect(await scansUsed(t, userId)).toBe(10);
+});
+
+test("the 11th preview started in a minute is refused, and says to retry", async () => {
+  const t = setup();
+  const { userId, key } = await seedUser(t, "a@example.com");
+  await t.run((ctx) => ctx.db.insert("userTiers", { userId, tier: "max", updatedAt: NOW }));
+  vi.setSystemTime(Math.ceil(NOW / MINUTE) * MINUTE);
+
+  for (let i = 0; i < 10; i++) await t.mutation(api.mcp.consumeScan, { apiKey: key });
+
+  expect(await toolErrorOf(t.mutation(api.mcp.consumeScan, { apiKey: key }))).toEqual({
+    code: "limit_reached",
+    message: "Scan limit reached: 10 a minute. Try again in a minute.",
+    retry: true,
+  });
+});
+
+// create_monitor runs the first scan on the server, so the scan is spent with
+// the monitor: a refusal must not leave a monitor nobody scans.
+test("create_monitor spends one scan, and creates nothing once the day's scans are spent", async () => {
+  const t = setup();
+  const { userId, key } = await seedUser(t, "a@example.com");
+
+  await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR });
+  expect(await scansUsed(t, userId)).toBe(1);
+
+  await t.run(async (ctx) => {
+    const row = await ctx.db.query("userTiers").withIndex("by_userId", (q) => q.eq("userId", userId)).unique();
+    await ctx.db.patch(row!._id, { dailyScans: 10 });
+  });
+  expect(await toolErrorOf(t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR }))).toMatchObject({
+    code: "limit_reached",
+    message: expect.stringMatching(/^You have used all 10 of today's scans/),
+    retry: true,
+  });
+  expect(await t.query(api.mcp.listMonitors, { apiKey: key })).toHaveLength(1);
+  expect(await t.run((ctx) => ctx.db.query("monitorCreations").collect())).toHaveLength(1);
+});
+
+test("a banned user's key spends no scan", async () => {
+  const t = setup();
+  const { userId, key } = await seedUser(t, "a@example.com");
+  await t.run((ctx) => ctx.db.insert("bannedUsers", { userId, email: "a@example.com", bannedBy: "admin@example.com", bannedAt: NOW }));
+
+  expect(await errorOf(t.mutation(api.mcp.consumeScan, { apiKey: key }))).toBe("Invalid API key");
+  expect(await scansUsed(t, userId)).toBe(0);
 });

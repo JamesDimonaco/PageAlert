@@ -1,17 +1,26 @@
 import { ConvexError } from "convex/values";
-import { applyMatchConditions, canonicalUrl, DAY_MS, isProductMonitor, PAGE_NOT_FOUND, type ExtractedItem, type MatchConditions } from "@prowl/shared";
+import { alertsFromPrompt, applyMatchConditions, canonicalUrl, DAY_MS, isProductMonitor, PAGE_NOT_FOUND, productItem, wantsProductAlerts, type AlertChoices, type ExtractedItem, type MatchConditions } from "@prowl/shared";
 import type { Doc } from "./_generated/dataModel";
 
-export { MATCH_SCORE_THRESHOLD, alertsOnScore, matchConfidence, MATCH_CONFIDENCE_LABEL, canonicalUrl } from "@prowl/shared";
-
-/** Whether any stock or price alert is on. */
-export function wantsProductAlerts(alertOn: Doc<"monitors">["alertOn"]): boolean {
-  return alertOn?.backInStock === true || alertOn?.priceDrop === true || alertOn?.priceBelow !== undefined;
-}
+export { MATCH_SCORE_THRESHOLD, alertsOnScore, matchConfidence, MATCH_CONFIDENCE_LABEL, canonicalUrl, wantsProductAlerts } from "@prowl/shared";
 
 /** A product monitor whose owner wants a stock or price alert. */
 export function wantsProductRead(monitor: Pick<Doc<"monitors">, "alertOn" | "schema" | "groupId" | "url">): boolean {
   return wantsProductAlerts(monitor.alertOn) && isProductMonitor(monitor);
+}
+
+/** The alerts a monitor's prompt asks for, once its page is read as one product. */
+export function promptAlerts(monitor: Pick<Doc<"monitors">, "prompt" | "schema" | "url">): AlertChoices | undefined {
+  const product = productItem(monitor.schema, monitor.url);
+  if (!product) return undefined;
+  return alertsFromPrompt(monitor.prompt, typeof product.currency === "string" ? product.currency.toUpperCase() : undefined);
+}
+
+/** A monitor's alerts after a full read, which turns on what the prompt asks for unless alerts are set. */
+export function alertsAfterRead(
+  monitor: Pick<Doc<"monitors">, "alertOn" | "alertsFollowPrompt" | "prompt" | "schema" | "url">
+): AlertChoices | undefined {
+  return monitor.alertOn ?? (monitor.alertsFollowPrompt ? promptAlerts(monitor) : undefined);
 }
 
 /** After a product's first full read, how soon its first price and stock read runs. */
@@ -19,8 +28,8 @@ export const FIRST_PRODUCT_READ_DELAY_MS = 60_000;
 
 /**
  * A scan still "scanning" after this is stuck: a real one takes about 6
- * minutes at most, and nothing moves a stuck one on. Pausing it then is
- * immediate, as there is no scan left to wait for.
+ * minutes at most. Pausing it then is immediate, as there is no scan left to
+ * wait for, and scheduler.releaseStuckScans hands it back to the scheduler.
  */
 export const STUCK_SCAN_MS = 15 * 60_000;
 
@@ -224,15 +233,27 @@ export const SCRAPER_UNREACHABLE = "Scraper unreachable";
  * answers for it while it restarts, in HTML or in JSON of its own.
  */
 export function scraperFailure(status: number, body: string, label: string): string {
-  let parsed: { error?: unknown; message?: unknown } | null = null;
+  let parsed: { error?: unknown; message?: unknown; fault?: unknown } | null = null;
   try {
     parsed = JSON.parse(body);
   } catch {
     // Not JSON: handled below.
   }
   if (status >= 502 && status <= 504 && typeof parsed?.error !== "string") return `${SCRAPER_UNREACHABLE} (${status})`;
+  if (parsed?.fault === "service") return `${SCRAPER_FAULT} (${status}): ${typeof parsed.message === "string" ? parsed.message : ""}`;
   if (typeof parsed?.message === "string" && parsed.message) return parsed.message;
   return parsed === null && body ? `${label} (${status}): ${body.slice(0, 200)}` : `${label} (${status})`;
+}
+
+/**
+ * Start of the error for a check the scraper failed on its own side, such as
+ * a browser that will not launch. Scrapers from before `fault` send none, and
+ * their faults read as the page's.
+ */
+export const SCRAPER_FAULT = "Scraper fault";
+
+export function isScraperFault(message: string): boolean {
+  return message.startsWith(SCRAPER_FAULT);
 }
 
 /** A check that never reached our scraper: the platform answered for it, or the connection failed. */

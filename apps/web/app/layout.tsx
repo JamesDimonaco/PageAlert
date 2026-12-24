@@ -9,7 +9,6 @@ import { PostHogProvider } from "@/components/posthog-provider";
 import { getToken } from "@/lib/auth-server";
 import { Suspense } from "react";
 import { buildOffersJsonLd } from "@/lib/plans";
-import { buildFaqJsonLd } from "@/lib/faq";
 import "./globals.css";
 
 const inter = Inter({
@@ -136,16 +135,9 @@ const jsonLd = {
     "Price tracking and drop alerts",
     "Stock availability notifications",
     "Email, push, and Telegram notifications",
-    "Visual change detection",
     "Works with any website",
   ],
   // screenshot: Add a real product screenshot when available
-};
-
-const faqJsonLd = {
-  "@context": "https://schema.org",
-  "@type": "FAQPage",
-  mainEntity: buildFaqJsonLd(),
 };
 
 const orgJsonLd = {
@@ -179,10 +171,6 @@ export default async function RootLayout({
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(orgJsonLd) }}
-        />
-        <script
-          type="application/ld+json"
-          dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }}
         />
       </head>
       <body className="min-h-full flex flex-col">

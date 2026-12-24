@@ -1,9 +1,9 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { matchPageSegments, productExcerpt, segmentPage } from "@prowl/shared";
+import { entryPrices, matchPageSegments, productExcerpt, segmentPage } from "@prowl/shared";
 import { PAGE_NOT_FOUND } from "@prowl/shared";
-import { FALLBACK_PROVIDER_ERROR, scrapeUrl } from "../services/scraper.js";
+import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/scraper.js";
 import { MAX_URL_LENGTH } from "../utils/url-validation.js";
 import { hashContent } from "../utils/content-hash.js";
 
@@ -20,6 +20,12 @@ const MAX_CANDIDATES = 100;
 /** Per-entry text handed on for AI scoring — a listing card, not a page. */
 const MAX_SNIPPET_LENGTH = 600;
 const MAX_STRING_ARRAY_ITEMS = 20;
+/**
+ * Longest text sent back for includeText. The caller is a Convex action with
+ * 64 MiB shared by ten checks, and each holds the text several times over
+ * while it passes it on. A longer page is fetched again by /api/extract.
+ */
+const MAX_HANDOFF_TEXT_LENGTH = 250_000;
 
 const quickCheckSchema = z.object({
   url: z.string().url().max(MAX_URL_LENGTH),
@@ -34,12 +40,36 @@ const quickCheckSchema = z.object({
   useProxy: z.boolean().optional(),
   // Set for a single-product monitor that wants stock alerts. See productExcerpt.
   productTitle: z.string().max(500).optional(),
+  // Set when the caller will hand the text straight to /api/extract, so the page is fetched once.
+  includeText: z.boolean().optional(),
 });
+
+// Case-insensitive: an AbortSignal timeout says "aborted due to timeout"
+export function isTimeoutError(message: string): boolean {
+  return /timeout|timed out/i.test(message);
+}
+
+/**
+ * The web app reads "Page took too long to load" as a slow page (isSlowLoadError).
+ * Through the proxy a timeout is Scrapfly being slow, not a block, so that
+ * wording misses isBlockedError, or it would count toward parking the monitor.
+ */
+export function slowLoadMessage(useProxy: boolean | undefined): string {
+  return useProxy
+    ? "Page took too long to load, even through the proxy."
+    : "Page took too long to load. The site may be slow or blocking automated access.";
+}
+
+/**
+ * For a check that failed on our side. Shown as is on a scan the user
+ * started. The scheduler reads `fault`, not this.
+ */
+export const SERVICE_FAULT_MESSAGE = "The checker had a fault of its own. Try again in a few minutes.";
 
 export const quickCheckRoutes = new Hono();
 
 quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
-  const { url, matchConditions, timeout, retryAttempt, useProxy, productTitle } = c.req.valid("json");
+  const { url, matchConditions, timeout, retryAttempt, useProxy, productTitle, includeText } = c.req.valid("json");
 
   try {
     const scraped = await scrapeUrl(url, { timeout, retryAttempt, useProxy });
@@ -95,6 +125,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       accessible: true,
       contentHash: hashContent(text),
       candidates,
+      entryPrices: entryPrices(text),
       // Unmatched, the whole page is the trigger: a read on every change beats a silent alert.
       product: product && { ...product, hash: hashContent(product.matched ? product.excerpt : text) },
       // Listing entries on the page, not just the matching ones — this is the
@@ -103,13 +134,17 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       hasNewMatches: candidates.length > 0,
       totalTextLength: text.length,
       scrapedAt: scraped.scrapedAt,
+      ...(includeText && text.length <= MAX_HANDOFF_TEXT_LENGTH ? { text } : {}),
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error);
     console.error(`[quick-check] Failed for ${url}:`, message);
 
-    // Case-insensitive: an AbortSignal timeout says "aborted due to timeout"
-    const isTimeout = /timeout|timed out/i.test(message);
+    if (error instanceof ServiceFault) {
+      return c.json({ error: "check_failed", message: SERVICE_FAULT_MESSAGE, fault: "service" }, 503);
+    }
+
+    const isTimeout = isTimeoutError(message);
     const isNavigation = message.includes("net::ERR_") || message.includes("Navigation failed");
     const isConcurrency = message.includes("concurrent");
     const isValidationError = message.includes("not allowed") || message.includes("URL")
@@ -130,11 +165,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       userMessage = message;
       statusCode = 400;
     } else if (isTimeout) {
-      // Through the proxy a timeout is Scrapfly being slow, not a block. Worded
-      // to miss isBlockedError, or it counts toward parking the monitor.
-      userMessage = useProxy
-        ? "Page took too long to load, even through the proxy."
-        : "Page took too long to load. The site may be slow or blocking automated access.";
+      userMessage = slowLoadMessage(useProxy);
       statusCode = 504;
     } else if (isNavigation) {
       userMessage = "Could not reach the page. The URL may be invalid or the site may be down.";

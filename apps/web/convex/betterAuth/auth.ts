@@ -69,7 +69,7 @@ const MAX_PRODUCT_ID = process.env.POLAR_MAX_PRODUCT_ID;
 // One-off 30-day pass. Sold as a Polar order, not a subscription, so it
 // arrives through onOrderPaid rather than onSubscriptionCreated.
 const SPRINT_PRODUCT_ID = process.env.POLAR_SPRINT_PRODUCT_ID;
-const SPRINT_DAYS = 30;
+export const SPRINT_DAYS = 30;
 
 /** The user id Polar carries, across the camelCase/snake_case it has used. */
 function externalUserId(sub: SubscriptionPayload): string | undefined {

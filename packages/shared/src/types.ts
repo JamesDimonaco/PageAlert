@@ -8,7 +8,6 @@ export const PAGE_NOT_FOUND = "Page not found";
 
 export interface ScrapeResponse {
   url: string;
-  html: string;
   text: string;
   title: string;
   scrapedAt: string;

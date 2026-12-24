@@ -45,3 +45,9 @@ export function fromMinorUnits(minor: number, currency: string): number | null {
   const exponent = currencyExponent(currency);
   return exponent === null ? null : minor / 10 ** exponent;
 }
+
+/** Whether shops write this currency with `symbol`: "$" for SGD, though Intl's usual form is "SGD 5". */
+export function usesSymbol(currency: string, symbol: string): boolean {
+  if (currencyExponent(currency) === null) return false;
+  return new Intl.NumberFormat("en-US", { style: "currency", currency, currencyDisplay: "narrowSymbol" }).format(0).includes(symbol);
+}

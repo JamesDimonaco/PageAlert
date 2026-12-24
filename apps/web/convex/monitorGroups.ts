@@ -59,7 +59,7 @@ function requireCriteria(alertOn: AlertOn): void {
   }
 }
 
-type GroupCriteria = Pick<Doc<"monitorGroups">, "_id" | "alertOn" | "notificationChannels" | "checkInterval">;
+type GroupCriteria = Pick<Doc<"monitorGroups">, "_id" | "alertOn" | "notificationChannels" | "checkInterval" | "slowedFrom">;
 
 /** A monitor for one listing, with the product's criteria, first-scanned on the server. */
 async function watchListingMonitor(
@@ -73,6 +73,7 @@ async function watchListingMonitor(
     url: listing.url,
     prompt: productPrompt(listing.title, group.alertOn),
     checkInterval: group.checkInterval,
+    slowedFrom: group.slowedFrom,
     notificationChannels: group.notificationChannels,
     groupId: group._id,
   });
@@ -353,6 +354,8 @@ export async function updateCriteriaForUser(
   await ctx.db.patch(group._id, {
     alertOn: args.alertOn,
     checkInterval,
+    // As on a monitor: only a pace the owner moved replaces the kept one.
+    ...(checkInterval !== group.checkInterval ? { slowedFrom: undefined } : {}),
     notificationChannels,
     updatedAt: Date.now(),
   });
@@ -450,6 +453,7 @@ export const convertMonitor = mutation({
       alertOn,
       notificationChannels: monitor.notificationChannels,
       checkInterval: monitor.checkInterval,
+      ...(monitor.slowedFrom ? { slowedFrom: monitor.slowedFrom } : {}),
       ...(monitor.folderId ? { folderId: monitor.folderId } : {}),
       listings: [],
       createdAt: now,

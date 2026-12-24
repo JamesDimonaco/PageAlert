@@ -2,7 +2,7 @@ import type Anthropic from "@anthropic-ai/sdk";
 import { z } from "zod";
 import { SEARCH_REGIONS, toMinorUnits, type ProductListing, type SearchRegion } from "@prowl/shared";
 import { getClient, trackingParams } from "./extractor.js";
-import { DEFAULT_MODEL, modelSettings, type ClaudeModel } from "./model-settings.js";
+import { SEARCH_MODEL, modelSettings, type ClaudeModel } from "./model-settings.js";
 
 export const MAX_LISTINGS = 8;
 const MAX_SEARCHES = 5;
@@ -162,7 +162,7 @@ export async function findListings(
   region: SearchRegion,
   userId?: string,
   tool: WebSearchTool = "web_search_20250305",
-  model: ClaudeModel = DEFAULT_MODEL,
+  model: ClaudeModel = SEARCH_MODEL,
 ): Promise<ProductListing[]> {
   const country = SEARCH_REGIONS.find((r) => r.code === region)?.name ?? region;
   const client = getClient();

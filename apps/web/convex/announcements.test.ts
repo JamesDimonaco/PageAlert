@@ -5,7 +5,7 @@ import schema from "./schema";
 import betterAuthSchema from "./betterAuth/schema";
 import { api, components, internal } from "./_generated/api";
 import { authComponent } from "./betterAuth/auth";
-import { ANNOUNCEMENT_BATCH_SIZE, MAX_SEND_LIMIT } from "./announcements";
+import { ANNOUNCEMENT_BATCH_SIZE, MAX_SEND_LIMIT, freePlan6h } from "./announcements";
 import { verifyUnsubscribeToken } from "./unsubscribe";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -314,40 +314,59 @@ describe("Find a product, split by whether someone has made a monitor", () => {
   });
 });
 
-describe("Black Friday offer", () => {
-  const BF = "black-friday-2026-11";
+// Free moved from hourly checks to every 6 hours. This is the notice.
+describe("Free plan moving to 6-hourly checks", () => {
+  const FREE_6H = "free-plan-6h-2026-12";
 
-  it("goes only to people on Free, so nobody paying or on a live grant is offered a discount", async () => {
-    const t = harness();
-    await seedUser(t, "free@example.com");
-    const lapsed = await seedUser(t, "lapsed@example.com");
-    const paying = await seedUser(t, "paying@example.com");
-    const granted = await seedUser(t, "granted@example.com");
+  async function seedPlans(t: T) {
+    const people = ["free", "lapsed", "trial", "pass", "paying"].map((name) => `${name}@example.com`);
+    const [free, lapsed, trial, pass, paying] = await Promise.all(people.map((email) => seedUser(t, email)));
     await t.run(async (ctx) => {
       await ctx.db.insert("userTiers", { userId: lapsed, tier: "pro", grantUntil: Date.now() - 1000, grantSource: "admin", updatedAt: NOW });
+      await ctx.db.insert("userTiers", { userId: trial, tier: "pro", grantUntil: Date.now() + DAY, grantSource: "admin", updatedAt: NOW });
+      await ctx.db.insert("userTiers", { userId: pass, tier: "sprint", grantUntil: Date.now() + DAY, grantSource: "pass", updatedAt: NOW });
       await ctx.db.insert("userTiers", { userId: paying, tier: "pro", polarSubscriptionId: "sub_1", updatedAt: NOW });
-      await ctx.db.insert("userTiers", { userId: granted, tier: "pro", grantUntil: Date.now() + DAY, grantSource: "admin", updatedAt: NOW });
     });
+    const users = [free, lapsed, trial, pass, paying].map((userId, i) => ({ userId, email: people[i] }));
+    return { users, free };
+  }
 
-    // Signed up yesterday: the offer ends in days, so new sign-ups get it too, onboarding or not.
-    await seedUser(t, "new@example.com", true, Date.now() - DAY);
+  it("goes only to people on Free, so nobody on a trial, a pass or a subscription is told their checks got slower", async () => {
+    const t = harness();
+    const { users } = await seedPlans(t);
 
-    expect(await t.action(internal.announcements.send, { key: BF })).toMatchObject({ wouldSend: 3 });
-    await t.action(internal.announcements.send, { key: BF, dryRun: false });
-    expect(sentPayloads().map((p) => p.to[0]).sort()).toEqual(["free@example.com", "lapsed@example.com", "new@example.com"]);
+    expect(await t.query(internal.announcements.countEligible, { key: FREE_6H, users })).toMatchObject({ wouldSend: 2 });
+    const claimed = await t.mutation(internal.announcements.claim, { key: FREE_6H, users });
+    expect(claimed.map((u) => u.email).sort()).toEqual(["free@example.com", "lapsed@example.com"]);
   });
 
-  it("names the code and the deadline that match the Polar discount", async () => {
+  it("judges the plan when it sends, so someone who bought a pass after the dry run is left out", async () => {
     const t = harness();
-    await seedUser(t, "free@example.com");
+    const { users, free } = await seedPlans(t);
+    expect(await t.query(internal.announcements.countEligible, { key: FREE_6H, users })).toMatchObject({ wouldSend: 2 });
 
-    await t.action(internal.announcements.send, { key: BF, dryRun: false });
+    await t.mutation(internal.tiers.grantPass, { userId: free, tier: "sprint", days: 30, orderId: "order_1" });
 
-    const [p] = sentPayloads();
-    for (const body of [p.html, p.text]) {
-      expect(body).toContain("BLACKFRIDAY50");
-      expect(body).toContain("30 November");
+    const claimed = await t.mutation(internal.announcements.claim, { key: FREE_6H, users });
+    expect(claimed.map((u) => u.email)).toEqual(["lapsed@example.com"]);
+  });
+
+  it("says checks are now 6-hourly, points at the plans, and carries no em dash or founder name", () => {
+    const { subject, render } = freePlan6h;
+    const { html, text } = render("https://example.convex.site/unsubscribe?u=1");
+
+    expect(subject).toContain("6 hours");
+    for (const body of [html, text]) {
+      expect(body).toContain("Hello,");
+      expect(body).toContain("now check every 6 hours instead of every hour");
+      expect(body).toContain("Sprint");
+      expect(body).toContain("Pro");
+      expect(body).toContain("https://pagealert.io/pricing");
+      expect(body).not.toContain("\u2014");
+      expect(body).not.toContain("James");
     }
+    expect(html).toContain("Cheers,<br>PageAlert");
+    expect(text).toContain("Cheers,\nPageAlert");
   });
 });
 

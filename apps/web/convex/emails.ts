@@ -1,4 +1,5 @@
 import { v, type Infer } from "convex/values";
+import { formatMinorUnits, toMinorUnits } from "@prowl/shared";
 import { internalAction, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { MATCH_CONFIDENCE_LABEL, MATCH_SCORE_THRESHOLD, esc, matchConfidence } from "./shared";
@@ -121,6 +122,15 @@ async function send(
   return true;
 }
 
+/** " — £1,449.00", or the bare number when the shop's currency is unknown: a wrong symbol is a wrong price. */
+function priceText(match: Record<string, unknown>): string {
+  const amount = match.price == null ? NaN : Number(match.price);
+  if (!Number.isFinite(amount)) return "";
+  const currency = typeof match.currency === "string" ? match.currency.toUpperCase() : "";
+  const minor = toMinorUnits(amount, currency);
+  return ` — ${(minor !== null && formatMinorUnits(minor, currency)) || amount.toLocaleString("en-US")}`;
+}
+
 /** Send a match alert email */
 export const sendMatchAlert = internalAction({
   args: {
@@ -139,7 +149,7 @@ export const sendMatchAlert = internalAction({
   handler: async (ctx, args) => {
     const safeName = esc(args.monitorName);
     const sprintUrl = `${APP_URL}/dashboard/settings?tab=billing&from=match_email`;
-    const sprintPitch = "Free checks every hour, and restocks can sell out in minutes. A $4 Sprint pass checks every 15 minutes for 30 days, with no subscription.";
+    const sprintPitch = "Free checks every 6 hours, and restocks can sell out in minutes. A $4 Sprint pass checks every 15 minutes for 30 days, with no subscription.";
     const safeHost = esc(safeHostname(args.url));
 
     // Use the first matched item's URL if available, otherwise fall back to the monitor URL
@@ -150,7 +160,7 @@ export const sendMatchAlert = internalAction({
       .slice(0, 5)
       .map((m: Record<string, unknown>) => {
         const title = esc(String(m.title ?? m.name ?? "Item"));
-        const price = m.price != null ? ` — $${esc(Number(m.price).toLocaleString())}` : "";
+        const price = esc(priceText(m));
         const score = typeof m.matchScore === "number" ? confidenceNote(m.matchScore) : "";
         const reason = typeof m.matchReason === "string" && m.matchReason
           ? `<div style="color:#666;font-size:12px;margin-top:2px">${esc(m.matchReason)}</div>`
@@ -202,7 +212,7 @@ export const sendMatchAlert = internalAction({
     const plainMatches = args.matches
       .slice(0, 5)
       .map((m: Record<string, unknown>) => {
-        const price = m.price != null ? ` — $${Number(m.price)}` : "";
+        const price = priceText(m);
         const band = typeof m.matchScore === "number" ? ` [${MATCH_CONFIDENCE_LABEL[matchConfidence(m.matchScore)]}]` : "";
         return `• ${String(m.title ?? m.name ?? "Item")}${price}${band}`;
       })
@@ -462,67 +472,6 @@ export const sendMonitorStoppedAlert = internalAction({
       html,
       text: `Checks stopped — ${args.monitorName}\n\nWe've stopped checking ${safeHostname(args.url)}. ${args.reason}\n\nYou won't get any more alerts for this monitor until you start it again.\n\nRetry: ${monitorHref}${textNudge}`,
       kind: "monitor-stopped",
-      monitorId: args.monitorId,
-    });
-  },
-});
-
-/** Send scan complete email to anonymous user who gave their email */
-export const sendAnonymousScanComplete = internalAction({
-  args: {
-    to: v.string(),
-    monitorName: v.string(),
-    monitorId: v.string(),
-    url: v.string(),
-    matchCount: v.number(),
-    totalItems: v.number(),
-  },
-  handler: async (ctx, args) => {
-    const html = `
-<!DOCTYPE html>
-<html>
-<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
-<body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
-  <div style="max-width:560px;margin:0 auto;padding:40px 20px">
-    <div style="background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.1)">
-      <div style="background:#3b82f6;padding:24px 32px">
-        <h1 style="margin:0;color:#fff;font-size:20px;font-weight:600">Your scan is ready!</h1>
-      </div>
-      <div style="padding:32px">
-        <p style="margin:0 0 16px;color:#333;font-size:16px">
-          We scanned <strong>${esc(args.monitorName)}</strong> and found <strong>${args.totalItems} items</strong>${args.matchCount > 0 ? ` with <strong>${args.matchCount} matches</strong>` : ""}.
-        </p>
-        <a href="${APP_URL}/try/${args.monitorId}" style="display:inline-block;background:#3b82f6;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px">
-          View Results
-        </a>
-        <p style="margin:24px 0 0;color:#666;font-size:14px">
-          We'll check this page every 24 hours and email you when new matches appear.
-        </p>
-        <div style="margin-top:24px;padding-top:24px;border-top:1px solid #eee">
-          <p style="margin:0;color:#666;font-size:14px">
-            Want faster checks and more monitors?
-          </p>
-          <a href="${APP_URL}/login" style="display:inline-block;margin-top:12px;background:#f4f4f5;color:#333;padding:10px 20px;border-radius:8px;text-decoration:none;font-weight:500;font-size:13px;border:1px solid #ddd">
-            Create a free account
-          </a>
-        </div>
-      </div>
-      <div style="padding:16px 32px;background:#f9fafb;border-top:1px solid #eee">
-        <p style="margin:0;color:#999;font-size:12px">
-          PageAlert — AI-powered website monitoring. <a href="${APP_URL}" style="color:#999">pagealert.io</a>
-        </p>
-      </div>
-    </div>
-  </div>
-</body>
-</html>`;
-
-    await send(ctx, {
-      to: args.to,
-      subject: `PageAlert — Your scan of ${args.monitorName} is ready`,
-      html,
-      text: `Your scan is ready!\n\nWe found ${args.totalItems} items${args.matchCount > 0 ? ` with ${args.matchCount} matches` : ""} on ${args.monitorName}.\n\nView results: ${APP_URL}/try/${args.monitorId}\n\nWe'll check every 24 hours and email you when new matches appear.\n\nCreate a free account for more: ${APP_URL}/login`,
-      kind: "anonymous-scan",
       monitorId: args.monitorId,
     });
   },

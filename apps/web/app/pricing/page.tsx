@@ -4,7 +4,6 @@ import { buttonVariants } from "@/components/ui/button";
 import { Radar, Check, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { PLANS, buildOffersJsonLd } from "@/lib/plans";
-import { BlackFridayBanner } from "@/components/prowl/black-friday-banner";
 
 const pricingJsonLd = {
   "@context": "https://schema.org",
@@ -22,7 +21,6 @@ const pricingJsonLd = {
 export default function PricingPage() {
   return (
     <div className="min-h-screen bg-background">
-      <BlackFridayBanner href="/login" />
       <header className="sticky top-0 z-50 border-b border-border/40 bg-background/80 backdrop-blur-xl">
         <div className="mx-auto flex h-16 max-w-7xl items-center justify-between px-4 sm:px-6">
           <Link href="/" className="flex items-center gap-3">
@@ -35,7 +33,7 @@ export default function PricingPage() {
             <Link href="/login" className={buttonVariants({ variant: "ghost", size: "sm" })}>
               Sign in
             </Link>
-            <Link href="/login" className={buttonVariants({ size: "sm", className: "gap-2" })}>
+            <Link href="/login?mode=signup" className={buttonVariants({ size: "sm", className: "gap-2" })}>
               Get started
               <ArrowRight className="h-4 w-4 hidden sm:inline" />
             </Link>
@@ -96,7 +94,7 @@ export default function PricingPage() {
                 ))}
               </ul>
               <Link
-                href="/login"
+                href="/login?mode=signup"
                 className={buttonVariants({
                   variant: plan.popular ? "default" : "outline",
                   className: `w-full mt-8 ${plan.popular ? "shadow-md shadow-primary/20" : ""}`,
@@ -110,7 +108,13 @@ export default function PricingPage() {
 
         <div className="mt-16 text-center">
           <p className="text-sm text-muted-foreground">
-            All plans include AI-powered extraction, change detection, and email alerts.
+            All plans include AI-powered extraction, change detection, email alerts, and MCP access for AI assistants.
+            <br />
+            Weighing up other tools?{" "}
+            <Link href="/vs" className="text-primary underline underline-offset-2">
+              See how PageAlert compares
+            </Link>
+            .
             <br />
             Need something custom?{" "}
             <a href="mailto:dimonaco.james@gmail.com" className="text-primary underline underline-offset-2">
@@ -128,6 +132,8 @@ export default function PricingPage() {
               PageAlert
             </div>
             <nav className="flex flex-wrap items-center gap-6 text-xs text-muted-foreground">
+              <Link href="/pc-parts" className="hover:text-foreground transition-colors">PC parts</Link>
+              <Link href="/vs" className="hover:text-foreground transition-colors">Compare</Link>
               <Link href="/changelog" className="hover:text-foreground transition-colors">Changelog</Link>
               <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>
               <Link href="/terms" className="hover:text-foreground transition-colors">Terms of Service</Link>

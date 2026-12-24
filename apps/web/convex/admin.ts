@@ -19,11 +19,14 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { components, internal } from "./_generated/api";
-import { authComponent } from "./betterAuth/auth";
-import { deleteAllUserData, deleteAuthIdentity } from "./account";
+import type { Doc, Id } from "./_generated/dataModel";
+import { authComponent, SPRINT_DAYS } from "./betterAuth/auth";
+import { deleteAllUserData, deleteAuthIdentity, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS } from "./account";
 import { APP_URL, HELLO_FROM_EMAIL, RESEND_TIMEOUT, textToHtmlParagraphs } from "./emails";
 import { effectiveTier, TIER_RANK, type Tier } from "./tiers";
-import { clampInterval } from "./monitors";
+import { clampInterval, getUserTier } from "./monitors";
+import type { CheckInterval } from "./schema";
+import { effectiveIntervalMs } from "./shared";
 
 const HOUR = 60 * 60 * 1000;
 
@@ -165,6 +168,22 @@ export async function reserveFallback(ctx: MutationCtx, escalation: boolean): Pr
 }
 
 /**
+ * Hands back a reservation for a check that made no fallback call: the
+ * scraper faulted before it fetched anything.
+ */
+export const releaseFallbackCall = internalMutation({
+  args: { escalation: v.boolean() },
+  handler: async (ctx, { escalation }) => {
+    const now = new Date().toISOString();
+    const names = [`fallback:calls:${now.slice(0, 7)}`, ...(escalation ? [`fallback:escalations:${now.slice(0, 13)}`] : [])];
+    for (const name of names) {
+      const row = await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", name)).unique();
+      if (row && row.value > 0) await ctx.db.patch(row._id, { value: row.value - 1 });
+    }
+  },
+});
+
+/**
  * True once the scraper has failed two consecutive health polls. One blip must
  * not disable proxy escalation fleet-wide, and recordScraperHealth sets
  * DOWN_SINCE on the very first failure.
@@ -279,13 +298,320 @@ async function slowMonitorsTo(ctx: MutationCtx, userId: string, tier: Tier, now:
     .collect();
   let slowed = 0;
   for (const m of monitors) {
-    const allowed = clampInterval(m.checkInterval, tier);
-    if (allowed === m.checkInterval) continue;
-    await ctx.db.patch(m._id, { checkInterval: allowed, updatedAt: now });
+    const patch = slowPatch(m, tier, now);
+    if (!patch) continue;
+    await ctx.db.patch(m._id, patch);
     slowed++;
   }
+  await paceGroups(ctx, userId, (g) => slowPatch(g, tier, now));
   return slowed;
 }
+
+type Paced = { checkInterval: CheckInterval; slowedFrom?: CheckInterval };
+type PacePatch = { checkInterval: CheckInterval; slowedFrom: CheckInterval | undefined; updatedAt: number };
+
+/**
+ * Holds a monitor or product to the tier's fastest pace, or null if it fits.
+ * slowedFrom keeps the pace the owner chose, for restoreMonitors. A row
+ * slowed twice keeps the first: the second only sees the in-between pace.
+ */
+function slowPatch(row: Paced, tier: Tier, now: number): PacePatch | null {
+  const allowed = clampInterval(row.checkInterval, tier);
+  if (allowed === row.checkInterval) return null;
+  return { checkInterval: allowed, slowedFrom: row.slowedFrom ?? row.checkInterval, updatedAt: now };
+}
+
+/**
+ * Moves a slowed row back toward the pace its owner chose, as far as the tier
+ * allows, or null if it can move no further. slowedFrom stays until the whole
+ * pace is back, so a later rise can finish the job.
+ */
+function restorePatch(row: Paced, tier: Tier, now: number): PacePatch | null {
+  if (!row.slowedFrom) return null;
+  const allowed = clampInterval(row.slowedFrom, tier);
+  if (allowed === row.checkInterval) return null;
+  return { checkInterval: allowed, slowedFrom: allowed === row.slowedFrom ? undefined : row.slowedFrom, updatedAt: now };
+}
+
+/** A product keeps its own copy of its monitors' interval, so it moves with them. */
+async function paceGroups(
+  ctx: MutationCtx,
+  userId: string,
+  patchFor: (g: Paced) => PacePatch | null,
+): Promise<void> {
+  const groups = await ctx.db
+    .query("monitorGroups")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .collect();
+  for (const g of groups) {
+    const patch = patchFor(g);
+    if (patch) await ctx.db.patch(g._id, patch);
+  }
+}
+
+/**
+ * slowMonitorsTo for the tier changes Polar drives, queued instead of called.
+ * Run inside the tier change, an account with more monitors than one
+ * transaction may read would fail the change itself: a revoke that cannot
+ * land leaves the plan on for ever, and Polar's retries fail the same way.
+ *
+ * Reads the plan when it runs instead of taking one, so a customer who has
+ * bought again before a round runs keeps the pace they now pay for.
+ */
+export const slowMonitors = internalMutation({
+  args: { userId: v.string(), cursor: v.optional(v.string()) },
+  handler: async (ctx, { userId, cursor }) => {
+    const next = await paceOwnerPage(ctx, userId, cursor, "slow");
+    if (next !== null) await ctx.scheduler.runAfter(0, internal.admin.slowMonitors, { userId, cursor: next });
+  },
+});
+
+/**
+ * The way back from slowMonitors, for every change that raises a plan. Queued
+ * and paged for the same reasons, and it reads the plan when it runs, so a
+ * refund that lands first restores nothing.
+ */
+export const restoreMonitors = internalMutation({
+  args: { userId: v.string(), cursor: v.optional(v.string()) },
+  handler: async (ctx, { userId, cursor }) => {
+    const next = await paceOwnerPage(ctx, userId, cursor, "restore");
+    if (next !== null) await ctx.scheduler.runAfter(0, internal.admin.restoreMonitors, { userId, cursor: next });
+  },
+});
+
+/**
+ * One page of an owner's monitors, slowed or restored to the plan they hold
+ * now, with their products on the first page. Returns the next page's
+ * cursor, or null when done.
+ */
+async function paceOwnerPage(
+  ctx: MutationCtx,
+  userId: string,
+  cursor: string | undefined,
+  direction: "slow" | "restore",
+): Promise<string | null> {
+  const now = Date.now();
+  const tier = await getUserTier(ctx, userId);
+  const patchFor = direction === "slow" ? slowPatch : restorePatch;
+  if (cursor === undefined) await paceGroups(ctx, userId, (g) => patchFor(g, tier, now));
+  const { page, isDone, continueCursor } = await ctx.db
+    .query("monitors")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .paginate({ numItems: SWEEP_BUDGET_ROWS, cursor: cursor ?? null, maximumBytesRead: SWEEP_BUDGET_BYTES });
+  for (const m of page) {
+    const patch = patchFor(m, tier, now);
+    if (!patch) continue;
+    // A restored pace starts now, not after the wait booked at the slow one.
+    // A paused, parked or failing monitor keeps the schedule it has.
+    const sooner =
+      direction === "restore" && m.status === "active" && m.nextCheckAt !== undefined
+        ? {
+            nextCheckAt: Math.min(
+              m.nextCheckAt,
+              now + effectiveIntervalMs({ checkInterval: patch.checkInterval, proxyPreferred: m.proxyPreferred }),
+            ),
+          }
+        : {};
+    await ctx.db.patch(m._id, { ...patch, ...sooner });
+  }
+  return isDone ? null : continueCursor;
+}
+
+/** Queues restoreMonitors when a change moves a user's plan up. */
+export async function restoreIfRaised(ctx: MutationCtx, userId: string, before: Tier, after: Tier): Promise<void> {
+  if (TIER_RANK[after] > TIER_RANK[before]) await ctx.scheduler.runAfter(0, internal.admin.restoreMonitors, { userId });
+}
+
+// ---- One-off: Free moved from hourly checks to every 6 hours ----
+
+/**
+ * One page of slowFreeMonitors' search: the owner of each monitor on the page
+ * that is faster than Free allows, where that owner is on Free right now.
+ * An owner appears once per such monitor.
+ */
+export const fastFreeMonitorOwners = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()) },
+  handler: async (ctx, { cursor }) => {
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("monitors")
+      .paginate({ numItems: SWEEP_BUDGET_ROWS, cursor, maximumBytesRead: SWEEP_BUDGET_BYTES });
+    const owners: string[] = [];
+    for (const m of page) {
+      if (clampInterval(m.checkInterval, "free") === m.checkInterval) continue;
+      if ((await getUserTier(ctx, m.userId)) === "free") owners.push(m.userId);
+    }
+    return { owners, isDone, continueCursor };
+  },
+});
+
+/**
+ * Limits are checked only when a monitor is written, so the free monitors
+ * already on hourly checks kept that pace when the plan lost it. This moves
+ * them, and the products they belong to, to 6 hours. Paused ones move too. A trial, a bought pass and a
+ * subscription are not Free, and keep the pace they have.
+ *
+ * A dry run unless dryRun is false. Both report what the search found:
+ *   npx convex run --prod admin:slowFreeMonitors '{}'
+ *   npx convex run --prod admin:slowFreeMonitors '{"dryRun":false}'
+ */
+export const slowFreeMonitors = internalAction({
+  args: { dryRun: v.optional(v.boolean()) },
+  handler: async (ctx, args): Promise<{ dryRun: boolean; users: number; monitors: number }> => {
+    const dryRun = args.dryRun ?? true;
+    const users = new Set<string>();
+    let monitors = 0;
+    let cursor: string | null = null;
+    for (;;) {
+      const page: { owners: string[]; isDone: boolean; continueCursor: string } = await ctx.runQuery(
+        internal.admin.fastFreeMonitorOwners,
+        { cursor }
+      );
+      monitors += page.owners.length;
+      for (const userId of page.owners) users.add(userId);
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    if (!dryRun) {
+      // slowMonitors reads the plan again, so someone who has paid since the search keeps their pace.
+      for (const userId of users) await ctx.runMutation(internal.admin.slowMonitors, { userId });
+    }
+    console.log("[admin] slowFreeMonitors", { dryRun, users: users.size, monitors });
+    return { dryRun, users: users.size, monitors };
+  },
+});
+
+// ---- One-off: what the move to 6-hourly Free slowed monitors from ----
+
+/** How far before the move a monitor's checks show its old pace. */
+const MOVE_LOOKBACK_MS = 6 * HOUR;
+/** Successful checks in that window that mark a monitor as hourly. Hourly passes about six; 6-hourly, one. */
+const HOURLY_CHECKS = 3;
+
+/**
+ * One page of backfillSlowedFrom's search. slowFreeMonitors ran before
+ * slowedFrom existed, so the monitors it moved don't say where from. Every
+ * one was hourly: Free offered 1h, 6h and 24h, and lapsed plans had already
+ * been clamped to 1h. A monitor qualifies when it is at 6 hours with no
+ * slowedFrom, and either was checked hourly just before the move or still
+ * carries the move's write time (paused ones run no checks). Every check
+ * rewrites updatedAt, so the write time alone finds few.
+ *
+ * Its owner must be on Free or have bought a plan since. Otherwise a paying
+ * owner who moved an hourly monitor to 6 hours themselves would match.
+ */
+export const movedToSixHoursPage = internalQuery({
+  args: { cursor: v.union(v.string(), v.null()), from: v.number(), to: v.number() },
+  handler: async (ctx, { cursor, from, to }) => {
+    // Small pages: each owner's check logs are read too, once per page.
+    const { page, isDone, continueCursor } = await ctx.db
+      .query("monitors")
+      .paginate({ numItems: 100, cursor, maximumBytesRead: SWEEP_BUDGET_BYTES });
+    const owners = new Map<string, { eligible: boolean; checks?: Map<string, number> }>();
+    const moved: { monitorId: Id<"monitors">; userId: string }[] = [];
+    for (const m of page) {
+      if (m.checkInterval !== "6h" || m.slowedFrom !== undefined) continue;
+      let owner = owners.get(m.userId);
+      if (!owner) {
+        const row = await ctx.db
+          .query("userTiers")
+          .withIndex("by_userId", (q) => q.eq("userId", m.userId))
+          .unique();
+        owner = { eligible: effectiveTier(row) === "free" || boughtSince(row, from) };
+        owners.set(m.userId, owner);
+      }
+      if (!owner.eligible) continue;
+      if (!(m.updatedAt >= from && m.updatedAt <= to)) {
+        owner.checks ??= await checksBefore(ctx, m.userId, from);
+        if ((owner.checks.get(m._id) ?? 0) < HOURLY_CHECKS) continue;
+      }
+      moved.push({ monitorId: m._id, userId: m.userId });
+    }
+    return { moved, isDone, continueCursor };
+  },
+});
+
+/**
+ * A plan bought at or after `from`. Read from the row, because updatedAt also
+ * moves on texts and cancellations. A trial granted since is not counted.
+ */
+function boughtSince(row: Doc<"userTiers"> | null, from: number): boolean {
+  if (!row) return false;
+  if ((row.subscriptionModifiedAt ?? 0) >= from) return true;
+  return row.grantSource === "pass" && (row.grantUntil ?? 0) >= from + SPRINT_DAYS * DAY_MS;
+}
+
+/** Successful checks per monitor, from one owner's logs in the lookback before the move. */
+async function checksBefore(ctx: QueryCtx, userId: string, from: number): Promise<Map<string, number>> {
+  const checks = new Map<string, number>();
+  const logs = ctx.db
+    .query("scrapeLogs")
+    .withIndex("by_userId_createdAt", (q) =>
+      q.eq("userId", userId).gte("createdAt", from - MOVE_LOOKBACK_MS).lt("createdAt", from),
+    );
+  for await (const log of logs) {
+    if (log.monitorId && log.status === "success") checks.set(log.monitorId, (checks.get(log.monitorId) ?? 0) + 1);
+  }
+  return checks;
+}
+
+/**
+ * Marks each monitor, and its product, as slowed from hourly, then queues a
+ * restore for its owner, so someone who has bought since the move gets their
+ * pace back now. Rows already marked, or no longer at 6 hours, are skipped.
+ */
+export const markSlowedFromHourly = internalMutation({
+  args: { monitorIds: v.array(v.id("monitors")) },
+  handler: async (ctx, { monitorIds }) => {
+    const users = new Set<string>();
+    for (const id of monitorIds) {
+      const m = await ctx.db.get(id);
+      if (!m || m.checkInterval !== "6h" || m.slowedFrom !== undefined) continue;
+      await ctx.db.patch(id, { slowedFrom: "1h" });
+      users.add(m.userId);
+      const group = m.groupId && (await ctx.db.get(m.groupId));
+      if (group && group.checkInterval === "6h" && group.slowedFrom === undefined) {
+        await ctx.db.patch(group._id, { slowedFrom: "1h" });
+      }
+    }
+    for (const userId of users) await ctx.scheduler.runAfter(0, internal.admin.restoreMonitors, { userId });
+  },
+});
+
+/**
+ * Gives the monitors slowFreeMonitors moved the slowedFrom it could not, so a
+ * plan rise restores them. from and to bound the move's run: the first and
+ * last admin:slowMonitors call in the prod logs.
+ *
+ * A dry run unless dryRun is false. Both report what the search found:
+ *   npx convex run --prod admin:backfillSlowedFrom '{"from":<ms>,"to":<ms>}'
+ *   npx convex run --prod admin:backfillSlowedFrom '{"from":<ms>,"to":<ms>,"dryRun":false}'
+ */
+export const backfillSlowedFrom = internalAction({
+  args: { from: v.number(), to: v.number(), dryRun: v.optional(v.boolean()) },
+  handler: async (ctx, { from, to, ...args }): Promise<{ dryRun: boolean; users: number; monitors: number }> => {
+    const dryRun = args.dryRun ?? true;
+    const monitorIds: Id<"monitors">[] = [];
+    const users = new Set<string>();
+    let cursor: string | null = null;
+    for (;;) {
+      const page: { moved: { monitorId: Id<"monitors">; userId: string }[]; isDone: boolean; continueCursor: string } =
+        await ctx.runQuery(internal.admin.movedToSixHoursPage, { cursor, from, to });
+      for (const m of page.moved) {
+        monitorIds.push(m.monitorId);
+        users.add(m.userId);
+      }
+      if (page.isDone) break;
+      cursor = page.continueCursor;
+    }
+    if (!dryRun) {
+      for (let i = 0; i < monitorIds.length; i += 100) {
+        await ctx.runMutation(internal.admin.markSlowedFromHourly, { monitorIds: monitorIds.slice(i, i + 100) });
+      }
+    }
+    console.log("[admin] backfillSlowedFrom", { dryRun, users: users.size, monitors: monitorIds.length });
+    return { dryRun, users: users.size, monitors: monitorIds.length };
+  },
+});
 
 // ---- One-off: clear the retired priceAlerts field ----
 
@@ -748,9 +1074,12 @@ async function applyTrial(
           periodEnd: undefined,
           updatedAt: now,
         });
+        // A lapsed higher grant the sweep has not reached: live again, it never will.
+        if (TIER_RANK[tier] < TIER_RANK[existing.tier]) await slowMonitorsTo(ctx, userId, tier, now);
       } else {
         await ctx.db.insert("userTiers", { userId, tier: args.tier, grantUntil, grantSource: "admin" as const, updatedAt: now });
       }
+      await restoreIfRaised(ctx, userId, effectiveTier(existing, now), tier);
       granted++;
     }
     return { granted, skippedPaying };
@@ -809,6 +1138,7 @@ export const updateTrial = mutation({
     }
     await ctx.db.patch(row._id, { tier, grantUntil, grantSource: "admin", updatedAt: now });
     await slowMonitorsTo(ctx, userId, tier, now);
+    await restoreIfRaised(ctx, userId, row.tier, tier);
     return null;
   },
 });
