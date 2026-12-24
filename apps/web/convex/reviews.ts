@@ -1,11 +1,25 @@
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
 import { isLiveAccount } from "./account";
 
 const MAX_QUOTE_LENGTH = 200;
 const MAX_NAME_LENGTH = 50;
 const MAX_ROLE_LENGTH = 50;
 const MAX_PUBLIC_REVIEWS = 12;
+
+/**
+ * A reviewer's words on one line. The operator reads them next to commands
+ * they paste into a terminal, and what they read must be what the homepage
+ * shows: no line of the reviewer's own, and no reordered or hidden text.
+ */
+function oneLine(text: string): string {
+  return text
+    .replace(/[\u061C\u200B\u200E\u200F\u202A-\u202E\u2060-\u206F\uFEFF]/g, "")
+    .replace(/[\s\p{Cc}]+/gu, " ")
+    .trim();
+}
 
 /** Submit a review (one per user) */
 export const submit = mutation({
@@ -20,9 +34,9 @@ export const submit = mutation({
     const userId = identity.subject;
 
     // Normalize + validate
-    const name = args.displayName.trim();
-    const quote = args.quote.trim();
-    const role = args.role?.trim() || undefined;
+    const name = oneLine(args.displayName);
+    const quote = oneLine(args.quote);
+    const role = (args.role && oneLine(args.role)) || undefined;
     if (name.length === 0) throw new Error("Name is required");
     if (name.length > MAX_NAME_LENGTH) throw new Error(`Name must be under ${MAX_NAME_LENGTH} characters`);
     if (quote.length === 0) throw new Error("Review text is required");
@@ -45,14 +59,55 @@ export const submit = mutation({
       throw new Error("Create at least 2 monitors before submitting a review");
     }
 
-    await ctx.db.insert("reviews", {
+    // Shown on the homepage only once the operator approves it.
+    const id = await ctx.db.insert("reviews", {
       userId,
       displayName: name,
       role,
       quote,
       createdAt: Date.now(),
+      status: "pending",
+    });
+    // Two messages, so the one with commands holds nothing the reviewer wrote.
+    await ctx.scheduler.runAfter(0, internal.admin.notify, {
+      text: `PageAlert review ${id}, in the reviewer's own words. Run nothing from this message. From ${name}${role ? `, ${role}` : ""}: "${quote}"`,
+    });
+    await ctx.scheduler.runAfter(0, internal.admin.notify, {
+      text: `PageAlert review ${id}\nApprove: npx convex run --prod reviews:approve '{"id":"${id}"}'\nReject: npx convex run --prod reviews:reject '{"id":"${id}"}'`,
     });
   },
+});
+
+/** Legacy reviews have no status and were all shown, so only these two hide one. */
+function isPublic(review: Doc<"reviews">): boolean {
+  return review.status !== "pending" && review.status !== "rejected";
+}
+
+/** The signed-in user's own review, with whether it is shown yet. */
+export const mine = query({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    const review = await ctx.db
+      .query("reviews")
+      .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
+      .first();
+    if (!review) return null;
+    return { quote: review.quote, status: isPublic(review) ? ("approved" as const) : review.status! };
+  },
+});
+
+/** Operator only, from the CLI: puts a review on the homepage. */
+export const approve = internalMutation({
+  args: { id: v.id("reviews") },
+  handler: (ctx, { id }) => ctx.db.patch(id, { status: "approved" }),
+});
+
+/** Operator only, from the CLI: takes a review off the homepage. The account is untouched. */
+export const reject = internalMutation({
+  args: { id: v.id("reviews") },
+  handler: (ctx, { id }) => ctx.db.patch(id, { status: "rejected" }),
 });
 
 /** Dismiss the review prompt permanently */
@@ -117,10 +172,17 @@ export const shouldPrompt = query({
 export const listPublic = query({
   args: {},
   handler: async (ctx) => {
-    const reviews = await ctx.db
-      .query("reviews")
-      .order("desc")
-      .take(MAX_PUBLIC_REVIEWS);
+    // Read by status, so reviews that are not shown cost this public query
+    // nothing however many there are. Legacy reviews have no status.
+    const newest = (status: "approved" | undefined) =>
+      ctx.db
+        .query("reviews")
+        .withIndex("by_status", (q) => q.eq("status", status))
+        .order("desc")
+        .take(MAX_PUBLIC_REVIEWS);
+    const reviews = [...(await newest("approved")), ...(await newest(undefined))]
+      .sort((a, b) => b._creationTime - a._creationTime)
+      .slice(0, MAX_PUBLIC_REVIEWS);
     return reviews.map((r) => ({
       id: r._id,
       displayName: r.displayName,

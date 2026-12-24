@@ -5,7 +5,7 @@ import schema from "./schema";
 import { api, components, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
 import crons from "./crons";
-import { MAX_NEVER_SUCCEEDED_RETRIES, MAX_PROXY_BLOCKS, MAX_RETRIES } from "./shared";
+import { FIRST_PRODUCT_READ_DELAY_MS, MAX_NEVER_SUCCEEDED_RETRIES, MAX_PROXY_BLOCKS, MAX_RETRIES } from "./shared";
 
 const modules = import.meta.glob("./**/*.*s");
 const betterAuthModules = import.meta.glob("./betterAuth/**/*.*s");
@@ -88,12 +88,30 @@ test("no proxy claim once the first scan has finished", async () => {
 });
 
 // The Sprint pass is sold on speed: 15-minute checks for 30 days. Max alone
-// gets 5 minutes, and Free stays hourly.
+// gets 5 minutes.
 test("a Sprint pass checks every 15 minutes at fastest", async () => {
   const { clampInterval } = await import("./monitors");
   expect(clampInterval("15m", "sprint")).toBe("15m");
   expect(clampInterval("5m", "sprint")).toBe("15m");
-  expect(clampInterval("15m", "free")).toBe("1h");
+});
+
+// An hourly free monitor is 24 checks a day that nobody pays for. Free was
+// moved off hourly checks to cut hosting cost, and the paid plans kept theirs.
+test("the free plan checks every 6 hours at fastest, on create and on edit", async () => {
+  const { clampInterval } = await import("./monitors");
+  expect(clampInterval("1h", "free")).toBe("6h");
+  expect(clampInterval("15m", "free")).toBe("6h");
+  expect(clampInterval("6h", "free")).toBe("6h");
+  expect(clampInterval("24h", "free")).toBe("24h");
+  for (const paid of ["sprint", "pro", "max"] as const) expect(clampInterval("1h", paid)).toBe("1h");
+
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, { ...MONITOR, checkInterval: "1h" });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.checkInterval).toBe("6h");
+  await owner.mutation(api.monitors.update, { id, checkInterval: "24h" });
+  await owner.mutation(api.monitors.update, { id, checkInterval: "1h" });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.checkInterval).toBe("6h");
 });
 
 // A new URL is a new page. The old page's prices would set its 90-day range.
@@ -115,12 +133,24 @@ test("changing a monitor's URL forgets what was learned about the old page", asy
   const t = setup();
   const owner = await seedUser(t, "a@example.com");
   const id = await owner.mutation(api.monitors.create, MONITOR);
-  await t.run((ctx) => ctx.db.patch(id, { pageEntries: 40, wrongPageSince: Date.now(), proxyRescuedOnce: true }));
+  const freshReads = [{ key: "example.com/p/1", price: 1449 }];
+  await t.run((ctx) => ctx.db.patch(id, { pageEntries: 40, wrongPageSince: Date.now(), proxyRescuedOnce: true, freshReads }));
   await owner.mutation(api.monitors.update, { id, url: "https://other.example/page" });
   const monitor = await t.run((ctx) => ctx.db.get(id));
   expect(monitor?.pageEntries).toBeUndefined();
   expect(monitor?.wrongPageSince).toBeUndefined();
   expect(monitor?.proxyRescuedOnce).toBeUndefined();
+  expect(monitor?.freshReads).toEqual([]);
+});
+
+// Kept, an older check's price would cover the one the scan just read.
+test("a scan replaces what earlier checks read", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run((ctx) => ctx.db.patch(id, { status: "scanning", freshReads: [{ key: "example.com/p/1", price: 1449 }] }));
+  await owner.mutation(api.monitors.saveScanResult, { id, schema: { items: [] }, matchCount: 0 });
+  expect((await t.run((ctx) => ctx.db.get(id)))?.freshReads).toEqual([]);
 });
 
 // Pausing mid-scan used to drop the scan: saving it needs "scanning".
@@ -364,4 +394,147 @@ test("only its owner can edit, mute, blacklist or delete a monitor", async () =>
   }
 
   expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
+});
+
+async function scansUsedBy(t: ReturnType<typeof setup>) {
+  const rows = await t.run((ctx) => ctx.db.query("userTiers").collect());
+  return rows.reduce((sum, row) => sum + (row.dailyScans ?? 0), 0);
+}
+
+// The scan is spent and the monitor marked scanning in one step, on the
+// server. Marked first by the browser, a refused rescan would leave the
+// monitor "scanning" with nothing running until the stuck-scan release.
+test("a manual rescan spends one scan and marks the monitor scanning", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run((ctx) => ctx.db.patch(id, { status: "active" }));
+
+  expect(await owner.mutation(api.monitors.startRescan, { id })).toMatchObject({ success: true, remaining: 9, limit: 10 });
+
+  expect((await t.run((ctx) => ctx.db.get(id)))?.status).toBe("scanning");
+  expect(await scansUsedBy(t)).toBe(1);
+});
+
+test("a rescan refused for the day's budget leaves the monitor as it was", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run(async (ctx) => {
+    const monitor = (await ctx.db.get(id))!;
+    await ctx.db.patch(id, { status: "error", lastError: "Timed out" });
+    await ctx.db.insert("userTiers", {
+      userId: monitor.userId, tier: "free", dailyScans: 10, dailyScansDate: new Date().toISOString().slice(0, 10), updatedAt: Date.now(),
+    });
+  });
+  const before = await t.run((ctx) => ctx.db.get(id));
+
+  expect(await owner.mutation(api.monitors.startRescan, { id })).toMatchObject({ success: false, remaining: 0, limit: 10 });
+
+  expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
+});
+
+test("a rescan of someone else's monitor is refused and spends nothing", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const stranger = await seedUser(t, "b@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  const before = await t.run((ctx) => ctx.db.get(id));
+
+  await expect(stranger.mutation(api.monitors.startRescan, { id })).rejects.toThrow(/Monitor not found/);
+
+  expect(await t.run((ctx) => ctx.db.get(id))).toEqual(before);
+  expect(await scansUsedBy(t)).toBe(0);
+});
+
+test("price history is the owner's own, oldest first, in the currency read last", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const stranger = await seedUser(t, "b@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  await t.run(async (ctx) => {
+    for (const [price, currency, readAt] of [[99900, "USD", 1], [167900, "GBP", 2], [144900, "GBP", 3]] as const) {
+      await ctx.db.insert("priceReads", { monitorId: id, price, currency, readAt });
+    }
+  });
+  // A dollar reading on a pound chart would draw a fall that never happened.
+  expect(await owner.query(api.monitors.priceHistory, { monitorId: id })).toEqual({
+    currency: "GBP",
+    changes: [{ price: 167900, readAt: 2 }, { price: 144900, readAt: 3 }],
+  });
+  expect(await stranger.query(api.monitors.priceHistory, { monitorId: id })).toBeNull();
+});
+
+const CARD = { title: "RTX 5080", url: MONITOR.url, price: 1679, currency: "GBP" };
+const firstScan = async (prompt: string, items: object[] = [CARD], fields: object = {}) => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, { ...MONITOR, prompt });
+  await t.run((ctx) => ctx.db.patch(id, fields));
+  const scan = async (found: object[]) => {
+    await t.run((ctx) => ctx.db.patch(id, { status: "scanning" }));
+    await owner.mutation(api.monitors.saveScanResult, { id, schema: { items: found }, matchCount: 0 });
+  };
+  await scan(items);
+  const monitor = async () => (await t.run((ctx) => ctx.db.get(id)))!;
+  return { owner, id, monitor, scan };
+};
+const under = (amount: number) => ({ priceBelow: { amount, currency: "GBP" } });
+
+// Someone who pastes a product link and types "tell me when the price drops"
+// got a monitor with every price alert off, so no drop ever reached them.
+test("the first scan of a product page turns on the alerts the prompt asks for, and reads the price soon", async () => {
+  const { monitor } = await firstScan("tell me when the price drops");
+  const { alertOn, nextCheckAt, lastCheckedAt } = await monitor();
+  expect(alertOn).toEqual({ priceDrop: true });
+  expect(nextCheckAt! - lastCheckedAt!).toBe(FIRST_PRODUCT_READ_DELAY_MS);
+});
+
+test("a listing page gets no product alerts, which would never run there", async () => {
+  const { monitor } = await firstScan("tell me when the price drops", [
+    { ...CARD, url: "https://example.com/1" },
+    { ...CARD, url: "https://example.com/2" },
+  ]);
+  expect((await monitor()).alertOn).toBeUndefined();
+});
+
+// A first read can miss the product. The alerts must not stay off for good.
+test("a later read turns the alerts on when the first could not find the product", async () => {
+  const { owner, id, monitor, scan } = await firstScan("tell me when the price drops", []);
+  expect((await monitor()).alertOn).toBeUndefined();
+  await scan([CARD]);
+  expect((await monitor()).alertOn).toEqual({ priceDrop: true });
+
+  await owner.mutation(api.monitors.update, { id, alertOn: {} });
+  await scan([CARD]);
+  expect((await monitor()).alertOn).toEqual({});
+});
+
+// No one chose alerts on a monitor made before this, so none may start by themselves.
+test("a monitor from before keeps its alerts off after a scan or a new prompt", async () => {
+  const { owner, id, monitor, scan } = await firstScan("tell me when the price drops", [CARD], { alertsFollowPrompt: undefined });
+  await scan([CARD]);
+  await owner.mutation(api.monitors.update, { id, prompt: "RTX 5080 under £1,500" });
+  expect((await monitor()).alertOn).toBeUndefined();
+});
+
+// The old target would alert at a price they no longer want.
+test("editing the prompt moves the target it set, but not one the owner set", async () => {
+  const { owner, id, monitor } = await firstScan("RTX 5080 under £1,500");
+  const edit = async (fields: object) => {
+    await owner.mutation(api.monitors.update, { id, ...fields });
+    return (await monitor()).alertOn;
+  };
+  expect((await monitor()).alertOn).toEqual(under(150000));
+  expect(await edit({ prompt: "RTX 5080 under £1,200" })).toEqual(under(120000));
+  expect(await edit({ prompt: "any RTX 5080" })).toBeUndefined();
+  expect(await edit({ prompt: "RTX 5080 under £1,200" })).toEqual(under(120000));
+  expect(await edit({ alertOn: under(140000) })).toEqual(under(140000));
+  expect(await edit({ prompt: "RTX 5080 under £1,100" })).toEqual(under(140000));
+});
+
+test("a new page waits for its own read before the prompt sets a target", async () => {
+  const { owner, id, monitor } = await firstScan("under $1,500", [{ ...CARD, currency: "USD" }]);
+  await owner.mutation(api.monitors.update, { id, url: "https://example.com/other" });
+  expect((await monitor()).alertOn).toBeUndefined();
 });

@@ -1,89 +1,61 @@
-import { Zap, Shield, Github, Radar } from "lucide-react";
+import { Shield, Github, Radar } from "lucide-react";
 import Link from "next/link";
 import { PLANS } from "@/lib/plans";
 import { MONITOR_MODES } from "@/lib/monitor-modes";
-import { FAQ } from "@/lib/faq";
+import { FAQ, buildFaqJsonLd } from "@/lib/faq";
 import { LandingNav } from "@/components/prowl/landing-nav";
 import { HeroCTA } from "@/components/prowl/hero-cta";
 import { MonitorCountBadge } from "@/components/prowl/monitor-count-badge";
-import { ExampleResults } from "@/components/prowl/example-results";
+import { ExamplePicker } from "@/components/prowl/example-picker";
+import { ScrollStory } from "@/components/prowl/scroll-story";
 import { Testimonials } from "@/components/prowl/testimonials";
-import { BlackFridayBanner } from "@/components/prowl/black-friday-banner";
+
+// Only this page shows the FAQ, so only this page carries its FAQPage data.
+const faqJsonLd = {
+  "@context": "https://schema.org",
+  "@type": "FAQPage",
+  mainEntity: buildFaqJsonLd(),
+};
 
 export default function LandingPage() {
   return (
     <div className="flex min-h-screen flex-col">
-      <BlackFridayBanner href="/login" />
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(faqJsonLd) }} />
       {/* Nav (client — auth-aware) */}
       <LandingNav />
 
-      {/* Hero */}
       <main id="main" className="flex-1">
-        <section className="relative overflow-hidden">
-          {/* Gradient background */}
-          <div className="absolute inset-0 -z-10">
-            <div className="absolute left-1/2 top-0 -translate-x-1/2 h-[600px] w-[800px] rounded-full bg-primary/5 blur-3xl" />
-            <div className="absolute left-1/4 top-32 h-[400px] w-[400px] rounded-full bg-primary/3 blur-3xl" />
+        {/* Hero, then the scroll story (client: it follows the scroll) */}
+        <ScrollStory>
+          <h1 className="text-4xl font-bold tracking-tight leading-[1.08] text-balance sm:text-5xl xl:text-6xl">
+            Monitor any website for price drops &amp; restocks.
+          </h1>
+
+          <p className="mt-6 max-w-xl text-lg leading-relaxed text-muted-foreground">
+            Describe what you&apos;re looking for in plain English and get notified
+            when it appears. Track prices, stock availability, new listings, and
+            more &mdash; no code or CSS selectors needed.
+          </p>
+
+          {/* CTA (client — auth-aware) */}
+          <HeroCTA />
+
+          {/* Trust signals */}
+          <div className="mt-6 flex flex-wrap items-center gap-x-6 gap-y-2 text-xs text-muted-foreground">
+            <span className="flex items-center gap-1.5">
+              <Shield className="h-3.5 w-3.5" />
+              No credit card required
+            </span>
+            <span className="flex items-center gap-1.5">
+              <Github className="h-3.5 w-3.5" />
+              Open source
+            </span>
+            {/* Monitor count (client — Convex query) */}
+            <MonitorCountBadge />
           </div>
+        </ScrollStory>
 
-          <div className="mx-auto max-w-7xl px-4 sm:px-6 py-20 sm:py-32 lg:py-40">
-            <div className="mx-auto max-w-3xl text-center">
-              <div className="mb-8 inline-flex items-center gap-2 rounded-full border border-primary/20 bg-primary/5 px-4 py-1.5 text-sm font-medium text-primary">
-                <Zap className="h-3.5 w-3.5" />
-                AI-powered website monitoring
-              </div>
-
-              <h1 className="text-3xl font-bold tracking-tight leading-[1.1] sm:text-5xl lg:text-7xl lg:tracking-tighter">
-                Monitor any website for
-                <br />
-                <span className="bg-gradient-to-r from-primary via-blue-400 to-primary bg-clip-text text-transparent">
-                  price drops &amp; restocks.
-                </span>
-              </h1>
-
-              <p className="mx-auto mt-8 max-w-xl text-lg leading-relaxed text-muted-foreground font-normal">
-                Describe what you&apos;re looking for in plain English and get notified
-                when it appears. Track prices, stock availability, new listings, and
-                more &mdash; no code or CSS selectors needed.
-              </p>
-
-              {/* CTA (client — auth-aware) */}
-              <HeroCTA />
-
-              {/* Trust signals */}
-              <div className="mt-6 flex flex-wrap items-center justify-center gap-x-6 gap-y-2 text-xs text-muted-foreground">
-                <span className="flex items-center gap-1.5">
-                  <Shield className="h-3.5 w-3.5" />
-                  No credit card required
-                </span>
-                <span className="flex items-center gap-1.5">
-                  <Github className="h-3.5 w-3.5" />
-                  Open source
-                </span>
-                {/* Monitor count (client — Convex query) */}
-                <MonitorCountBadge />
-              </div>
-
-              {/* Use case examples */}
-              <div className="mt-10 flex flex-wrap items-center justify-center gap-2">
-                {[
-                  "MacBook Pro under $1500",
-                  "PS5 back in stock",
-                  "3 bed house under 400k",
-                  "Remote React jobs",
-                ].map((example) => (
-                  <span key={example} className="rounded-full border border-border/30 bg-card/50 px-3 py-1 text-xs text-muted-foreground">
-                    &ldquo;{example}&rdquo;
-                  </span>
-                ))}
-              </div>
-            </div>
-
-            {/* Example results showcase (inline) */}
-            <ExampleResults />
-
-          </div>
-        </section>
+        <ExamplePicker />
 
         {/* Features */}
         <section id="how-it-works" className="border-t border-border/30 bg-card/20 scroll-mt-20">
@@ -164,7 +136,7 @@ export default function LandingPage() {
                     ))}
                   </ul>
                   <Link
-                    href="/login"
+                    href="/login?mode=signup"
                     className={`mt-8 flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition-colors ${
                       plan.popular
                         ? "bg-primary text-primary-foreground shadow-md shadow-primary/20 hover:bg-primary/90"
@@ -212,6 +184,8 @@ export default function LandingPage() {
             </div>
             <nav className="flex flex-wrap items-center gap-6 text-xs text-muted-foreground">
               <Link href="/pricing" className="hover:text-foreground transition-colors">Pricing</Link>
+              <Link href="/pc-parts" className="hover:text-foreground transition-colors">PC parts</Link>
+              <Link href="/vs" className="hover:text-foreground transition-colors">Compare</Link>
               <Link href="/changelog" className="hover:text-foreground transition-colors">Changelog</Link>
               <Link href="/privacy" className="hover:text-foreground transition-colors">Privacy Policy</Link>
               <Link href="/terms" className="hover:text-foreground transition-colors">Terms of Service</Link>

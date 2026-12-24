@@ -2,9 +2,9 @@ import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
 import { mutation, query, internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_PRODUCT_READ_DELAY_MS, isPausedOrPausing, scanStuck } from "./shared";
+import { alertsAfterRead, displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, promptAlerts, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_PRODUCT_READ_DELAY_MS, isPausedOrPausing, scanStuck } from "./shared";
 import { currencyExponent, itemIdentity, RESUME_TOKEN_TTL_MS, stockNotShownNote, type ExtractedItem, type MatchConditions } from "@prowl/shared";
-import { effectiveTier, type Tier } from "./tiers";
+import { effectiveTier, spendScan, type ScanSpend, type Tier } from "./tiers";
 import { drain, isBanned, requireLiveAccount, spent, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS, type Allowance } from "./account";
 import { reserveFallback, scraperDown } from "./admin";
 import { deliverAlert } from "./alerts";
@@ -16,7 +16,7 @@ const MAX_PROMPT_LENGTH = 2000;
 const MAX_RESULTS_LIMIT = 100;
 
 const TIER_LIMITS: Record<Tier, { maxMonitors: number; allowedIntervals: string[] }> = {
-  free: { maxMonitors: 3, allowedIntervals: ["1h", "6h", "24h"] },
+  free: { maxMonitors: 3, allowedIntervals: ["6h", "24h"] },
   sprint: { maxMonitors: 10, allowedIntervals: ["15m", "30m", "1h", "6h", "24h"] },
   pro: { maxMonitors: 25, allowedIntervals: ["15m", "30m", "1h", "6h", "24h"] },
   max: { maxMonitors: 9999, allowedIntervals: ["5m", "15m", "30m", "1h", "6h", "24h"] },
@@ -32,7 +32,7 @@ const CREATION_LIMITS: Record<Tier, number> = {
   max: 100,
 };
 
-async function getUserTier(ctx: { db: any }, userId: string): Promise<Tier> {
+export async function getUserTier(ctx: { db: any }, userId: string): Promise<Tier> {
   const record = await ctx.db
     .query("userTiers")
     .withIndex("by_userId", (q: any) => q.eq("userId", userId))
@@ -211,6 +211,9 @@ export async function createMonitorForUser(
     notificationChannels?: ChannelList;
     /** The product this monitor watches a listing of. */
     groupId?: Id<"monitorGroups">;
+    /** The product's own, when a plan drop holds it slower. */
+    slowedFrom?: CheckInterval;
+    /** Left out, the prompt sets them. See alertsFollowPrompt. */
     alertOn?: Infer<typeof alertOnValidator>;
   }
 ): Promise<Id<"monitors">> {
@@ -261,9 +264,11 @@ export async function createMonitorForUser(
     host: displayHost(args.url.trim()),
     prompt: args.prompt.trim(),
     checkInterval: checkInterval,
+    ...(args.slowedFrom !== undefined && args.slowedFrom !== checkInterval ? { slowedFrom: args.slowedFrom } : {}),
     notificationChannels: channels,
     groupId: args.groupId,
     alertOn: args.alertOn,
+    ...(args.alertOn ? {} : { alertsFollowPrompt: true }),
     userId,
     userEmail,
     status: "scanning",
@@ -337,8 +342,11 @@ export async function saveScanResultForUser(
   if (monitor.status !== "scanning") return;
 
   const now = Date.now();
+  const alertOn = alertsAfterRead({ ...monitor, schema: schema as Doc<"monitors">["schema"] });
   await ctx.db.patch(id, {
     schema,
+    alertOn,
+    freshReads: [],
     contentFingerprint,
     status: monitor.pauseAfterScan ? "paused" : "active",
     pauseAfterScan: undefined,
@@ -355,7 +363,7 @@ export async function saveScanResultForUser(
     lastAiExtractAt: now,
     // A scan records no price or stock. See FIRST_PRODUCT_READ_DELAY_MS.
     nextCheckAt:
-      monitor.lastSeen === undefined && wantsProductRead({ ...monitor, schema: schema as Doc<"monitors">["schema"] })
+      monitor.lastSeen === undefined && wantsProductRead({ ...monitor, alertOn, schema: schema as Doc<"monitors">["schema"] })
         ? now + FIRST_PRODUCT_READ_DELAY_MS
         : now + effectiveIntervalMs(monitor),
     // A scan reports its own matches to the user. Drop the baseline so the next scheduled extract
@@ -589,6 +597,21 @@ export const update = mutation({
 });
 
 /**
+ * Start a manual rescan: spend one of today's scans and mark the monitor
+ * "scanning" together, so a refused rescan leaves the monitor as it was. The
+ * extract route calls this before it calls the scraper.
+ */
+export const startRescan = mutation({
+  args: { id: v.id("monitors") },
+  handler: async (ctx, { id }): Promise<ScanSpend> => {
+    const userId = await getAuthUserId(ctx);
+    const spend = await spendScan(ctx, userId);
+    if (spend.success) await updateMonitorForUser(ctx, userId, id, { status: "scanning" });
+    return spend;
+  },
+});
+
+/**
  * Edit one of this user's monitors. A product rewrites its monitors through
  * this too, passing the plan it read once for all of them.
  */
@@ -649,7 +672,16 @@ export async function updateMonitorForUser(
   // that read a baseline instead. A new price choice resets the price the
   // same way. Each resets only its own half, so editing one option keeps
   // the other's history. Clearing the fingerprint makes the next check read.
-  const next = fields.alertOn;
+  const urlChanged = fields.url !== undefined && fields.url.trim() !== existing.url;
+  const promptChanged = fields.prompt !== undefined && fields.prompt.trim() !== existing.prompt;
+  let next = fields.alertOn;
+  if (next) {
+    updates.alertsFollowPrompt = undefined;
+  } else if (existing.alertsFollowPrompt && (urlChanged || promptChanged)) {
+    // A new page's currency is not known until it is read.
+    next = urlChanged ? undefined : promptAlerts({ ...existing, prompt: fields.prompt! });
+    updates.alertOn = next;
+  }
   const before = existing.alertOn;
   const stockTurnedOn = next?.backInStock === true && before?.backInStock !== true;
   const priceChoiceSet =
@@ -658,8 +690,8 @@ export async function updateMonitorForUser(
       next.priceBelow?.amount !== before?.priceBelow?.amount ||
       next.priceBelow?.currency !== before?.priceBelow?.currency);
   if (next) validateAlertOn(next);
-  const urlChanged = fields.url !== undefined && fields.url.trim() !== existing.url;
   if (urlChanged) {
+    updates.freshReads = [];
     updates.pageEntries = undefined;
     updates.wrongPageSince = undefined;
     updates.lastSeen = undefined;
@@ -726,6 +758,9 @@ export async function updateMonitorForUser(
 
   // Recompute nextCheckAt when interval changes so it takes effect immediately
   if (fields.checkInterval !== undefined) {
+    // A pace the owner moved to themselves replaces the one a plan drop kept.
+    // One the plan clamped back to where it was is no new choice.
+    if (fields.checkInterval !== existing.checkInterval) updates.slowedFrom = undefined;
     updates.nextCheckAt = now + effectiveIntervalMs({
       checkInterval: fields.checkInterval,
       proxyPreferred: existing.proxyPreferred,
@@ -868,7 +903,7 @@ export async function removeMonitorsForUser(ctx: MutationCtx, userId: string, id
 async function sweepMonitorHistory(ctx: MutationCtx, ids: Id<"monitors">[]): Promise<void> {
   const left: Allowance = { bytes: SWEEP_BUDGET_BYTES, rows: SWEEP_BUDGET_ROWS };
   for (const [i, id] of ids.entries()) {
-    for (const table of ["scrapeResults", "notifications", "priceReads"] as const) {
+    for (const table of ["scrapeResults", "scrapeLogs", "notifications", "priceReads"] as const) {
       await drain(ctx, ctx.db.query(table).withIndex("by_monitorId", (q) => q.eq("monitorId", id)), left);
       if (spent(left)) {
         await ctx.scheduler.runAfter(0, internal.monitors.sweepRemainingMonitorHistory, { ids: ids.slice(i) });
@@ -925,6 +960,37 @@ export const getResults = query({
  * rather than written into the schema, which would mix two different views of
  * the page.
  */
+/** Rows are changes, not checks, so this is a long history. */
+const MAX_PRICE_CHANGES = 200;
+
+/**
+ * The prices a product monitor has read, oldest first and in minor units.
+ * One currency only: a page that switched to dollars did not drop its price.
+ */
+export const priceHistory = query({
+  args: { monitorId: v.id("monitors") },
+  handler: async (ctx, { monitorId }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    const monitor = await ctx.db.get(monitorId);
+    if (!monitor || monitor.userId !== identity.subject) return null;
+    const newest = await ctx.db
+      .query("priceReads")
+      .withIndex("by_monitorId", (q) => q.eq("monitorId", monitorId))
+      .order("desc")
+      .take(MAX_PRICE_CHANGES);
+    if (newest.length === 0) return null;
+    const { currency } = newest[0]!;
+    return {
+      currency,
+      changes: newest
+        .filter((row) => row.currency === currency)
+        .reverse()
+        .map(({ price, readAt }) => ({ price, readAt })),
+    };
+  },
+});
+
 /** Checks looked back through for verdicts. Enough to outlast a quiet spell without paging history. */
 const SCORE_LOOKBACK_RESULTS = 20;
 

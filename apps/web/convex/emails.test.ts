@@ -48,7 +48,7 @@ async function shownEvents(t: ReturnType<typeof setup>) {
     .map((a) => a.properties);
 }
 
-// A match is the moment a free user learns an hourly check can be too late.
+// A match is the moment a free user learns a 6-hourly check can be too late.
 // The link carries its placement, so a sale can be traced back to the email.
 test("a free user's match email offers the Sprint pass and records that it was shown", async () => {
   const t = setup();
@@ -72,4 +72,19 @@ test("a match email that fails to send records no Sprint offer", async () => {
   const t = setup();
   await t.action(internal.emails.sendMatchAlert, { ...MATCH, offerSprintTo: "user_1" });
   expect(await shownEvents(t)).toEqual([]);
+});
+
+// Every match email showed dollars, so a £1,449 card read as $1,449.
+test("a match email shows the price in the shop's currency", async () => {
+  const t = setup();
+  await t.action(internal.emails.sendMatchAlert, { ...MATCH, matches: [{ title: "RTX 5080", price: 1449, currency: "GBP" }] });
+  expect(sent[0]?.html).toContain("£1,449.00");
+  expect(sent[0]?.text).toContain("£1,449.00");
+});
+
+test("a match email with no known currency shows no symbol, rather than a guess", async () => {
+  const t = setup();
+  await t.action(internal.emails.sendMatchAlert, { ...MATCH, matches: [{ title: "RTX 5080", price: 1449 }] });
+  expect(sent[0]?.text).toContain("RTX 5080 — 1,449");
+  expect(sent[0]?.html).not.toContain("$1,449");
 });

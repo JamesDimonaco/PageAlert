@@ -43,6 +43,12 @@ async function acquireContextSlot(): Promise<void> {
   activeContexts++;
 }
 
+/**
+ * A failure of the scraper itself, not of the page it was asked for. The web
+ * app puts such a check off instead of counting it against the monitor.
+ */
+export class ServiceFault extends Error {}
+
 /** Maximum response body size (5MB) to prevent memory exhaustion */
 const MAX_RESPONSE_SIZE = 5 * 1024 * 1024;
 
@@ -182,6 +188,15 @@ export async function scrapeUrl(
   const retry = options?.retryAttempt ?? 0;
   const useProxy = options?.useProxy ?? false;
 
+  const browser = () =>
+    getBrowser().catch((error: unknown) => {
+      throw new ServiceFault(error instanceof Error ? error.message : String(error));
+    });
+
+  // The fallback fetch is paid for, and the page it returns still needs a
+  // browser. One that will not launch fails the check before the money goes.
+  if (useProxy) await browser();
+
   // Fetched before taking a browser slot: the wait is pure HTTP
   const unblockedHtml = useProxy ? await fetchViaUnblocker(url) : null;
 
@@ -189,7 +204,7 @@ export async function scrapeUrl(
   await acquireContextSlot();
 
   try {
-    const b = await getBrowser();
+    const b = await browser();
 
     // Service workers are blocked because their requests never reach the
     // route handler below, so one could call addresses it would refuse.
@@ -333,6 +348,13 @@ async function getTextWithLinks(page: Page): Promise<string> {
     const clone = document.body.cloneNode(true) as HTMLElement;
     selectorsToRemove.forEach((selector) => {
       clone.querySelectorAll(selector).forEach((el) => el.remove());
+    });
+
+    // "$549" with a raised "99" would read as $54999.
+    clone.querySelectorAll("sup").forEach((sup) => {
+      const cents = sup.textContent?.trim() ?? "";
+      const price = sup.parentElement?.textContent?.trim() ?? "";
+      if (/^\d\d$/.test(cents) && price.endsWith(cents) && /[$£€₹]\s*[\d,]*\d$/.test(price.slice(0, -2))) sup.textContent = `.${cents}`;
     });
 
     // Convert <a> tags to markdown-style links before extracting text

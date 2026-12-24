@@ -1,0 +1,35 @@
+import { explainMatch, type ExtractedItem, type MatchCheck, type MatchConditions } from "@prowl/shared";
+import { formatPrice } from "./format";
+
+/** A row has one line for this. */
+const MAX_REASONS = 2;
+
+function wholePrice(amount: number, currency: unknown): string | null {
+  return formatPrice(amount, currency)?.replace(/\.00$/, "") ?? null;
+}
+
+function reasonFor(check: MatchCheck, currency: unknown): string {
+  switch (check.kind) {
+    case "price":
+      if (check.price === undefined) return "No price shown";
+      return check.max !== undefined && check.price > check.max
+        ? `Over ${wholePrice(check.max, currency)}`
+        : `Under ${wholePrice(check.min!, currency)}`;
+    case "stock":
+      return "Out of stock";
+    case "titleContains":
+    case "mustInclude":
+      return `No “${check.word}”`;
+    case "titleExcludes":
+    case "mustExclude":
+      return `Has “${check.word}”`;
+  }
+}
+
+/** Why an item is not a match, in a few words: "Over £1,500 · Out of stock". Null when it is one. */
+export function ruledOutReason(item: ExtractedItem, conditions: MatchConditions): string | null {
+  const failed = explainMatch(item, conditions).filter((check) => !check.pass);
+  if (failed.length === 0) return item.turnedDown === true ? "Ruled out by the AI" : null;
+  const reasons = new Set(failed.map((check) => reasonFor(check, item.currency)));
+  return [...reasons].slice(0, MAX_REASONS).join(" · ");
+}

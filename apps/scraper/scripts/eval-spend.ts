@@ -25,8 +25,10 @@ const CAP = Number(process.env.SPEND_CAP_USD ?? "15");
 const PRICES: Record<string, [number, number]> = {
   "claude-sonnet-5": [2, 10],
   "claude-sonnet-5-5": [2, 10],
+  "claude-sonnet-5-6": [2, 10],
   "claude-haiku-5-5": [0.1, 0.5],
   "claude-opus-5-5": [4, 20],
+  "claude-opus-5-6": [4, 20],
 };
 const WEB_SEARCH_USD = 0.01;
 

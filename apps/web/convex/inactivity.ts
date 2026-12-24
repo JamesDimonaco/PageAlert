@@ -55,9 +55,8 @@ function mintToken(): string {
 /**
  * Every monitor still being checked, owned by a signed-up user.
  *
- * Anonymous monitors are excluded here rather than left to the verdict: they
- * expire on their own via anonymous.cleanupExpired, and they have no owner to
- * email.
+ * Legacy anonymous monitors are excluded here rather than left to the
+ * verdict: they have no owner to email.
  */
 export const listLive = internalQuery({
   args: {},

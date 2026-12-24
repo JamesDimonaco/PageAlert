@@ -36,3 +36,13 @@ export function toSafeUrl(value: unknown): string | null {
   } catch { /* invalid */ }
   return null;
 }
+
+/** An ISO day as "23 December 2026" */
+export function formatDay(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+}

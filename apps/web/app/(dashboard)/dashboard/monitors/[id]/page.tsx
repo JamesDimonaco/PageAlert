@@ -47,7 +47,8 @@ import { useTier } from "@/hooks/use-tier";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { isProxyFirstHost, isProxyFloored } from "@/convex/shared";
-import { applyMatchConditions, convertibleToProduct, getItemKey } from "@prowl/shared";
+import { applyMatchConditions, convertibleToProduct, currentItems } from "@prowl/shared";
+import { hiddenItems } from "@/lib/hidden-items";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ExtractedItem, ExtractionSchema } from "@prowl/shared";
 import { toast } from "sonner";
@@ -75,18 +76,16 @@ export default function MonitorDetailPage({
     return () => clearInterval(id);
   }, []);
   const results = useMonitorResults(monitorId);
-  const { monitors, togglePause, deleteMonitor, updateMonitor, toggleMute } = useMonitors();
+  const { monitors, togglePause, deleteMonitor, toggleMute } = useMonitors();
   const { maxMonitors, tier, resolved: tierResolved } = useTier();
   // Set by the create sheet when a first scan lands here. Read once, then
   // cleared from the URL, so a reload or bookmark doesn't show the offer again.
   const searchParams = useSearchParams();
   const [justCreated] = useState(() => searchParams.get("new") === "1");
   const atLimit = monitors.length >= maxMonitors;
-  const scanBudget = useQuery(api.tiers.canScan);
   const scores = useQuery(api.monitors.latestScores, { monitorId }) ?? {};
   const findStores = useFindStores(monitorId, monitor?.url ?? "", "detail");
   const product = useQuery(api.monitorGroups.get, monitor?.groupId ? { id: monitor.groupId } : "skip");
-  const consumeScan = useMutation(api.tiers.consumeScan);
   const saveScanResult = useMutation(api.monitors.saveScanResult);
   const saveScanError = useMutation(api.monitors.saveScanError);
   const createLog = useMutation(api.logs.create);
@@ -119,33 +118,22 @@ export default function MonitorDetailPage({
   async function handleRescan(id: Id<"monitors">) {
     if (!monitor) return;
 
-    // Atomically consume a scan from the daily budget
-    try {
-      const result = await consumeScan();
-      if (!result.success) {
-        trackEvent("scan_budget_exceeded", { limit: result.limit });
-        toast.error("No manual rescans left today", {
-          description: `Your plan has ${result.limit} a day. They reset at midnight UTC. Automatic checks keep running.`,
-        });
-        return;
-      }
-    } catch (e) {
-      captureException(e, { context: "consumeScan" });
-      toast.error("Failed to check scan budget");
-      return;
-    }
-
     const startTime = Date.now();
 
     try {
-      await updateMonitor(id, { status: "scanning" as "active" });
+      // The route spends one of today's scans and marks the monitor scanning.
       const res = await fetch("/api/scraper/extract", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: monitor.url, prompt: monitor.prompt, name: monitor.name }),
+        body: JSON.stringify({ url: monitor.url, prompt: monitor.prompt, name: monitor.name, monitorId: id }),
       });
       const json = await res.json();
       const durationMs = Date.now() - startTime;
+      if (res.status === 429) {
+        trackEvent("scan_budget_exceeded", { limit: json.limit });
+        toast.error("Rescan not started", { description: json.error });
+        return;
+      }
       if (!res.ok) throw new Error(json.message || json.error || "Failed");
       if (!json.schema || typeof json.schema !== "object") throw new Error("Invalid response from scraper");
       const matchCount = Array.isArray(json.matches) ? json.matches.length : 0;
@@ -178,14 +166,13 @@ export default function MonitorDetailPage({
 
   // Derive computed values before early returns (rules of hooks)
   const schema = monitor?.schema as ExtractionSchema | undefined;
-  const allItems = (schema?.items ?? []) as ExtractedItem[];
+  const allItems = monitor ? currentItems(monitor) : [];
   const blacklist = ((monitor as Record<string, unknown>)?.blacklistedItems ?? []) as string[];
   const conditions = schema?.matchConditions ?? {};
   const matchesBeforeBlacklist = allItems.length > 0 ? applyMatchConditions(allItems, conditions) : [];
 
-  const matches = matchesBeforeBlacklist.filter(
-    (item) => !blacklist.includes(getItemKey(item))
-  );
+  const isHidden = hiddenItems(blacklist);
+  const matches = matchesBeforeBlacklist.filter((item) => !isHidden(item));
 
   if (monitor === undefined) {
     return (
@@ -411,10 +398,11 @@ export default function MonitorDetailPage({
             monitorId={monitorId}
             monitor={monitor}
             matches={matches}
-            items={allItems.filter((item) => !blacklist.includes(getItemKey(item)))}
+            items={allItems.filter((item) => !isHidden(item))}
             conditions={conditions}
             results={results}
             scores={scores}
+            now={now}
             onRescan={handleRescan}
             onToggleMute={handleToggleMute}
             settingsOpen={settingsOpen}

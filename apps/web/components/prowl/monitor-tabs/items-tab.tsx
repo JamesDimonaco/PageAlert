@@ -1,6 +1,6 @@
 "use client";
 
-import { useCallback, useState, useMemo } from "react";
+import { useState, useMemo } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
@@ -32,6 +32,8 @@ import {
 } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ExtractedItem, MatchConditions, ExtractionSchema } from "@prowl/shared";
+import { hiddenItems } from "@/lib/hidden-items";
+import { ruledOutReason } from "@/lib/ruled-out";
 import { applyMatchConditions, canonicalUrl, getItemKey, itemIdentity, MATCH_CONFIDENCE_LABEL, matchConfidence } from "@prowl/shared";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -112,25 +114,7 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
   const conditions = editedConditions ?? schema?.matchConditions ?? {};
   const hasEdits = editedConditions !== null;
 
-  // Both forms of every stored key, matching how the scheduler hides them.
-  // Entries saved before keys were canonicalised are raw, and an item whose
-  // link is re-stamped every scrape would otherwise show here as an ordinary
-  // match — Dismiss button and all — while the backend was already
-  // suppressing it, and each press would append another near-identical key.
-  const blacklistKeys = useMemo(() => {
-    const keys = new Set<string>();
-    for (const key of blacklist) {
-      keys.add(key);
-      keys.add(canonicalUrl(key));
-    }
-    return keys;
-  }, [blacklist]);
-
-  const isHidden = useCallback(
-    (item: ExtractedItem) =>
-      blacklistKeys.has(getItemKey(item)) || blacklistKeys.has(itemIdentity(item)),
-    [blacklistKeys]
-  );
+  const isHidden = useMemo(() => hiddenItems(blacklist), [blacklist]);
 
   const matches = useMemo(() => {
     if (allItems.length === 0) return [];
@@ -219,7 +203,7 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
   /** Hidden on identity, so the entry stays hidden when its link is re-stamped. */
   async function blacklistItem(item: ExtractedItem) {
     const key = itemIdentity(item);
-    if (blacklistKeys.has(key)) return;
+    if (isHidden(item)) return;
     try {
       await updateBlacklist({ id: monitorId, blacklistedItems: [...blacklist, key] });
       trackItemDismissed();
@@ -392,6 +376,7 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
           const reason = judged?.matchReason ?? "";
           const verdict = feedback[identity];
           const origPrice = formatPrice(item.originalPrice, item.currency);
+          const ruledOut = isBlacklisted ? null : ruledOutReason(item, conditions);
 
           return (
             <div
@@ -406,7 +391,7 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
             >
               <div className="flex-1 min-w-0 flex items-center gap-2">
                 {isMatch && <CheckCircle2 className="h-3.5 w-3.5 text-success shrink-0" />}
-                {score != null && (
+                {score != null && !ruledOut && (
                   <Badge variant="outline" className={`text-xs shrink-0 ${confidenceStyle(score)}`}>
                     {MATCH_CONFIDENCE_LABEL[matchConfidence(score)]}
                   </Badge>
@@ -424,6 +409,7 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
                 <p className="text-xs text-muted-foreground sm:hidden">{reason}</p>
               )}
               <div className="flex items-center gap-3 shrink-0 self-end sm:self-auto">
+                {ruledOut && <span className="text-xs text-muted-foreground">{ruledOut}</span>}
                 {price && (
                   <span className="font-semibold tabular-nums">{price}</span>
                 )}

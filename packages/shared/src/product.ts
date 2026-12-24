@@ -23,6 +23,18 @@ export function productItem(schema: unknown, pageUrl: string): ExtractedItem | n
   return null;
 }
 
+/** The stock and price alerts an owner can turn on for a product. */
+export interface AlertChoices {
+  backInStock?: boolean;
+  priceDrop?: boolean;
+  priceBelow?: { amount: number; currency: string };
+}
+
+/** Whether any stock or price alert is on. */
+export function wantsProductAlerts(alertOn: AlertChoices | undefined): boolean {
+  return alertOn?.backInStock === true || alertOn?.priceDrop === true || alertOn?.priceBelow !== undefined;
+}
+
 /**
  * Price comparison and deal sites in the search regions, matched on the site
  * name in the hostname. Both list other shops' offers and sell nothing.

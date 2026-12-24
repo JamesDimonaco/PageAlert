@@ -65,6 +65,9 @@ export default defineSchema({
       v.literal("error")
     ),
     checkInterval: checkIntervalValidator,
+    // The interval the owner chose, while a plan drop holds the monitor slower.
+    // A plan rise puts it back; an owner's own interval change clears it.
+    slowedFrom: v.optional(checkIntervalValidator),
     schema: v.optional(v.any()),
     blacklistedItems: v.optional(v.array(v.string())),
     // SHA-256 of the page text from the last completed scan — used to skip
@@ -106,6 +109,18 @@ export default defineSchema({
     // The price each seen entry last showed, where it showed one. A seen entry
     // that has not alerted is judged again when its price changes.
     candidatePrices: v.optional(v.array(v.object({ key: v.string(), price: v.number() }))),
+    // What routine checks have learned about the listings since `schema` was
+    // last read from the page. The monitor page shows the two together: see
+    // currentItems in @prowl/shared. A new schema clears it.
+    freshReads: v.optional(v.array(v.object({
+      key: v.string(),
+      price: v.optional(v.number()),
+      currency: v.optional(v.string()),
+      inStock: v.optional(v.union(v.boolean(), v.null())),
+      turnedDown: v.optional(v.boolean()),
+      text: v.optional(v.string()),
+      found: v.optional(v.object({ title: v.string(), url: v.string(), currency: v.optional(v.string()) })),
+    }))),
     // Entries judged sold out while the prompt asks for stock, by a quick
     // check or an AI read. The quick check judges a few again each time, so a
     // restock still alerts. Oldest turn first: see MAX_SOLD_OUT_RECHECKS.
@@ -146,6 +161,9 @@ export default defineSchema({
     // would pause the monitor again.
     lastResumedAt: v.optional(v.number()),
     notificationChannels: v.optional(notificationChannelsValidator),
+    // Left from the removed anonymous try flow. Nothing writes them now, but
+    // stored rows may still hold them, and a schema that rejects stored rows
+    // blocks the deploy.
     isAnonymous: v.optional(v.boolean()),
     anonymousEmail: v.optional(v.string()),
     expiresAt: v.optional(v.number()),
@@ -157,6 +175,9 @@ export default defineSchema({
     // it cannot tell a running scan from a stuck one.
     scanStartedAt: v.optional(v.number()),
     alertOn: v.optional(alertOnValidator),
+    // Nobody has chosen alerts, so the prompt sets them. Saving a choice
+    // clears it. Unset on monitors from before 23/12/2026.
+    alertsFollowPrompt: v.optional(v.boolean()),
     // The product as the last read saw it. A value the read could not make
     // out keeps the last known one. Price is in minor units of `currency`.
     lastSeen: v.optional(v.object({
@@ -204,9 +225,6 @@ export default defineSchema({
     .index("by_userId_status", ["userId", "status"])
     .index("by_nextCheckAt", ["nextCheckAt"])
     .index("by_status_nextCheckAt", ["status", "nextCheckAt"])
-    .index("by_anonymousEmail", ["anonymousEmail"])
-    .index("by_isAnonymous", ["isAnonymous"])
-    .index("by_isAnonymous_expiresAt", ["isAnonymous", "expiresAt"])
     .index("by_resumeToken", ["resumeToken"])
     .index("by_host_proxyPreferred", ["host", "proxyPreferred"])
     .index("by_folderId", ["folderId"])
@@ -221,6 +239,8 @@ export default defineSchema({
     alertOn: alertOnValidator,
     notificationChannels: v.optional(notificationChannelsValidator),
     checkInterval: checkIntervalValidator,
+    // As on monitors.
+    slowedFrom: v.optional(checkIntervalValidator),
     listings: v.array(groupListingValidator),
     // When any listing last sent an error alert. See claimErrorAlert.
     lastErrorAlertAt: v.optional(v.number()),
@@ -274,6 +294,7 @@ export default defineSchema({
         newPrice: v.number(),
         change: v.number(),
         changePercent: v.number(),
+        currency: v.optional(v.string()),
       })),
       summary: v.string(),
     })),
@@ -332,8 +353,9 @@ export default defineSchema({
     // createdAt is on the user index because the logs page reads a tier-sized
     // window rather than the whole history — see retention.ts in shared.
     .index("by_userId_createdAt", ["userId", "createdAt"])
-    // Account deletion sweeps a monitor's logs by monitor: a scan that ran
-    // anonymously wrote them under an `anon_` id the claim never re-keys.
+    // Deleting a monitor or an account sweeps the monitor's logs by monitor:
+    // a scan that ran anonymously wrote them under an `anon_` id the claim
+    // never re-keyed.
     .index("by_monitorId", ["monitorId"])
     .index("by_createdAt", ["createdAt"])
     .index("by_status", ["status"]),
@@ -419,6 +441,11 @@ export default defineSchema({
     subscriptionModifiedAt: v.optional(v.number()),
     dailyScans: v.optional(v.number()),
     dailyScansDate: v.optional(v.string()),
+    // Scans started in one clock minute, stamped like the day. See tiers.spendScan.
+    scanMinute: v.optional(v.number()), // minutes since the epoch
+    scanMinuteCount: v.optional(v.number()),
+    // When a first scan's scrape was paid for, until the extract of its text uses it.
+    scrapePaidAt: v.optional(v.number()),
     // SMS allowance, counted the same way as dailyScans: the period is stamped
     // alongside the count, so a stale stamp reads as zero and no cron has to
     // reset anything. Both windows are enforced — the month is the budget, the
@@ -525,13 +552,12 @@ export default defineSchema({
     role: v.optional(v.string()),
     quote: v.string(),
     createdAt: v.number(),
+    // Absent on reviews from before approval existed, which were all shown.
+    // Only "pending" and "rejected" keep a review off the homepage.
+    status: v.optional(v.union(v.literal("pending"), v.literal("approved"), v.literal("rejected"))),
   })
-    .index("by_userId", ["userId"]),
-
-  anonymousScanCounter: defineTable({
-    date: v.string(), // YYYY-MM-DD
-    count: v.number(),
-  }).index("by_date", ["date"]),
+    .index("by_userId", ["userId"])
+    .index("by_status", ["status"]),
 
   // When each user was last in the app, stamped by the dashboard itself.
   //
@@ -547,10 +573,9 @@ export default defineSchema({
     lastSeenAt: v.number(),
     // When we first managed to read a page for this user — the moment a signup
     // became a working product. Stored rather than derived from their monitors
-    // so deleting the monitor cannot make them "activate" a second time, and
-    // so the anonymous-scan funnel (which arrives with checkCount already set)
-    // still counts. Claimed by monitors.claimActivation, from the first scan
-    // or from the scheduler when only a later retry got in.
+    // so deleting the monitor cannot make them "activate" a second time.
+    // Claimed by monitors.claimActivation, from the first scan or from the
+    // scheduler when only a later retry got in.
     activatedAt: v.optional(v.number()),
     // The last visit that came after RETURN_AFTER_MS away. See
     // account.touchLastSeen; the daily pulse counts these.

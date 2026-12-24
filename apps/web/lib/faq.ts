@@ -4,9 +4,9 @@ export interface FaqEntry {
 }
 
 /**
- * One source for the FAQ. The landing page renders these and the root layout
- * turns them into FAQPage JSON-LD — keeping both from the same array so the
- * page and the structured data can't drift apart.
+ * One source for the FAQ. The landing page renders these and turns them into
+ * FAQPage JSON-LD — keeping both from the same array so the page and the
+ * structured data can't drift apart.
  */
 export const FAQ: FaqEntry[] = [
   {
@@ -19,11 +19,11 @@ export const FAQ: FaqEntry[] = [
   },
   {
     q: "Do I need to know CSS selectors or coding?",
-    a: "No. Tools like Visualping and Distill ask you to click page elements, and those break when a site changes its layout. PageAlert re-reads the page with AI every time — nothing to maintain, nothing to fix after a redesign.",
+    a: "No. Tools like Visualping and Distill ask you to click page elements, and those break when a site changes its layout. PageAlert's AI learns how the page is laid out. Quick checks use that in between, and the AI reads the page again from time to time — nothing to maintain, nothing to fix after a redesign.",
   },
   {
     q: "How often does PageAlert check my pages?",
-    a: "Free accounts check every hour, Pro every 15 minutes, and Max every 5 minutes. You pick the frequency per monitor, so a page that rarely changes doesn't have to be checked as often as one that does.",
+    a: "Free accounts check every 6 hours, Pro every 15 minutes, and Max every 5 minutes. You pick the frequency per monitor, so a page that rarely changes doesn't have to be checked as often as one that does.",
   },
   {
     q: "How will I be notified when something changes?",
@@ -31,7 +31,7 @@ export const FAQ: FaqEntry[] = [
   },
   {
     q: "Is there a free plan?",
-    a: "Yes. 3 monitors, hourly checks, and email, push and Telegram alerts. No credit card.",
+    a: "Yes. 3 monitors, checks every 6 hours, and email, push and Telegram alerts. No credit card.",
   },
   {
     q: "What happens when my plan ends?",
@@ -48,8 +48,8 @@ export const FAQ: FaqEntry[] = [
 ];
 
 /** Build FAQPage JSON-LD entries from the same array the page renders */
-export function buildFaqJsonLd() {
-  return FAQ.map((entry) => ({
+export function buildFaqJsonLd(entries: FaqEntry[] = FAQ) {
+  return entries.map((entry) => ({
     "@type": "Question" as const,
     name: entry.q,
     acceptedAnswer: {

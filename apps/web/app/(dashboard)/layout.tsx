@@ -9,9 +9,7 @@ import { useRouter, usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useRef } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
-import type { Id } from "@/convex/_generated/dataModel";
 import { Loader2 } from "lucide-react";
-import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 
 export default function DashboardLayout({
@@ -23,9 +21,7 @@ export default function DashboardLayout({
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const claimAnonymous = useMutation(api.anonymous.claimMyAnonymousMonitors);
   const touchLastSeen = useMutation(api.account.touchLastSeen);
-  const claimedRef = useRef(false);
   const lastTouchRef = useRef(0);
   const banStatus = useQuery(api.account.myBanStatus, isAuthenticated ? {} : "skip");
   // Latched for the life of the page. After Stop impersonating, the session
@@ -68,39 +64,6 @@ export default function DashboardLayout({
     void touchLastSeen({}).catch(() => {});
   }, [isAuthenticated, impersonatedBy, pathname, touchLastSeen]);
 
-  // Transfer anonymous monitors on first dashboard load. Waits for banStatus
-  // to resolve so a banned account never fires this — the mutation already
-  // guards it server-side, but there's no reason to call it at all here.
-  // Skipped while impersonating, or the admin's own free scan in this browser
-  // would move into the user's account.
-  useEffect(() => {
-    if (isAuthenticated && !impersonatedBy && !wasImpersonatingRef.current && banStatus && !banStatus.banned && !claimedRef.current) {
-      claimedRef.current = true; // Prevent concurrent runs
-      let monitorId: string | undefined;
-      let anonId: string | undefined;
-      try {
-        const stored = localStorage.getItem("pagealert_anon_monitor");
-        if (stored) {
-          const data = JSON.parse(stored);
-          monitorId = data.monitorId;
-          anonId = data.anonId;
-        }
-      } catch {
-        localStorage.removeItem("pagealert_anon_monitor");
-      }
-
-      claimAnonymous({ monitorId: monitorId as Id<"monitors"> | undefined, anonId }).then((result) => {
-        localStorage.removeItem("pagealert_anon_monitor");
-        if (result.transferred > 0) {
-          toast.success(`${result.transferred} monitor${result.transferred !== 1 ? "s" : ""} transferred from your free scan!`);
-        }
-      }).catch((err) => {
-        console.error("[dashboard] Failed to claim anonymous monitors:", err);
-        claimedRef.current = false; // Allow retry on next render
-      });
-    }
-  }, [isAuthenticated, impersonatedBy, banStatus, claimAnonymous]);
-
   if (isLoading) {
     return (
       <div className="flex min-h-screen items-center justify-center">
@@ -117,7 +80,7 @@ export default function DashboardLayout({
   // trip in front of every dashboard render, to catch a case that almost
   // never applies. A banned account sees the shell for the moment the query
   // is in flight, then this screen. This was never a security boundary —
-  // only monitors.create/update and claimMyAnonymousMonitors check isBanned,
+  // only monitors.create/update check isBanned,
   // and a banned account could always call the rest directly.
   if (banStatus?.banned) {
     return (

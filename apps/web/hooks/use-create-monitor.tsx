@@ -8,7 +8,7 @@ import {
   useRef,
   type ReactNode,
 } from "react";
-import { useMutation } from "convex/react";
+import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { NEVER_SUCCEEDED_RETRY_DAYS } from "@/convex/shared";
@@ -23,8 +23,10 @@ export interface CloneDefaults {
   name: string;
   url: string;
   prompt: string;
-  /** Set by Clone. The sheet opens on "Find a product" with this search. */
+  /** Set by Clone and ?find= links. The sheet opens on "Find a product" with this search. */
   searchTerm?: string;
+  /** Text to guess the product's alerts from, in place of `prompt`, when it must stay out of the form. */
+  alertPrompt?: string;
 }
 
 export type ScanStage = "idle" | "scraping" | "extracting" | "saving" | "done";
@@ -68,7 +70,9 @@ export function CreateMonitorProvider({ children }: { children: ReactNode }) {
   const saveScanError = useMutation(api.monitors.saveScanError);
   const removeMutation = useMutation(api.monitors.remove);
   const createLog = useMutation(api.logs.create);
-  // scanBudget not used here — initial monitor creation doesn't consume rescan quota
+  // The first scan spends one of today's scans on the server. Asked here so
+  // a user with none left is told before a monitor is made that cannot be scanned.
+  const scanBudget = useQuery(api.tiers.canScan);
 
   const open = useCallback(() => {
     if (!isScanning) {
@@ -99,6 +103,12 @@ export function CreateMonitorProvider({ children }: { children: ReactNode }) {
       notificationChannels?: Channel[];
     }) => {
       if (isSubmittingRef.current) return;
+      if (scanBudget && !scanBudget.canScan) {
+        toast.error("No scans left today", {
+          description: `Your plan has ${scanBudget.limit} a day, and a new monitor's first scan is one. They reset at midnight UTC.`,
+        });
+        return;
+      }
       isSubmittingRef.current = true;
 
       let monitorId: Id<"monitors">;
@@ -273,7 +283,6 @@ export function CreateMonitorProvider({ children }: { children: ReactNode }) {
         }).catch(() => {});
 
         trackScanCompleted({ url: data.url, itemCount: totalItems, matchCount, durationMs, confidence: insights?.confidence });
-        // Initial scan — doesn't consume rescan budget
 
         setScanStage("done");
       } catch (e) {
@@ -316,7 +325,7 @@ export function CreateMonitorProvider({ children }: { children: ReactNode }) {
         isSubmittingRef.current = false;
       }
     },
-    [createMutation, saveScanResult, saveScanError, createLog]
+    [createMutation, saveScanResult, saveScanError, createLog, scanBudget]
   );
 
   const cancelScan = useCallback(async () => {

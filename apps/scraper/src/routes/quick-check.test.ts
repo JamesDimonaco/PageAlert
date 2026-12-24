@@ -6,20 +6,20 @@ const scraped = (text: string) => ({ url: "https://shop.test/ram", text, title: 
 
 vi.mock("../services/scraper.js", () => ({
   FALLBACK_PROVIDER_ERROR: "Fallback provider",
+  ServiceFault: class ServiceFault extends Error {},
   scrapeUrl: vi.fn(async () => scraped(PAGE)),
 }));
 
-const { scrapeUrl } = await import("../services/scraper.js");
+const { scrapeUrl, ServiceFault } = await import("../services/scraper.js");
 const { quickCheckRoutes } = await import("./quick-check.js");
 
-const check = async (extra: Record<string, unknown>) => {
-  const res = await quickCheckRoutes.request("/", {
+const post = (extra: Record<string, unknown>) =>
+  quickCheckRoutes.request("/", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ url: "https://shop.test/ram", matchConditions: {}, ...extra }),
   });
-  return (await res.json()) as { accessible: boolean; text?: string };
-};
+const check = async (extra: Record<string, unknown>) => (await (await post(extra)).json()) as { accessible: boolean; text?: string };
 
 describe("quick-check route", () => {
   // The drift refresh hands this text to /api/extract, so the page is fetched once.
@@ -47,5 +47,22 @@ describe("quick-check route", () => {
     expect(over.accessible).toBe(true);
     // Keys, so a failure does not print the page.
     expect(Object.keys(over)).not.toContain("text");
+  });
+
+  // The web app counts a failed check against the monitor and, on the
+  // third, emails its owner. A fault of the scraper's own is not the page's,
+  // so it says so in a field an older web app ignores.
+  it("marks a fault of the scraper's own as a service fault", async () => {
+    vi.mocked(scrapeUrl).mockRejectedValueOnce(new ServiceFault("browserType.launch: Executable doesn't exist"));
+    const res = await post({});
+    expect(res.status).toBe(503);
+    expect(await res.json()).toMatchObject({ error: "check_failed", fault: "service" });
+  });
+
+  it("does not mark a page that failed to load", async () => {
+    vi.mocked(scrapeUrl).mockRejectedValueOnce(new Error("page.goto: net::ERR_CONNECTION_REFUSED"));
+    const res = await post({});
+    expect(res.status).toBe(500);
+    expect(await res.json()).not.toHaveProperty("fault");
   });
 });

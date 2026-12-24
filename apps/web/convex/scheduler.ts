@@ -4,8 +4,25 @@ import { claimActivation } from "./monitors";
 import { internalAction, internalMutation, internalQuery, type ActionCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
-import { formatMinorUnits, formatSmsPrice, isProductMonitor, productItem, stockNotShownNote, type ExtractedItem } from "@prowl/shared";
+import {
+  currencyFits,
+  formatMinorUnits,
+  formatSmsPrice,
+  fromMinorUnits,
+  isProductMonitor,
+  listingCurrency,
+  priceChange,
+  printedCurrency,
+  productItem,
+  readFresh,
+  stockNotShownNote,
+  withProductRead,
+  type ExtractedItem,
+  type JudgedEntry,
+  type PriceChange,
+} from "@prowl/shared";
 import { alertChannels, deliverAlert } from "./alerts";
+import { claimSlot } from "./admin";
 import {
   displayHost,
   isBlockedError,
@@ -30,6 +47,7 @@ import {
   isEmptyPageError,
   isSlowLoadError,
   isScraperUnreachable,
+  isScraperFault,
   scraperFailure,
   MAX_DEFERRED_CHECKS,
   WRONG_PAGE_HOLD_MS,
@@ -38,6 +56,7 @@ import {
   alertsOnScore,
   canonicalUrl,
   PROXY_REPROBE_EVERY,
+  alertsAfterRead,
   wantsProductRead,
   FIRST_PRODUCT_READ_DELAY_MS,
   scanStuck,
@@ -94,7 +113,7 @@ function detectChanges(previousItems: Record<string, unknown>[], currentItems: R
   const added = currentItems.filter((i) => !prevByTitle.has(getTitle(i)));
   const removed = previousItems.filter((i) => !currByTitle.has(getTitle(i)));
 
-  const priceChanges: { title: string; oldPrice: number; newPrice: number; change: number; changePercent: number }[] = [];
+  const priceChanges: PriceChange[] = [];
   for (const [titleKey, currItem] of currByTitle) {
     const prevItem = prevByTitle.get(titleKey);
     if (!prevItem) continue;
@@ -106,10 +125,15 @@ function detectChanges(previousItems: Record<string, unknown>[], currentItems: R
         title: String(currItem.title ?? ""),
         oldPrice: pp, newPrice: cp, change,
         changePercent: pp !== 0 ? Math.round((change / pp) * 1000) / 10 : 0,
+        ...(typeof currItem.currency === "string" ? { currency: currItem.currency } : {}),
       });
     }
   }
 
+  return summarizeChanges(added, removed, priceChanges);
+}
+
+function summarizeChanges(added: ItemLike[], removed: ItemLike[], priceChanges: PriceChange[]) {
   const parts: string[] = [];
   if (added.length > 0) parts.push(`${added.length} new`);
   if (removed.length > 0) parts.push(`${removed.length} removed`);
@@ -122,6 +146,21 @@ function detectChanges(previousItems: Record<string, unknown>[], currentItems: R
 }
 
 const MAX_CONCURRENT_CHECKS = 10;
+
+/**
+ * How late the oldest due check may run before the operator hears. Every
+ * slot full is normal for a busy minute. The oldest due monitor is always
+ * picked first, so one 15 minutes late means 15 full minutes running.
+ */
+const DISPATCH_LATE_ALERT_MS = 15 * 60_000;
+/** A backlog does not clear in an hour, and a ping every hour says nothing new. */
+const DISPATCH_LATE_COOLDOWN_MS = 6 * 60 * 60_000;
+/**
+ * Due monitors counted for the alert. Each read is a whole monitor document,
+ * and the count runs before any check is sent, so it stays far inside what
+ * one mutation may read.
+ */
+const BACKLOG_COUNT_CAP = 100;
 
 /** How long after creating a product its owner may still be on the progress screen. */
 const PRODUCT_SCAN_WATCHED_MS = 15 * 60 * 1000;
@@ -197,8 +236,8 @@ export const getMonitorsDue = internalQuery({
     // outlasts MAX_RETRIES parks every monitor permanently — which is exactly
     // what happened when the scraper went down on 19 May 2026. One slot is
     // always held for recovery so a busy active queue can't starve it.
-    // The lower bound keeps out monitors with no due time at all (anonymous
-    // scans), which sort before every number in the index.
+    // The lower bound keeps out monitors with no due time at all (legacy
+    // anonymous scans), which sort before every number in the index.
     const recovering = await ctx.db
       .query("monitors")
       .withIndex("by_status_nextCheckAt", (q) =>
@@ -275,6 +314,17 @@ export const recordCheckResult = internalMutation({
     // Every entry the keyword filter picked this check, judged or not.
     candidateKeys: v.optional(v.array(v.string())),
     candidatePrices: v.optional(v.array(v.object({ key: v.string(), price: v.number() }))),
+    /** Every priced listing on the page, from a quick check. */
+    entryPrices: v.optional(v.array(v.object({ url: v.string(), prices: v.array(v.number()), currency: v.optional(v.string()) }))),
+    /** What this check's product read changed, for History. recordProductRead has stored the price. */
+    productChange: v.optional(v.object({
+      title: v.string(),
+      oldPrice: v.number(),
+      newPrice: v.number(),
+      change: v.number(),
+      changePercent: v.number(),
+      currency: v.optional(v.string()),
+    })),
     soldOutKeys: v.optional(v.array(v.string())),
     soldOutTextHashes: v.optional(v.array(v.string())),
     // Entries judged on this check, verdict included. Kept apart from `items`,
@@ -421,7 +471,7 @@ export const recordCheckResult = internalMutation({
     // told "we'll keep trying" has heard nothing since, so they get an email.
     // A product's owner who could still be watching the scan in the app does
     // not; one whose listing only got in after retries does.
-    // Anonymous monitors are outside this: their owner is an anon_ id with no
+    // Legacy anonymous monitors are outside this: their owner is an anon_ id with no
     // account to activate and no dashboard to send them to.
     if (!monitor.checkCount && !monitor.isAnonymous) {
       const watched = monitor.groupId !== undefined && now - monitor.createdAt < PRODUCT_SCAN_WATCHED_MS;
@@ -451,6 +501,7 @@ export const recordCheckResult = internalMutation({
 
     if (args.schema) {
       updates.schema = args.schema;
+      updates.freshReads = [];
     }
 
     // A full read records no price or stock: only a quick check's product read
@@ -459,7 +510,10 @@ export const recordCheckResult = internalMutation({
     // allows, once per product.
     // First full read only: a page that never yields a reading would
     // otherwise book an early check after every full read, forever.
-    if (args.aiExtracted && !monitor.lastAiExtractAt && monitor.lastSeen === undefined && wantsProductRead({ ...monitor, schema: args.schema ?? monitor.schema })) {
+    const read = { ...monitor, schema: args.schema ?? monitor.schema };
+    const alertOn = args.aiExtracted ? alertsAfterRead(read) : monitor.alertOn;
+    updates.alertOn = alertOn;
+    if (args.aiExtracted && !monitor.lastAiExtractAt && monitor.lastSeen === undefined && wantsProductRead({ ...read, alertOn })) {
       updates.nextCheckAt = now + FIRST_PRODUCT_READ_DELAY_MS;
     }
 
@@ -555,6 +609,19 @@ export const recordCheckResult = internalMutation({
       updates.lastMatchAt = now;
     }
 
+    // A quick check's prices and matches, so the monitor page agrees with the
+    // alert. Not from a held read: that was the wrong page.
+    const judged = (args.scoredCandidates ?? []) as ScoredCandidate[];
+    const fresh =
+      !args.schema && !held && (args.entryPrices || judged.length > 0)
+        ? readFresh(monitor, {
+            entries: args.entryPrices ?? [],
+            judged: judgedEntries(judged, args.matches as Record<string, unknown>[]),
+            productRead: wantsProductRead(monitor),
+          })
+        : null;
+    if (fresh) updates.freshReads = fresh.reads;
+
     await ctx.db.patch(args.monitorId, updates);
 
     // Unchanged page: monitor bookkeeping is done, skip the scrapeResults
@@ -562,7 +629,11 @@ export const recordCheckResult = internalMutation({
     if (args.unchanged) return { parked: false, parkReason: null, newMatchKeys: [] as string[], resultId: null };
 
     // Compute changes from the previous scrape result
-    let changes;
+    const productChanges = args.productChange ? [args.productChange] : [];
+    let changes =
+      fresh || args.productChange
+        ? summarizeChanges(fresh?.added ?? [], [], [...productChanges, ...(fresh?.priceChanges ?? [])])
+        : undefined;
     if (args.items && args.items.length > 0) {
       const prevResult = await ctx.db
         .query("scrapeResults")
@@ -598,17 +669,42 @@ export const recordCheckResult = internalMutation({
  * Put a check off without recording an outcome, for one that never reached
  * the scraper. False once it has been put off MAX_DEFERRED_CHECKS times
  * running: the caller then records the failure.
+ *
+ * `hold` is for a fault the scraper reports as its own, which only a browser
+ * that will not launch raises and no page can cause. It has no limit and
+ * leaves the count alone, so the monitor carries on from where it was once
+ * checks work.
  */
 export const deferCheck = internalMutation({
-  args: { monitorId: v.id("monitors") },
-  handler: async (ctx, { monitorId }) => {
+  args: { monitorId: v.id("monitors"), hold: v.optional(v.boolean()) },
+  handler: async (ctx, { monitorId, hold }) => {
     const monitor = await ctx.db.get(monitorId);
     // Paused or parked while the check ran: leave it that way.
     if (!monitor || monitor.nextCheckAt === undefined || (monitor.status !== "active" && monitor.status !== "error")) return true;
+    if (hold) {
+      await ctx.db.patch(monitorId, { nextCheckAt: Date.now() + SCRAPER_UNREACHABLE_RETRY_MS });
+      return true;
+    }
     const deferredChecks = (monitor.deferredChecks ?? 0) + 1;
     if (deferredChecks > MAX_DEFERRED_CHECKS) return false;
     await ctx.db.patch(monitorId, { nextCheckAt: Date.now() + SCRAPER_UNREACHABLE_RETRY_MS, deferredChecks });
     return true;
+  },
+});
+
+/** The backlog, when the oldest due check is DISPATCH_LATE_ALERT_MS late and no alert went out in the cooldown. */
+export const claimDispatchLateAlert = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const now = Date.now();
+    const due = () =>
+      ctx.db
+        .query("monitors")
+        .withIndex("by_status_nextCheckAt", (q) => q.eq("status", "active").gte("nextCheckAt", 0).lte("nextCheckAt", now));
+    const oldest = await due().first();
+    if (!oldest || now - oldest.nextCheckAt! < DISPATCH_LATE_ALERT_MS) return null;
+    if (!(await claimSlot(ctx, "admin:dispatch-late", DISPATCH_LATE_COOLDOWN_MS))) return null;
+    return { due: (await due().take(BACKLOG_COUNT_CAP)).length, lateMs: now - oldest.nextCheckAt! };
   },
 });
 
@@ -634,6 +730,13 @@ export const runScheduledChecks = internalAction({
       console.warn(
         `[scheduler] dispatch saturated at ${MAX_CONCURRENT_CHECKS}/min — checks are running late`
       );
+      const late = await ctx.runMutation(internal.scheduler.claimDispatchLateAlert, {});
+      if (late) {
+        const count = late.due >= BACKLOG_COUNT_CAP ? `${late.due}+` : String(late.due);
+        await ctx.scheduler.runAfter(0, internal.admin.notify, {
+          text: `PageAlert: checks are running late. ${count} monitors are due, the oldest ${Math.floor(late.lateMs / 60_000)} minutes overdue. The scheduler sends ${MAX_CONCURRENT_CHECKS} a minute.`,
+        });
+      }
     }
 
     // Run checks concurrently (up to MAX_CONCURRENT_CHECKS)
@@ -670,12 +773,9 @@ export const runScheduledChecks = internalAction({
         // An escalation is a reach for the proxy after a block; a
         // proxy-preferred check is routine traffic for a site we already know
         // needs it. Only the first kind counts against the burst cap.
+        const escalation = !proxyFirst && (monitor.proxyPreferred !== true || reprobeDirect);
         const useProxy =
-          wantProxy &&
-          !scraperDown &&
-          (await ctx.runMutation(internal.admin.reserveFallbackCall, {
-            escalation: !proxyFirst && (monitor.proxyPreferred !== true || reprobeDirect),
-          }));
+          wantProxy && !scraperDown && (await ctx.runMutation(internal.admin.reserveFallbackCall, { escalation }));
         let strategyLabel = "quick-check";
         try {
           const tier = await ctx.runQuery(internal.scheduler.getUserTier, { userId: monitor.userId });
@@ -804,6 +904,21 @@ export const runScheduledChecks = internalAction({
           // page, so it costs the monitor no retry and sends no alert. The
           // health poll (admin.checkScraperHealth) tells us if it lasts.
           if (isScraperUnreachable(msg) && (await ctx.runMutation(internal.scheduler.deferCheck, { monitorId: monitor._id }))) {
+            return;
+          }
+          // The scraper says the fault is its own, so it can last as long as
+          // a bad deploy does. Put off without limit; the operator hears.
+          // The scraper checks its browser before it pays for a proxy fetch,
+          // so the call reserved for this check was never made.
+          if (isScraperFault(msg)) {
+            await ctx.runMutation(internal.scheduler.deferCheck, { monitorId: monitor._id, hold: true });
+            if (useProxy) await ctx.runMutation(internal.admin.releaseFallbackCall, { escalation });
+            const send = await ctx.runMutation(internal.admin.claimAlertSlot, { key: "admin:scraper-fault", minIntervalMs: 60 * 60 * 1000 });
+            if (send) {
+              await ctx.scheduler.runAfter(0, internal.admin.notify, {
+                text: `PageAlert: the scraper reports a fault of its own. Checks are put off, not counted. ${msg.slice(0, 300)}`,
+              });
+            }
             return;
           }
 
@@ -1076,6 +1191,21 @@ type ScoredCandidate = QuickCheckCandidate & {
   stock?: { inStock: boolean | null; price: number | null; currency: string | null };
 };
 
+/** What readFresh needs from the entries a check judged and those it alerted on. */
+function judgedEntries(scored: ScoredCandidate[], matches: Record<string, unknown>[]): JudgedEntry[] {
+  const matched = new Set(matches.map(matchKey));
+  return scored.map((c) => ({
+    title: c.title,
+    url: c.url,
+    price: c.price,
+    snippet: c.snippet,
+    matched: matched.has(matchKey(c)),
+    turnedDown: !alertsOnScore(c.matchScore),
+    ...(c.stock ? { inStock: c.stock.inStock } : {}),
+    currency: printedCurrency(c.snippet, c.price),
+  }));
+}
+
 /**
  * Entries on the page now that the AI passed, leaving out any read as sold
  * out. The count the user sees, so never the keyword filter's hits.
@@ -1173,19 +1303,21 @@ async function runQuickCheck(
   // whenever its own text changes. Placed before the unchanged short-circuit
   // so a monitor that has just switched an alert on takes its baseline
   // even on a page that has not moved.
+  let productChange: PriceChange | undefined;
   if (readsProduct && result.product && result.product.hash !== monitor.productFingerprint) {
     if (result.product.matched === false) {
       console.warn(`[scheduler] Quick check ${monitor._id}: product title not on the page, reading on any page change`);
     }
-    await readProduct(ctx, monitor, result.product, scraperUrl, scraperKey);
+    productChange = await readProduct(ctx, monitor, result.product, scraperUrl, scraperKey);
   }
 
   // Cheap short-circuit: content identical to the last scan — record the
   // check happened and stop. No result row, no match notifications. Not
   // once a wrong-page hold has run out: the read after that ends it, and an
-  // unchanged page would otherwise never get one.
+  // unchanged page would otherwise never get one. Not when this read has
+  // just confirmed a held price either: History has yet to record it.
   const holdRanOut = monitor.wrongPageSince !== undefined && Date.now() - monitor.wrongPageSince >= WRONG_PAGE_HOLD_MS;
-  if (contentHash && monitor.contentFingerprint && contentHash === monitor.contentFingerprint && !holdRanOut) {
+  if (contentHash && monitor.contentFingerprint && contentHash === monitor.contentFingerprint && !holdRanOut && !productChange) {
     await ctx.runMutation(internal.scheduler.recordCheckResult, {
       monitorId: monitor._id,
       hasNewMatches: false,
@@ -1317,6 +1449,8 @@ async function runQuickCheck(
       contentFingerprint: contentHash,
       candidateKeys: seenAfterCheck,
       candidatePrices: pricesAfterCheck(new Set()),
+      entryPrices: result.entryPrices,
+      productChange,
       usedProxy: useProxy,
     });
     console.log(`[scheduler] Quick check ${monitor._id}: ${visible.length} candidate(s), none new`);
@@ -1340,11 +1474,17 @@ async function runQuickCheck(
   const unjudged = new Set(
     asksStock ? scored.filter((c) => c.matchScore === null && unseenKeys.has(matchKey(c))).map(matchKey) : []
   );
+  const currency = listingCurrency(monitor.schema);
   // Carries the stock read the way a full read's items do, so the alert can
   // say when stock was asked for and not shown.
   const matches = scored
     .filter((c) => alertsOnScore(c.matchScore) && !soldOutStill(c) && !unjudged.has(matchKey(c)) && !repricedUnjudged.has(matchKey(c)))
-    .map((c) => (asksStock ? { ...c, inStock: c.stock?.inStock ?? null } : c));
+    .map((c) => ({
+      ...c,
+      ...(asksStock ? { inStock: c.stock?.inStock ?? null } : {}),
+      // The check may read only a "$", so the alert's currency comes from the last full read.
+      ...(currency && currencyFits(printedCurrency(c.snippet, c.price), currency) ? { currency } : {}),
+    }));
   // Queued whatever it scored: the scorer marks an entry down for being sold
   // out when the prompt wants stock, so a low score cannot tell an unwanted
   // entry from a wanted one that is sold out.
@@ -1378,6 +1518,8 @@ async function runQuickCheck(
     contentFingerprint: contentHash,
     candidateKeys: seenAfterCheck.filter((k) => !unjudged.has(k)),
     candidatePrices: pricesAfterCheck(repricedLater),
+    entryPrices: result.entryPrices,
+    productChange,
     // Left alone while a stock alert covers the restock, so the queue is
     // still there if that alert is turned off.
     ...(asksStock && !stockAlerted ? { soldOutKeys, soldOutTextHashes } : {}),
@@ -1460,7 +1602,7 @@ async function readProduct(
   product: { excerpt: string; hash: string },
   scraperUrl: string,
   scraperKey: string
-): Promise<void> {
+): Promise<PriceChange | undefined> {
   const [scored] = await scoreQuickCheckCandidates(
     [{ title: productTitle(monitor), url: monitor.url, price: null, snippet: product.excerpt }],
     monitor,
@@ -1471,12 +1613,14 @@ async function readProduct(
   if (!scored?.stock) {
     console.warn(`[scheduler] Product read for ${monitor._id} came back without stock — retrying on the next change`);
   }
-  await ctx.runMutation(internal.scheduler.recordProductRead, {
+  const { change } = await ctx.runMutation(internal.scheduler.recordProductRead, {
     monitorId: monitor._id,
     url: monitor.url,
     productFingerprint: product.hash,
+    matched: scored !== undefined && scored.matchScore !== null && alertsOnScore(scored.matchScore),
     ...(scored?.stock ?? { inStock: null, price: null, currency: null }),
   });
+  return change;
 }
 
 async function runFullExtract(
@@ -1696,10 +1840,12 @@ export const recordProductRead = internalMutation({
     inStock: v.union(v.boolean(), v.null()),
     price: v.union(v.number(), v.null()),
     currency: v.union(v.string(), v.null()),
+    /** The AI scored the product as a match. */
+    matched: v.optional(v.boolean()),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<{ alerts: ProductAlert[]; change?: PriceChange }> => {
     const monitor = await ctx.db.get(args.monitorId);
-    if (!monitor || monitor.url !== args.url) return { alerts: [] as ProductAlert[] };
+    if (!monitor || monitor.url !== args.url) return { alerts: [] };
 
     const previous = monitor.lastSeen ?? {};
     const on = monitor.alertOn ?? {};
@@ -1767,11 +1913,13 @@ export const recordProductRead = internalMutation({
         }
         const price = { kind: "price" as const, oldPrice, newPrice, currency };
         const target = on.priceBelow;
+        // The scan judged the same prompt and has already sent the match.
+        const toldByScan = monitor.alertsFollowPrompt === true && monitor.matchCount > 0;
         if (on.priceDrop === true && oldPrice !== undefined && newPrice < oldPrice) {
           alerts.push({ ...price, reason: "drop" });
         } else if (target && target.currency !== currency) {
           console.warn(`[scheduler] ${monitor._id}: target is in ${target.currency} but the price read in ${currency}, not compared`);
-        } else if (target && newPrice <= target.amount && (oldPrice === undefined || oldPrice > target.amount)) {
+        } else if (target && newPrice <= target.amount && (oldPrice === undefined ? !toldByScan : oldPrice > target.amount)) {
           alerts.push({ ...price, reason: "below", target: target.amount });
         }
       }
@@ -1793,8 +1941,21 @@ export const recordProductRead = internalMutation({
       }
     }
 
+    const { price: oldPrice, currency: oldCurrency } = previous;
+    const { price: newPrice, currency } = priceFields;
+    const from = oldPrice !== undefined && oldCurrency === currency && oldPrice !== newPrice ? fromMinorUnits(oldPrice, oldCurrency!) : null;
+    const to = newPrice !== undefined && currency !== undefined ? fromMinorUnits(newPrice, currency) : null;
+    const change = from !== null && to !== null ? priceChange(productTitle(monitor), from, to, currency) : undefined;
+
     const inStock = args.inStock ?? previous.inStock;
+    // Only what this read made out: the last known price can be older than the full read on show.
+    const accepted = args.price !== null && args.price === newPrice && args.currency === currency;
     await ctx.db.patch(args.monitorId, {
+      freshReads: withProductRead(monitor, {
+        ...(accepted ? { price: newPrice, currency } : {}),
+        ...(args.inStock !== null ? { inStock: args.inStock } : {}),
+        matched: args.matched,
+      }),
       // A held price or currency needs a confirming read. Keeping the old
       // fingerprint makes the next check read again, even if the page has not
       // changed. Every other read advances it, so a failed confirmation is
@@ -1810,7 +1971,7 @@ export const recordProductRead = internalMutation({
     for (const alert of alerts) {
       await ctx.scheduler.runAfter(0, internal.scheduler.sendProductAlert, { monitorId: args.monitorId, alert });
     }
-    return { alerts };
+    return { alerts, ...(change ? { change } : {}) };
   },
 });
 

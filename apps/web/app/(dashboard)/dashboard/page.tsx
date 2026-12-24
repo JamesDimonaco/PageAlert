@@ -30,6 +30,7 @@ import { api } from "@/convex/_generated/api";
 import { toast } from "sonner";
 import { trackMonitorDeleted, trackMonitorPaused, trackMonitorResumed, trackEvent, setUserProperties, captureException } from "@/lib/posthog";
 import { errorText } from "@/lib/utils";
+import { findLinkDefaults } from "@/lib/create-defaults";
 import { MATCH_FILTERS, SORTS, passesMatchFilter, pauseToast, sortEntries, type MatchFilter, type SortKey } from "@/lib/monitor-list";
 import { isPausedOrPausing } from "@/convex/shared";
 import type { Doc, Id } from "@/convex/_generated/dataModel";
@@ -51,7 +52,7 @@ const STATUS_FILTERS = [
 ];
 
 export default function DashboardPage() {
-  const { monitors, togglePause, deleteMonitor, updateMonitor, toggleMute } = useMonitors();
+  const { monitors, togglePause, deleteMonitor, toggleMute } = useMonitors();
   const { open: openCreate, openWithDefaults } = useCreateMonitor();
   const { tier, resolved: tierResolved, maxMonitors } = useTier();
   const searchParams = useSearchParams();
@@ -98,6 +99,7 @@ export default function DashboardPage() {
 
   // ?find=<product> opens the sheet on Find a product with that search typed
   // in, one click from running. The first-monitor announcement links here.
+  // The PC parts templates add &prompt=, which only ticks the alert boxes.
   const lastHandledFindRef = useRef<string | null>(null);
   useEffect(() => {
     const searchTerm = searchParams.get("find")?.trim().slice(0, 200);
@@ -114,13 +116,14 @@ export default function DashboardPage() {
       toast.error("Monitor limit reached", { description: "Upgrade your plan to add more monitors." });
       return;
     }
-    openWithDefaults({ name: "", url: "", prompt: "", searchTerm });
+    openWithDefaults(findLinkDefaults(searchTerm, searchParams.get("prompt")));
     trackEvent("onboarding_deeplink_opened", { find: searchTerm });
   }, [searchParams, openWithDefaults, router, atLimit]);
 
   // Handle ?try=<url>&prompt=<prompt> — opens the create-monitor sheet
   // pre-populated. Used by the day-0 onboarding email's "Try this monitor"
-  // button. See PROWL-038 Phase 4e.
+  // button (see PROWL-038 Phase 4e) and by the PC parts templates, which
+  // also name the monitor with &name=.
   const lastHandledTryRef = useRef<string | null>(null);
   useEffect(() => {
     const tryUrl = searchParams.get("try");
@@ -155,14 +158,13 @@ export default function DashboardPage() {
     }
 
     lastHandledTryRef.current = key;
-    openWithDefaults({ name: "", url: tryUrl, prompt: tryPrompt });
+    openWithDefaults({ name: searchParams.get("name")?.trim().slice(0, 200) ?? "", url: tryUrl, prompt: tryPrompt });
     trackEvent("onboarding_deeplink_opened", {
       url_host: parsed.hostname,
     });
     router.replace("/dashboard", { scroll: false });
   }, [searchParams, openWithDefaults, router, atLimit]);
   const scanBudget = useQuery(api.tiers.canScan);
-  const consumeScan = useMutation(api.tiers.consumeScan);
   const saveScanResult = useMutation(api.monitors.saveScanResult);
   const saveScanError = useMutation(api.monitors.saveScanError);
   const createLog = useMutation(api.logs.create);
@@ -176,38 +178,25 @@ export default function DashboardPage() {
   }, [monitors]);
 
   async function handleRescan(monitorId: Id<"monitors">) {
-    // Atomically consume a scan from the daily budget
-    try {
-      const result = await consumeScan();
-      if (!result.success) {
-        trackEvent("scan_budget_exceeded", { limit: result.limit });
-        toast.error("No manual rescans left today", {
-          description: `Your plan has ${result.limit} a day. They reset at midnight UTC. Automatic checks keep running.`,
-        });
-        return;
-      }
-    } catch (e) {
-      captureException(e, { context: "consumeScan" });
-      toast.error("Failed to check scan budget");
-      return;
-    }
-
     const monitor = monitors.find((m) => m._id === monitorId);
     if (!monitor) return;
 
     const startTime = Date.now();
 
     try {
-      // Set status to scanning so the badge updates immediately
-      await updateMonitor(monitorId, { status: "scanning" as "active" }); // "scanning" in Convex schema, types regenerate with npx convex dev
-
+      // The route spends one of today's scans and marks the monitor scanning.
       const res = await fetch("/api/scraper/extract", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ url: monitor.url, prompt: monitor.prompt, name: monitor.name }),
+        body: JSON.stringify({ url: monitor.url, prompt: monitor.prompt, name: monitor.name, monitorId }),
       });
       const json = await res.json();
       const durationMs = Date.now() - startTime;
+      if (res.status === 429) {
+        trackEvent("scan_budget_exceeded", { limit: json.limit });
+        toast.error("Rescan not started", { description: json.error });
+        return;
+      }
 
       if (!res.ok) throw new Error(json.message || json.error || "Failed");
 
@@ -242,7 +231,6 @@ export default function DashboardPage() {
       toast.success("Rescan complete", {
         description: `${totalItems} items, ${matchCount} matches`,
       });
-      // Scan budget already consumed atomically above
     } catch (e) {
       const msg = errorText(e, e instanceof Error ? e.message : "Rescan failed");
       const durationMs = Date.now() - startTime;
@@ -474,7 +462,7 @@ export default function DashboardPage() {
         <StatsCards monitors={monitors} />
         {scanBudget && (
           <p className="text-xs text-muted-foreground">
-            {scanBudget.remaining} of {scanBudget.limit} manual rescans left today
+            {scanBudget.remaining} of {scanBudget.limit} scans left today
           </p>
         )}
       </div>
