@@ -331,8 +331,8 @@ function findEuropean(text: string, { re, currency }: (typeof EUROPEAN_PRICES)[n
   return [...byNumber.values()];
 }
 
-/** "From £42.21 per month", "£36/mo", "£1,250 pcm", "£99 a year". */
-const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk|year|yr|annum)|\/\s*[mwy]|pcm|pm|pw|pa)\b|^\s*(?:(?:\/|per|pro|par|im|al|por)\s*(?:monat|månad|mån|måned|md|maand|mois|mes|mese)\b|(?:suggested )?monthly payment|měsíčně|miesięcznie)/i;
+/** "From £42.21 per month", "£36/mo", "£1,250 pcm", "£99 a year", "146,66 zł x 30 rat". */
+const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk|year|yr|annum)|\/\s*[mwy]|pcm|pm|pw|pa)\b|^\s*(?:(?:\/|per|pro|par|im|al|por)\s*(?:monat|månad|mån|måned|md|maand|mois|mes|mese)\b|(?:suggested )?monthly payment|měsíčně|miesięcznie|x\s*\d{1,2}\s+(?:rat|payments|instal?lments|months)\b)/i;
 /** "4 payments of £25". */
 const RECURRING_BEFORE = /\bpayments of\s*$/i;
 /** "Was: £1,859.99", "RRP £1,679", "Previous price £9". Lost line breaks give "24 DecWas:", so no word boundary. */
@@ -345,12 +345,14 @@ const PRICE_AHEAD = String.raw`(?:[$£€₹]|\d[\d.,\u00a0\u202f]*[-–—]?\s*
 const FEE_AFTER = new RegExp(String.raw`^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*${PRICE_AHEAD})`, "i");
 /** "Save £230", "Save a further £977", "Up to £80 trade-in" and "-1 000 kr", but not the price in "Subscribe & Save £9.49" or the far end of "£899-£1,479". */
 const SAVE_BEFORE = /(?:(?<!subscribe\s*(?:&|and)\s*)save(?:\s+an?)?(?:\s+(?:further|extra|additional))?|ušetříte|säästä|spar(?:a|en)?|économisez|ahorra|bespaar|risparmi|up to|jusqu['’]à)\s*:?\s*$|(?:^|[\s([])[-−]$/i;
-/** "£20 off". */
-const SAVE_AFTER = /^\s*off\b/i;
+/** "£20 off", "a further £60 reduction". */
+const SAVE_AFTER = /^\s*(?:off|reduction)\b/i;
 /** "Earn £99 in rewards". */
 const EARN_BEFORE = /\bearn\s*$/i;
-/** "Refurbished available at £35", "3 offers from £5 - £9", "2 for £8". */
-const OFFER_BEFORE = /(?:\b(?:available|options|offers)\s+(?:at|for|from)\s*:?\s*(?:[$£€]?[\d.,]+\s*[-–]\s*)?|\b\d{1,2}\s+f[oöü]r\s*)$/i;
+/** "Refurbished available at £35", "3 offers from £5 - £9", "2 for £8", and what instalments come to in Polish. */
+const OFFER_BEFORE = /(?:\b(?:available|options|offers)\s+(?:at|for|from)\s*:?\s*(?:[$£€]?[\d.,]+\s*[-–]\s*)?|\b\d{1,2}\s+f[oöü]r\s*|spłacisz tylko\s*)$/i;
+/** "£99.99 when bought with a TV". */
+const OFFER_AFTER = /^\s*when (?:bought|purchased|you buy)\b/i;
 const SAVINGS_BEFORE = /savings?\s*:?\s*$/i;
 const EX_VAT = String.raw`\(?(?:ex(?:cl(?:uding)?)?\.?\s*(?:vat|gst|btw)|e[kx]s?kl\.?\s*(?:moms|mva)|zzgl\.?\s*mwst|bez\s*dph)`;
 const EX_VAT_BEFORE = new RegExp(String.raw`${EX_VAT}\s*:?\s*$`, "i");
@@ -401,7 +403,7 @@ function findPriceHits(text: string): PriceHit[] {
         saving: SAVE_BEFORE.test(before) || SAVE_AFTER.test(after),
         underSavings: SAVINGS_BEFORE.test(before),
         earned: EARN_BEFORE.test(before),
-        otherOffer: OFFER_BEFORE.test(before),
+        otherOffer: OFFER_BEFORE.test(before) || OFFER_AFTER.test(after),
         bracketed: /\(\s*$/.test(before) && /^\s*\)/.test(after),
         exVat: EX_VAT_AFTER.test(after) || EX_VAT_BEFORE.test(before),
       };

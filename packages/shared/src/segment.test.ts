@@ -997,6 +997,11 @@ describe("a shop that prints finance and struck-out prices", () => {
     ["1\u00a0179€95 Jusqu'à 80 € supplémentaires sur le montant de la reprise", [1179.95]],
     ["£499 Up to £80 trade-in", [499]],
     ["Säästä 95,00 € 799,90 €", [799.9]],
+    // Costco and Media Expert.
+    ["£279.99 A further £60 reduction automatically applied at checkout", [279.99]],
+    ["£999.99 get the [Samsung HW-Q600H](https://s.test/a) for £99.99 when bought with a TV", [999.99]],
+    ["£99.99 £25 x 4 payments or £90 when you buy 2", [99.99]],
+    ["4\u202f399,99 zł 146,66 zł x 30 rat 0% W ratach spłacisz tylko 4\u202f106,67 zł", [4399.99]],
     // Power.dk, which told a shopper the saving was the price.
     ["SPAR 1.300,-\n2299\nDKK\nFørpris: 3.599,-", [2299]],
     ["Spara 1\u00a0000 kr 5\u00a0790 kr", [5790]],
