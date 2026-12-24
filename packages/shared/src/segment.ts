@@ -198,6 +198,8 @@ interface PriceHit extends Amount {
   saving: boolean;
   /** Follows "Savings", which can also be a badge above the price. */
   underSavings: boolean;
+  /** Says it leaves VAT out. */
+  exVat: boolean;
 }
 
 /**
@@ -318,6 +320,10 @@ const FEE_AFTER = /^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|d
 /** "Save £230", but not the price in "Subscribe & Save £9.49". */
 const SAVE_BEFORE = /(?<!subscribe\s*(?:&|and)\s*)save\s*:?\s*$/i;
 const SAVINGS_BEFORE = /savings?\s*:?\s*$/i;
+const EX_VAT = String.raw`\(?(?:ex(?:cl(?:uding)?)?\.?\s*(?:vat|gst|btw)|e[kx]s?kl\.?\s*(?:moms|mva)|zzgl\.?\s*mwst|bez\s*dph)`;
+const EX_VAT_BEFORE = new RegExp(String.raw`${EX_VAT}\s*:?\s*$`, "i");
+/** "£10 ex VAT", but not the £12 in "£12 ex VAT £10". */
+const EX_VAT_AFTER = new RegExp(String.raw`^\s*${EX_VAT}(?!\s*:?\s*(?:[$£€₹]|\d[\d.,\u00a0\u202f]*\s?(?:€|EUR\b)))`, "i");
 /** Enough text either side of a price for the patterns above. */
 const ASIDE_WINDOW = 48;
 
@@ -350,6 +356,7 @@ function findPriceHits(text: string): PriceHit[] {
         fee: FEE_AFTER.test(after) || FEE_BEFORE.test(before),
         saving: SAVE_BEFORE.test(before),
         underSavings: SAVINGS_BEFORE.test(before),
+        exVat: EX_VAT_AFTER.test(after) || EX_VAT_BEFORE.test(before),
       };
     });
 }
@@ -480,10 +487,36 @@ function pricesByEntry(text: string, marks: LinkMark[], links: ListingLink[], ca
     byListing.set(key, [...(byListing.get(key) ?? []), ...prices]);
   });
   const costs = new Map([...byListing].map(([key, all]) => [key, costsOf(all)]));
+  dropUnlabelledExVat([...costs.values()]);
   return owned.map((prices, i) => {
     const cost = costs.get(links[i]!.key)!;
     return cost.size > 0 ? prices.filter((hit) => cost.has(hit)) : prices;
   });
+}
+
+/** 25% is left out: a price without it is also a price with a fifth off. */
+const VAT_RATES = [19, 20, 21, 22, 23, 24];
+
+/**
+ * Trade shops print a second price without VAT, some with no label. One
+ * listing with that gap could be a sale. A page where nearly every listing
+ * with two prices has it, to the penny, is not.
+ */
+function dropUnlabelledExVat(listings: Set<PriceHit>[]): void {
+  const cents = (value: number) => Math.round(value * 100);
+  const several = listings
+    .map((costs) => ({ costs, prices: new Set([...costs].map((hit) => cents(hit.value))) }))
+    .filter(({ prices }) => prices.size > 1);
+  for (const rate of VAT_RATES) {
+    // Shops round the odd penny either way.
+    const without = (price: number) => [Math.floor, Math.ceil].map((round) => round(price / (1 + rate / 100)));
+    const pairs = several
+      .map(({ costs, prices }) => ({ costs, exVat: new Set([...prices].flatMap(without).filter((price) => prices.has(price))) }))
+      .filter(({ exVat }) => exVat.size > 0);
+    if (pairs.length < 3 || pairs.length < several.length * 0.8) continue;
+    pairs.forEach(({ costs, exVat }) => costs.forEach((hit) => exVat.has(cents(hit.value)) && costs.delete(hit)));
+    return;
+  }
 }
 
 /** The prices of one listing, in page order, that say what it costs. Empty when none clearly does. */
@@ -506,7 +539,7 @@ function costsOf(all: PriceHit[]): Set<PriceHit> {
   const isExtra = (hit: PriceHit) =>
     hit.recurring &&
     (highestOneOff > hit.value || (firstOneOff !== undefined && firstOneOff.at < hit.at && firstOneOff.value > hit.value / 2));
-  return new Set(charges.filter((hit) => !hit.old && !isExtra(hit)));
+  return new Set(charges.filter((hit) => !hit.old && !hit.exVat && !isExtra(hit)));
 }
 
 export interface EntryPrices {

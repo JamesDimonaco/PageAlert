@@ -867,6 +867,43 @@ describe("a shop that prints finance and struck-out prices", () => {
     expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toEqual([{ url: "https://s.test/a", prices, currency: "EUR" }]);
   });
 
+  // A £450 card passed an "under £400" limit on its price without VAT.
+  it.each([
+    "£1,449 £1,207.50 ex VAT",
+    "£1,449\nex. VAT £1,207.50",
+    "£1,449 inc VAT (£1,207.50 excluding VAT)",
+    "Dell Price £1,449 £1,207.50 excluding VAT @20%",
+    "1.449,00 € 1.217,65 € zzgl. MwSt.",
+    "€ 1.449,00 € 1.197,52 excl. btw",
+  ])("reads the price with VAT in %j", (line) => {
+    expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toMatchObject([{ prices: [1449] }]);
+  });
+
+  it("keeps a price without VAT when it is the only one", () => {
+    expect(entryPrices("[Card](https://s.test/a) £1,207.50 ex VAT")).toMatchObject([{ prices: [1207.5] }]);
+  });
+
+  const priceList = (...lines: string[]) => entryPrices(lines.map((line, i) => `[Card ${i}](https://s.test/${i}) ${line}`).join("\n")).map((e) => e.prices);
+
+  // AWD-IT and Proshop print the second price with no label at all.
+  it("knows the price without VAT by its page, where every listing has the same gap", () => {
+    expect(priceList("£449.99 £374.99", "£1,288.93 £1,074.11", "£99", "£115.95 £96.62")).toEqual([[449.99], [1288.93], [99], [115.95]]);
+    expect(priceList("484,24 € (406,92 €)", "9.399,90 € (7.899,08 €)", "1.099,48 € (923,93 €)")).toEqual([[484.24], [9399.9], [1099.48]]);
+  });
+
+  it.each([19, 20, 21, 22, 23, 24])("knows a price without %i% VAT", (rate) => {
+    const prices = [119.95, 459.5, 1099];
+    expect(priceList(...prices.map((price) => `€${price} €${(price / (1 + rate / 100)).toFixed(2)}`))).toEqual(prices.map((price) => [price]));
+  });
+
+  it("does not take a sale for VAT", () => {
+    const sale = [[59.99, 49.99], [120, 100], [24, 20], [45, 30], [80, 70]];
+    expect(priceList(...sale.map(([was, now]) => `£${was} £${now}`))).toEqual(sale);
+    // Two are not a pattern, and neither is a fifth off everything: 25% VAT looks just like it.
+    expect(priceList("£59.99 £49.99", "£120 £100")).toEqual([[59.99, 49.99], [120, 100]]);
+    expect(priceList("€100 €80", "€50 €40", "€200 €160")).toEqual([[100, 80], [50, 40], [200, 160]]);
+  });
+
   // For a rental the monthly figure is the price.
   it("keeps a monthly price when it is the only kind there is", () => {
     const rental = "[2 bed flat, Leith](https://let.test/1)\n£1,250 pcm\n£288 pw";
