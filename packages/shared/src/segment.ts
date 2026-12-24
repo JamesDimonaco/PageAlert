@@ -45,12 +45,13 @@ const euroNumber = (groupMarks: string, mark: string) =>
 
 /**
  * A euro number that ends at its sign or code, so it cannot start inside a
- * longer number: "1,23,456 €" reads nothing. Here a no-break space groups
+ * longer number: "1,23,456 €" reads nothing. Nor is it a pound or dollar price
+ * in front of a euro one: "£49.99 €55". Here a no-break space groups
  * thousands too: "1\u00a0299,00 €". After the sign it does not, and a plain
  * space never does: "€ 5\u00a0250 ml" is 5 and "PlayStation 5 549,99 €" is 549,99.
  */
 const euroNumberBefore = (name: string) =>
-  String.raw`(?<![\d.,])(?<${name}>${euroNumber(String.raw`.,\u00a0\u202f`, `${name}Mark`)})`;
+  String.raw`(?<!\d|\d[.,]|[$£]\s?)(?<${name}>${euroNumber(String.raw`.,\u00a0\u202f`, `${name}Mark`)})`;
 
 /** One line break, with the page's own indentation. */
 const LINE_BREAK = String.raw`[^\S\n]*\n[^\S\n]*`;
@@ -143,9 +144,9 @@ function parseEuro(raw: string, decimalMark: string | undefined): number {
  * The mark a page writes its euro decimals with, read from the numbers that
  * have two decimals. Undefined with none of them, or as many each way.
  */
-function decimalMarkOf(numbers: string[]): string | undefined {
-  const points = numbers.filter((n) => /\.\d\d$/.test(n)).length;
-  const commas = numbers.filter((n) => /,\d\d$/.test(n)).length;
+function decimalMarkOf(numbers: (string | undefined)[]): string | undefined {
+  const points = numbers.filter((n) => n && /\.\d\d$/.test(n)).length;
+  const commas = numbers.filter((n) => n && /,\d\d$/.test(n)).length;
   if (points === commas) return undefined;
   return points > commas ? "." : ",";
 }
@@ -163,12 +164,21 @@ function decimalMarkOf(numbers: string[]): string | undefined {
  */
 function findEuros(text: string): Amount[] {
   const found = [...text.matchAll(EURO_RE)];
-  const decimalMark = decimalMarkOf(
-    found.flatMap((m) => [m.groups!.before, m.groups!.after, m.groups!.coded]).filter((n) => n !== undefined)
-  );
+  /** The digit a number after its sign was cut at: the "9" in "€1,29924 reviews". */
+  const cutAt = (m: RegExpMatchArray): string | undefined => {
+    const { gap = "", after = "" } = m.groups!;
+    return TWO_DECIMALS_RE.test(after) ? text[m.index! + m[0].length + gap.length + after.length]?.match(/\d/)?.[0] : undefined;
+  };
+  const numbersOf = (m: RegExpMatchArray) => [m.groups!.before, m.groups!.after, m.groups!.coded];
+  // A cut "1,29" looks like decimals and may not be, so whole numbers are asked first.
+  const decimalMark = decimalMarkOf(found.filter((m) => !cutAt(m)).flatMap(numbersOf)) ?? decimalMarkOf(found.flatMap(numbersOf));
 
   // Keyed by where the number starts, so a number two signs both claim is one price.
   const byNumber = new Map<number, Amount>();
+  const claim = ([numberAt, amount]: [number, Amount]) => {
+    const other = byNumber.get(numberAt) ?? amount;
+    byNumber.set(numberAt, { ...amount, at: Math.min(other.at, amount.at), end: Math.max(other.end, amount.end) });
+  };
   const eitherWay: { before: [number, Amount]; after: [number, Amount] }[] = [];
   let signLastLead = 0;
   const euros = (number: string, at: number, end: number): Amount => ({ value: parseEuro(number, decimalMark), at, end, currency: "EUR" });
@@ -176,10 +186,15 @@ function findEuros(text: string): Amount[] {
   for (const m of found) {
     const at = m.index ?? 0;
     const end = at + m[0].length;
-    const { before: numberBefore, breakBefore, gap = "", after: numberAfter, coded } = m.groups!;
+    const { before: numberBefore, breakBefore, gap = "", coded } = m.groups!;
+    let numberAfter = m.groups!.after;
     if (coded) {
-      byNumber.set(at, euros(coded, at, end));
+      claim([at, euros(coded, at, end)]);
       continue;
+    }
+    // Cut to "1,29" where the page writes "19.99": the comma groups thousands.
+    if (decimalMark && numberAfter && /^[1-9]\d{0,2}[.,]\d\d$/.test(numberAfter) && !numberAfter.includes(decimalMark)) {
+      numberAfter += cutAt(m) ?? "";
     }
     const afterAt = end + gap.length;
     const before: [number, Amount] | null = numberBefore ? [at, euros(numberBefore, at, end)] : null;
@@ -188,7 +203,12 @@ function findEuros(text: string): Amount[] {
       : null;
 
     let hit = before ?? after;
-    if (before && after && (breakBefore || !gap.includes("\n"))) {
+    const taken = byNumber.get(at);
+    if (before && taken && !text.slice(taken.at, at).includes("\n")) {
+      claim(before);
+      if (!after || gap.includes("\n")) continue;
+      hit = after;
+    } else if (before && after && (breakBefore || !gap.includes("\n"))) {
       const pricedBefore = TWO_DECIMALS_RE.test(numberBefore!);
       if (pricedBefore === TWO_DECIMALS_RE.test(numberAfter!)) {
         eitherWay.push({ before, after });
@@ -197,11 +217,11 @@ function findEuros(text: string): Amount[] {
       hit = pricedBefore ? before : after;
     }
     if (!hit) continue;
-    byNumber.set(...hit);
+    claim(hit);
     signLastLead += hit === before ? 1 : -1;
   }
 
-  for (const { before, after } of eitherWay) byNumber.set(...(signLastLead > 0 ? before : after));
+  for (const { before, after } of eitherWay) claim(signLastLead > 0 ? before : after);
   return [...byNumber.values()];
 }
 
@@ -212,7 +232,7 @@ const OLD_BEFORE = /(?:was|rrp)\s*(?:of|from)?\s*:?\s*$/i;
 /** "Deposit: £1,442", "Deposit (5 weeks' rent) £1,442", "2 Free Items Included ($89.00)", but not "Coffee £9.99". */
 const FEE_BEFORE = /(?:deposit|upfront|\bfee|included \(|initial (?:payment|rental))\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*$/i;
 /** "£288 holding fee", but not the £1,449 in "£1,449 Deposit £100". */
-const FEE_AFTER = /^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*(?:[$£€]|\d[\d.,]*\s?(?:€|EUR\b)))/i;
+const FEE_AFTER = /^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*(?:[$£€]|\d[\d.,\u00a0\u202f]*\s?(?:€|EUR\b)))/i;
 /** "Save £230", but not the price in "Subscribe & Save £9.49". */
 const SAVE_BEFORE = /(?<!subscribe\s*(?:&|and)\s*)save\s*:?\s*$/i;
 const SAVINGS_BEFORE = /savings?\s*:?\s*$/i;

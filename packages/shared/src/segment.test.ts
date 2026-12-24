@@ -276,6 +276,36 @@ describe("findPrices", () => {
     expect(findPrices(text)).toEqual(prices);
   });
 
+  // A number belongs to one sign. An old price beside a sale price was read
+  // twice and the sale price not at all.
+  it("does not take a number that already has a sign of its own", () => {
+    expect(findPrices("€49.99 €40")).toEqual([49.99, 40]);
+    expect(findPrices("€49.99€40")).toEqual([49.99, 40]);
+    expect(findPrices("€1.299,00 €999")).toEqual([1299, 999]);
+    expect(findPrices("£49.99 €55")).toEqual([49.99, 55]);
+    expect(findPrices("$49.99 €55")).toEqual([49.99, 55]);
+    expect(findPrices("£5 €")).toEqual([5]);
+    expect(findPrices("€49.99 €\n3 reviews")).toEqual([49.99]);
+    // A heading's sign does not take the price below it.
+    expect(findPrices("Preise in €\n49,99 €24 Bewertungen")).toEqual([49.99]);
+  });
+
+  it("reads a euro price straight after a full stop", () => {
+    expect(findPrices("Sale.49.99 EUR")).toEqual([49.99]);
+    expect(findPrices("inkl. MwSt.49,99 €")).toEqual([49.99]);
+  });
+
+  // An Irish "€1,299" run on into "24 reviews" was 1.29, under any limit.
+  it("reads a thousand run on into a count where the page writes decimals the other way", () => {
+    expect(findPrices("€19.99\n€1,29924 reviews")).toEqual([19.99, 1299]);
+    expect(findPrices("€19.99\n€1,29924 reviews\n€1,4998 reviews")).toEqual([19.99, 1299, 1499]);
+    expect(findPrices("€19,99\n€1.2994,5 Sterne")).toEqual([19.99, 1299]);
+    expect(findPrices("€19.99\n€24.9912 reviews")).toEqual([19.99, 24.99]);
+    expect(findPrices("€19.99\n€0,9912 reviews")).toEqual([19.99, 0.99]);
+    // With only run-on prices to go by, they show the decimal mark.
+    expect(findPrices("€24.9912 reviews\n€24.995 reviews")).toEqual([24.99, 24.995]);
+  });
+
   // Not a kilo price: the pack size runs straight on from the price.
   it("does not read a pack size into the price before it", () => {
     expect(findPrices("£24.99500g")).toEqual([24.99]);
@@ -630,6 +660,11 @@ describe("a shop that prints finance and struck-out prices", () => {
     ["1.449 € Deposit 145 €", [1449]],
     ["€1,449 Deposit €145", [1449]],
     ["1.449 EUR Deposit 145 EUR", [1449]],
+    ["1\u00a0449,00 € Deposit 1\u00a0145,00 €", [1449]],
+    ["RRP €1,679.00 EUR €1,449.00 EUR", [1449]],
+    ["RRP €1,679.00 € €1,449.00 €", [1449]],
+    ["€1,449.00 EUR or €36.23 EUR per month", [1449]],
+    ["€1,449.00 € or €36.23 € per month", [1449]],
   ])("reads only what a listing costs in the euro line %j", (line, prices) => {
     expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toEqual([{ url: "https://s.test/a", prices, currency: "EUR" }]);
   });
