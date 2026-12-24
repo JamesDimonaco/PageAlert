@@ -569,6 +569,100 @@ describe("matchPageSegments", () => {
   });
 });
 
+/** The scraper starts each card the page repeats with a bullet, and ends it with a blank line. */
+describe("a page whose cards the scraper marked", () => {
+  const read = (page: string) => entryPrices(page).map(({ url, prices }) => [url, prices]);
+
+  // Thomann: each price sits right against the next product's link, so the
+  // whole page read one product down.
+  it("keeps a price in its card, however near the next link is", () => {
+    const page = `[Keyboards](https://s.test/keys)
+
+• [Yamaha PSR-E383](https://s.test/e383) 4.8 von 5 Sternen, 156 Bewertungen 189 €
+
+• [Thomann NT 1215](https://s.test/nt) 4.6 von 5 Sternen, 438 Bewertungen 12,50 €
+
+• [Casio SA-50](https://s.test/sa50) 4.8 von 5 Sternen, 14 Bewertungen 49 €
+
+Versand kostenlos ab 99 €, sonst nach Gewicht, Land, Lieferart und Gewicht der Verpackung
+[Hilfe](https://s.test/help)`;
+    expect(read(page)).toEqual([
+      ["https://s.test/e383", [189]],
+      ["https://s.test/nt", [12.5]],
+      ["https://s.test/sa50", [49]],
+      ["https://s.test/help", [99]],
+    ]);
+    expect(matchPageSegments(page, { mustInclude: ["yamaha"], priceMax: 200 })).toMatchObject([{ url: "https://s.test/e383", pricesInRange: [189] }]);
+    expect(matchPageSegments(page, { mustInclude: ["yamaha"], priceMax: 100 })).toEqual([]);
+  });
+
+  // Waterstones and Sweetwater: the price and stock follow some other link.
+  const SHARED = `• [Compare](https://s.test/compare) [Private Eye Annual](https://s.test/annual)
+by [Ian Hislop](https://s.test/hislop) £12.99 In stock
+
+• [Compare](https://s.test/compare) [The Eights](https://s.test/eights)
+by [Joanna Miller](https://s.test/miller) £8.49 Sold out
+
+• [Compare](https://s.test/compare) [Orbital](https://s.test/orbital)
+by [Samantha Harvey](https://s.test/harvey) £9.99 In stock
+
+`;
+  it("gives a card's price to its product, not to the maker's or the compare link", () => {
+    expect(read(SHARED)).toEqual([["https://s.test/annual", [12.99]], ["https://s.test/eights", [8.49]], ["https://s.test/orbital", [9.99]]]);
+  });
+
+  it("matches on the whole card, and hands on its stock", () => {
+    const [match, ...rest] = matchPageSegments(SHARED, { mustInclude: ["eights", "miller"], priceMax: 10 });
+    expect(rest).toEqual([]);
+    expect(match).toMatchObject({ url: "https://s.test/eights", title: "The Eights", pricesInRange: [8.49] });
+    expect(match!.text).toContain("Sold out");
+  });
+
+  it("excludes on the product's name and the card's own text, not on its other links", () => {
+    expect(matchPageSegments(SHARED, { mustExclude: ["compare", "hislop"] })).toHaveLength(3);
+    expect(matchPageSegments(SHARED, { mustExclude: ["annual"] }).map((m) => m.title)).toEqual(["The Eights", "Orbital"]);
+    expect(matchPageSegments(SHARED, { mustExclude: ["sold out"] }).map((m) => m.title)).toEqual(["Private Eye Annual", "Orbital"]);
+  });
+
+  it("reads the link target for includes", () => {
+    expect(matchPageSegments(SHARED, { mustInclude: ["s.test/orbital"] }).map((m) => m.title)).toEqual(["Orbital"]);
+    expect(matchPageSegments(SHARED, { mustInclude: ["s.test/harvey"] })).toEqual([]);
+  });
+
+  it("keeps a link above the cards out of the first one", () => {
+    const page = `[Alpha](https://s.test/a)
+
+• [Add to cart](https://s.test/cart?a) New [Alpha laptop](https://s.test/a) [Alpha](https://s.test/a) £10
+
+`;
+    expect(matchPageSegments(page, {}).map((m) => m.text)).toEqual([
+      "[Alpha](https://s.test/a)",
+      page.slice(page.indexOf("[Add"), -2),
+    ]);
+    expect(matchPageSegments(page.replace("[Add to cart](https://s.test/cart?a) New ", ""), {})).toHaveLength(2);
+    expect(matchPageSegments(page.replace("[Add to cart](https://s.test/cart?a)", ""), { mustInclude: ["new"] })).toHaveLength(1);
+  });
+
+  it("leaves a price above the cards with the link above them", () => {
+    expect(read("[Keyboards](https://s.test/keys) All of our keyboards start at 12 €\n\n• [Casio](https://s.test/c) 49 €")).toEqual([
+      ["https://s.test/keys", [12]],
+      ["https://s.test/c", [49]],
+    ]);
+  });
+
+  it("points at the product when its reviews link comes first", () => {
+    expect(read("• [(28)](https://s.test/a/reviews) [Alpha](https://s.test/a) £10")).toEqual([["https://s.test/a", [10]]]);
+    expect(matchPageSegments("• [(28)](https://s.test/a/reviews) [Alpha](https://s.test/a) £10", {})[0]!.url).toBe("https://s.test/a");
+  });
+
+  it("names a card by the link it repeats", () => {
+    const page = `• [Gigabyte](https://s.test/gigabyte) [View](https://s.test/a) [RTX 5080 Windforce](https://s.test/a) £999
+
+`;
+    expect(matchPageSegments(page, {})).toMatchObject([{ url: "https://s.test/a", title: "RTX 5080 Windforce", pricesInRange: [999] }]);
+  });
+});
+
 describe("applyMatchConditions", () => {
   it("does not match a keyword against a field name", () => {
     const items = [{ title: "Blue hat", price: 10, url: "https://shop.test/hat" }];

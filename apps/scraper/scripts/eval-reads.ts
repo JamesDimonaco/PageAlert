@@ -54,7 +54,7 @@ function textOf(page: string): string {
 }
 
 const OUT =
-  /out of stock|sold out|unavailable|notify me|not available|in stock soon|coming soon|pre-?order|back-?order|ausverkauft|nicht (?:auf lager|verfügbar)|niet (?:op voorraad|leverbaar)|uitverkocht|rupture|agotado|sin stock|slut i lager|ej i lager|udsolgt|ukendt leveringsdato|utsolgt|vyprodáno|niedostępny|esaurito|loppu/i;
+  /out of stock|sold out|unavailable|notify me|not available|in stock soon|coming soon|pre[- ]?order|back[- ]?order|ausverkauft|nicht (?:auf lager|verfügbar)|niet (?:op voorraad|leverbaar)|uitverkocht|rupture|agotado|sin stock|slut i lager|ej i lager|udsolgt|ukendt leveringsdato|utsolgt|vyprodáno|niedostępny|esaurito|loppu/i;
 const IN =
   /(?<!not |back )in stock(?! soon)|limited stock|available for delivery|in den warenkorb|sofort verfügbar|auf lager|sofort lieferbar|op voorraad|en stock|recíbelo|(?<!ej |slut )i lager|på lager|skladem|dostępny|\d st(?=\d)/i;
 const BUY = /add to (?:cart|basket|bag|trolley)|buy now|añadir|lägg i kundvagn|læg i kurv|\bkøb\b|do koszyka|do košíku|ajouter au panier|in winkelwagen|hinzufügen/i;

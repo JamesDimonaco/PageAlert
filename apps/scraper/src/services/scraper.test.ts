@@ -85,6 +85,20 @@ beforeAll(async () => {
       res.end(html(`<p>${FILLER}</p><p><span><span>$1,289</span><sup>99</sup></span></p><p>16 cores<sup>12</sup></p>`));
       return;
     }
+    // Two offers for one thing, then three cards that say the same things in the same boxes, as a shop's grid does.
+    if (path === "/grid") {
+      const card = (name: string, price: string) => `<li><div><a href="/${name}">${name}</a></div><p>4.8 stars</p>\n\n\n<b>&pound;${price}</b></li>`;
+      res.end(html(`<p>${FILLER}</p><ul><li><a href="/new">New</a> &pound;9</li><li><a href="/used">Used</a> &pound;8</li></ul>`
+        + `<ul>${card("Alpha", "10")}${card("Beta", "20")}${card("Gamma", "30")}</ul><p>Prices include VAT</p>`));
+      return;
+    }
+    // Boxes with no space in the markup between them. The last is one price in two boxes.
+    if (path === "/boxes") {
+      res.end(html(`<p>${FILLER}</p><div style="display:flex"><span>156</span><b>189 &euro;</b></div>`
+        + `<a href="/card"><div>Dual OC\n  Card</div><div>&pound;599.99</div></a><div>3 colours</div>`
+        + `<div style="display:flex"><span>$1,999</span><span>.50</span></div><p>4<b>K</b> <i>TV</i></p>`));
+      return;
+    }
     if (path === "/hit") {
       internalHits++;
       res.end("ok");
@@ -317,6 +331,21 @@ describe("scrapeUrl prices", () => {
     const { text } = await scrapeUrl(`${base}/raised-cents`);
     expect(text).toContain("$1,289.99");
     expect(text).toContain("16 cores12");
+  });
+
+  // Thomann's "156" reviews and "189 €" read as 156189 €, and a link holding
+  // a line break was not read as a link, so its card had no name or address.
+  it("keeps apart text the page shows in separate boxes", async () => {
+    const { text } = await scrapeUrl(`${base}/boxes`);
+    expect(text).toContain(`156\n189 €\n[Dual OC Card £599.99](${base}/card)\n3 colours\n$1,999.50\n4K TV`);
+  });
+
+  // Without the marks a price can only be guessed at by which link is nearer,
+  // and whole listings read one product up or down.
+  it("marks each card of a grid, and leaves no other blank line", async () => {
+    const { text } = await scrapeUrl(`${base}/grid`);
+    const cards = ["Alpha", "Beta", "Gamma"].map((name, i) => `• [${name}](${base}/${name})\n4.8 stars\n£${i + 1}0`);
+    expect(text.slice(text.indexOf("[New]"))).toBe(`[New](${base}/new) £9\n[Used](${base}/used) £8\n\n${cards.join("\n\n")}\n\nPrices include VAT`);
   });
 });
 

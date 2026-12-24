@@ -119,16 +119,63 @@ function listingLinks(marks: LinkMark[]): ListingLink[] {
  * Where the card starting at `start` ends: the first link to anything else.
  * canonicalUrl drops the hash, so two different hashes are two listings.
  */
-function cardEnd(marks: LinkMark[], links: ListingLink[], start: number): number {
+function cardEnd(marks: LinkMark[], links: ListingLink[], cards: (Card | undefined)[], start: number): number {
   let hash = "";
   let end = start;
-  while (end < marks.length && links[end]!.key === links[start]!.key) {
+  while (end < marks.length && links[end]!.key === links[start]!.key && !cards[end]) {
     const next = marks[end]!.url.split("#")[1] ?? "";
     if (hash && next && next !== hash) break;
     hash ||= next;
     end++;
   }
   return Math.max(end, start + 1);
+}
+
+/**
+ * A card of a grid or list, as getTextWithLinks marks it: it starts with a
+ * bullet after a blank line, and ends at the next blank line. Nothing else in
+ * the page's text has a blank line.
+ */
+const CARD_RE = /(?<=^|\n\n)• [^\n]*(?:\n(?!\n)[^\n]*)*/g;
+
+interface Card {
+  at: number;
+  end: number;
+  /** The last of its links. */
+  last: number;
+  /** The link to what the card sells. */
+  main: number;
+}
+
+/** The marked card each link is in, if it is in one. */
+function cardsByLink(text: string, marks: LinkMark[], links: ListingLink[]): (Card | undefined)[] {
+  const byLink: (Card | undefined)[] = marks.map(() => undefined);
+  const cards: { at: number; end: number; inside: number[] }[] = [];
+  let next = 0;
+  for (const m of text.matchAll(CARD_RE)) {
+    const at = m.index;
+    const end = at + m[0].length;
+    while (next < marks.length && marks[next]!.at < at) next++;
+    const inside: number[] = [];
+    while (next < marks.length && marks[next]!.at < end) inside.push(next++);
+    if (inside.length > 0) cards.push({ at, end, inside });
+  }
+
+  const cardsWith = new Map<string, number>();
+  for (const { inside } of cards) {
+    for (const title of new Set(inside.map((i) => marks[i]!.title))) cardsWith.set(title, (cardsWith.get(title) ?? 0) + 1);
+  }
+  // "Compare", "Quick view" and the maker's name turn up on card after card. The same product seldom does.
+  const isCommon = (i: number) => cardsWith.get(marks[i]!.title)! > 2;
+  for (const { at, end, inside } of cards) {
+    const timesLinked = (i: number) => inside.filter((other) => links[other]!.key === links[i]!.key).length;
+    const [main] = [...inside].sort(
+      (a, b) => Number(!links[a]!.own) - Number(!links[b]!.own) || Number(isCommon(a)) - Number(isCommon(b)) || timesLinked(b) - timesLinked(a) || a - b
+    );
+    const card = { at, end, last: inside[inside.length - 1]!, main: main! };
+    for (const i of inside) byLink[i] = card;
+  }
+  return byLink;
 }
 
 /** An amount with its symbol or code, which `at` and `end` take in. */
@@ -357,12 +404,15 @@ export function segmentPage(text: string): PageSegment[] {
   return marks.map((mark, i) => ({
     url: mark.url,
     title: mark.title,
-    text: text.slice(mark.at, i + 1 < marks.length ? marks[i + 1]!.at : text.length),
+    text: text.slice(mark.at, i + 1 < marks.length ? marks[i + 1]!.at : text.length).split("\n\n")[0]!,
   }));
 }
 
 /**
  * Which entry each price on the page belongs to.
+ *
+ * A price in a marked card belongs to what the card sells. The rest of this is
+ * for prices on a page, or a part of one, where no card was found.
  *
  * A price sitting between two links could belong to either — the card above
  * it or the card below. Splitting on links alone always guessed "above",
@@ -375,7 +425,7 @@ export function segmentPage(text: string): PageSegment[] {
  * an expensive listing's block, which is the pairing this module exists to
  * stop.
  */
-function pricesByEntry(text: string, marks: LinkMark[]): PriceHit[][] {
+function pricesByEntry(text: string, marks: LinkMark[], links: ListingLink[], cards: (Card | undefined)[]): PriceHit[][] {
   const owned: PriceHit[][] = marks.map(() => []);
   const hits = findPriceHits(text);
   if (hits.length === 0 || marks.length === 0) return owned.map(() => []);
@@ -397,27 +447,33 @@ function pricesByEntry(text: string, marks: LinkMark[]): PriceHit[][] {
   };
 
   let nearerToNext = 0;
-  const placed = hits.map((hit) => {
-    const before = entryBefore(hit.at);
-    const after = before + 1 < marks.length ? before + 1 : -1;
+  const placed = hits.flatMap((hit) => {
+    const linkBefore = entryBefore(hit.at);
+    const linkAfter = linkBefore + 1 < marks.length ? linkBefore + 1 : -1;
+    const card = [cards[linkBefore], cards[linkAfter]].find((c) => c && c.at <= hit.at && hit.at < c.end);
+    if (card) {
+      owned[card.main]!.push(hit);
+      return [];
+    }
+    const before = cards[linkBefore] ? -1 : linkBefore;
+    const after = cards[linkAfter] ? -1 : linkAfter;
     // Measured from where the link markup ends, not where it starts. A long
     // URL would otherwise push every price away from the title above it and
     // flip the whole page to the wrong reading.
     const gapBefore = before >= 0 ? hit.at - marks[before]!.end : Infinity;
     const gapAfter = after >= 0 ? marks[after]!.at - hit.at : Infinity;
     if (gapAfter < gapBefore) nearerToNext++;
-    return { hit, before, after };
+    return [{ hit, before, after }];
   });
 
   // Titles above prices is what most listing markup does, so flipping needs a
   // clear majority rather than a coin toss on an evenly spaced page.
-  const priceLeadsTitle = nearerToNext > hits.length * 0.6;
+  const priceLeadsTitle = nearerToNext > placed.length * 0.6;
   for (const { hit, before, after } of placed) {
     const owner = priceLeadsTitle ? after : before;
     if (owner >= 0) owned[owner]!.push(hit);
   }
   // Taken over all of a listing's links: "Finance" can be a link of its own.
-  const links = listingLinks(marks);
   const byListing = new Map<string, PriceHit[]>();
   owned.forEach((prices, i) => {
     const { key } = links[i]!;
@@ -469,7 +525,7 @@ export function entryPrices(text: string): EntryPrices[] {
   const marks = linkMarks(text);
   const links = listingLinks(marks);
   const byListing = new Map<string, { url: string; hits: PriceHit[] }>();
-  pricesByEntry(text, marks).forEach((hits, i) => {
+  pricesByEntry(text, marks, links, cardsByLink(text, marks, links)).forEach((hits, i) => {
     if (hits.length === 0) return;
     const { key } = links[i]!;
     const listing = byListing.get(key) ?? { url: marks[links.findIndex((link) => link.own && link.key === key)]!.url, hits: [] };
@@ -522,7 +578,9 @@ export function matchPageSegments(
   const mustExclude = conditions.mustExclude ?? [];
   const hasPriceFilter = conditions.priceMin != null || conditions.priceMax != null;
 
-  const perEntry = pricesByEntry(text, marks).map((hits) => hits.map((hit) => hit.value));
+  const links = listingLinks(marks);
+  const cards = cardsByLink(text, marks, links);
+  const perEntry = pricesByEntry(text, marks, links, cards).map((hits) => hits.map((hit) => hit.value));
 
   // Some sites render prices somewhere no entry reaches at all. Falling back
   // to the page keeps those monitors alive rather than silencing them, and
@@ -533,11 +591,26 @@ export function matchPageSegments(
     ? []
     : findPrices(text).filter((price) => inRange(price, conditions));
 
-  const links = listingLinks(marks);
   const titles = listingTitles(marks, links);
   const matches: SegmentMatch[] = [];
   for (let start = 0, end; start < segments.length; start = end) {
-    end = cardEnd(marks, links, start);
+    const marked = cards[start];
+    if (marked) {
+      end = marked.last + 1;
+      const { key } = links[marked.main]!;
+      const cardText = text.slice(marked.at + "• ".length, marked.end);
+      const ownUrls = marks.slice(start, end).flatMap(({ url }, i) => (links[start + i]!.key === key ? [url] : []));
+      const included = `${withoutLinkTargets(cardText)} ${ownUrls.join(" ").toLowerCase()}`;
+      // The names of its other links are not the product's, as below.
+      const visible = cardText.replace(LINK_RE, (_, title: string, url: string) => (ownUrls.includes(url) ? title : " ")).toLowerCase();
+      if (!mustInclude.every((kw) => included.includes(kw.toLowerCase())) || mustExclude.some((kw) => visible.includes(kw.toLowerCase()))) continue;
+      const pricesInRange = anyEntryPriced ? perEntry[marked.main]!.filter((price) => inRange(price, conditions)) : pagePricesInRange;
+      if (hasPriceFilter && pricesInRange.length === 0) continue;
+      matches.push({ url: marks[marked.main]!.url, title: titles.get(key) || marks[marked.main]!.title, text: cardText, pricesInRange });
+      continue;
+    }
+
+    end = cardEnd(marks, links, cards, start);
     const card = segments.slice(start, end);
 
     // Excludes are held to the link that has the keywords, and to the text
@@ -565,7 +638,7 @@ export function matchPageSegments(
     if (hasPriceFilter && pricesInRange.length === 0) continue;
 
     // Up to its first price, which is the next card's where prices come first.
-    const buy = BUY_LINK.test(marks[end]?.title ?? "") ? segments[end]!.text : "";
+    const buy = !cards[end] && BUY_LINK.test(marks[end]?.title ?? "") ? segments[end]!.text : "";
     const own = card.find((_, i) => links[start + i]?.own) ?? card[named]!;
     matches.push({
       url: own.url,

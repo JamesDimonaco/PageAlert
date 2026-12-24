@@ -329,7 +329,12 @@ export async function scrapeUrl(
   }
 }
 
-/** Extract text but convert <a> tags to [text](href) format so AI can extract URLs */
+/**
+ * Extract text but convert <a> tags to [text](href) format so AI can extract URLs.
+ *
+ * Each card of a grid or list is set off as "\n\n• card\n\n", and there is no
+ * other blank line. segment.ts reads those marks to keep a price with its product.
+ */
 export async function getTextWithLinks(page: Page): Promise<string> {
   return page.evaluate(() => {
     const selectorsToRemove = [
@@ -346,6 +351,11 @@ export async function getTextWithLinks(page: Page): Promise<string> {
     ];
 
     const clone = document.body.cloneNode(true) as HTMLElement;
+    // The clone has no styles, so what the page shows as boxes is asked of the page itself.
+    const copies = clone.querySelectorAll("*");
+    const boxes = [...document.body.querySelectorAll("*")].flatMap((el, i) =>
+      /^(?:inline.*|contents|none)$/.test(getComputedStyle(el).display) ? [] : [copies[i]!]
+    );
     selectorsToRemove.forEach((selector) => {
       clone.querySelectorAll(selector).forEach((el) => el.remove());
     });
@@ -357,10 +367,43 @@ export async function getTextWithLinks(page: Page): Promise<string> {
       if (/^\d\d$/.test(cents) && price.endsWith(cents) && /[$£€₹]\s*[\d,]*\d$/.test(price.slice(0, -2))) sup.textContent = `.${cents}`;
     });
 
+    // Boxes side by side need no space in the markup: "156" reviews and "189 €" would read as 156189 €.
+    boxes.forEach((box) => {
+      box.before("\n");
+      box.after("\n");
+    });
+    // A shop can keep a price's cents in a box of their own.
+    const splitCents = /(\d)\s*\n\s*(?=[.,]\d\d(?!\d))/g;
+
+    // Three or more siblings that each hold a link and a price are cards. The
+    // marks are characters no page prints, until the last line below.
+    const CARD_START = "\uE000";
+    const CARD_END = "\uE001";
+    const linked = new Set<Element>();
+    clone.querySelectorAll("a[href]").forEach((a) => {
+      for (let el: Element | null = a; el && !linked.has(el); el = el.parentElement) linked.add(el);
+    });
+    const priced = new Set<Element>();
+    const texts = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      if (!/[$£€₹]|kr\b|zł|Kč|\d[,:]-|\b(?:USD|GBP|EUR|AUD|CAD)/.test(texts.currentNode.nodeValue ?? "")) continue;
+      for (let el = texts.currentNode.parentElement; el && !priced.has(el); el = el.parentElement) priced.add(el);
+    }
+    new Set([...priced].map((el) => el.parentElement)).forEach((parent) => {
+      const cards = [...(parent?.children ?? [])].filter((el) => priced.has(el) && linked.has(el));
+      cards
+        .filter((card) => cards.filter(({ tagName }) => tagName === card.tagName).length >= 3)
+        .forEach((card) => {
+          card.before(CARD_START);
+          card.after(CARD_END);
+        });
+    });
+
     // Convert <a> tags to markdown-style links before extracting text
     clone.querySelectorAll("a[href]").forEach((a) => {
       const href = a.getAttribute("href");
-      const text = a.textContent?.trim();
+      // On one line, as a link broken over two is not read as one. A no-break space can group thousands.
+      const text = (a.textContent ?? "").replace(splitCents, "$1").replace(/[^\S\u00a0\u202f]+/g, " ").trim();
       if (!href || !text) return;
 
       if (!href.trim() || href.trim() === "#") return;
@@ -376,7 +419,10 @@ export async function getTextWithLinks(page: Page): Promise<string> {
       }
     });
 
-    return clone.innerText.replace(/\n{3,}/g, "\n\n").trim();
+    return clone.innerText
+      .replace(splitCents, "$1")
+      .replace(/[\s\uE000\uE001]+/g, (gap) => (gap.includes(CARD_START) ? "\n\n• " : gap.includes(CARD_END) ? "\n\n" : gap.includes("\n") ? "\n" : gap))
+      .trim();
   });
 }
 
