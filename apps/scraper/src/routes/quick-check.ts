@@ -2,7 +2,7 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { entryPrices, matchPageSegments, productExcerpt, segmentPage, stripLinkTargets } from "@prowl/shared";
-import { PAGE_NOT_FOUND } from "@prowl/shared";
+import { PAGE_NOT_FOUND, type MatchConditions } from "@prowl/shared";
 import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/scraper.js";
 import { MAX_URL_LENGTH } from "../utils/url-validation.js";
 import { hashContent } from "../utils/content-hash.js";
@@ -66,6 +66,25 @@ export function slowLoadMessage(useProxy: boolean | undefined): string {
  */
 export const SERVICE_FAULT_MESSAGE = "The checker had a fault of its own. Try again in a few minutes.";
 
+/** Everything a check reads from a page's text. Pure, so scripts/eval-reads.ts can score it offline. */
+export function readPage(text: string, matchConditions: MatchConditions, productTitle?: string) {
+  // Match per listing entry rather than against the whole page. The scan
+  // this replaced asked only whether the keywords and a price in range
+  // appeared somewhere, so two unrelated products could satisfy one
+  // condition set between them.
+  const candidates = matchPageSegments(text, matchConditions)
+    .slice(0, MAX_CANDIDATES)
+    .map((segment) => ({
+      title: segment.title || segment.url || "Item",
+      url: segment.url,
+      price: segment.pricesInRange.length > 0 ? Math.min(...segment.pricesInRange) : null,
+      // Enough of the entry for the AI to judge it without re-reading the page.
+      // Without link addresses, which can fill it before the price and stock.
+      snippet: stripLinkTargets(segment.text).replace(/\s+/g, " ").trim().slice(0, MAX_SNIPPET_LENGTH),
+    }));
+  return { candidates, entryPrices: entryPrices(text), product: productTitle ? productExcerpt(text, productTitle) : null };
+}
+
 export const quickCheckRoutes = new Hono();
 
 quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
@@ -104,34 +123,19 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       });
     }
 
-    // Match per listing entry rather than against the whole page. The scan
-    // this replaced asked only whether the keywords and a price in range
-    // appeared somewhere, so two unrelated products could satisfy one
-    // condition set between them.
-    const entries = segmentPage(text);
-    const candidates = matchPageSegments(text, matchConditions)
-      .slice(0, MAX_CANDIDATES)
-      .map((segment) => ({
-        title: segment.title || segment.url || "Item",
-        url: segment.url,
-        price: segment.pricesInRange.length > 0 ? Math.min(...segment.pricesInRange) : null,
-        // Enough of the entry for the AI to judge it without re-reading the page.
-        // Without link addresses, which can fill it before the price and stock.
-        snippet: stripLinkTargets(segment.text).replace(/\s+/g, " ").trim().slice(0, MAX_SNIPPET_LENGTH),
-      }));
-    const product = productTitle ? productExcerpt(text, productTitle) : null;
+    const { candidates, entryPrices, product } = readPage(text, matchConditions, productTitle);
 
     return c.json({
       url,
       accessible: true,
       contentHash: hashContent(text),
       candidates,
-      entryPrices: entryPrices(text),
+      entryPrices,
       // The excerpt is all the AI reads, so nothing else on the page is worth a read.
       product: product && { ...product, hash: hashContent(product.excerpt) },
       // Listing entries on the page, not just the matching ones — this is the
       // "out of N items" a user reads in an alert.
-      totalEntries: entries.length,
+      totalEntries: segmentPage(text).length,
       hasNewMatches: candidates.length > 0,
       totalTextLength: text.length,
       scrapedAt: scraped.scrapedAt,

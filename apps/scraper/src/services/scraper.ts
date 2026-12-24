@@ -330,7 +330,7 @@ export async function scrapeUrl(
 }
 
 /** Extract text but convert <a> tags to [text](href) format so AI can extract URLs */
-async function getTextWithLinks(page: Page): Promise<string> {
+export async function getTextWithLinks(page: Page): Promise<string> {
   return page.evaluate(() => {
     const selectorsToRemove = [
       "script",
