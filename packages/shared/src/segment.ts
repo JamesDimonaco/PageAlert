@@ -267,7 +267,7 @@ const OLD_BEFORE = /(?:was|rrp)\s*(?:of|from)?\s*:?\s*$/i;
 /** "Deposit: £1,442", "Deposit (5 weeks' rent) £1,442", "2 Free Items Included ($89.00)", but not "Coffee £9.99". */
 const FEE_BEFORE = /(?:deposit|upfront|\bfee|included \(|initial (?:payment|rental))\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*$/i;
 /** "£288 holding fee", but not the £1,449 in "£1,449 Deposit £100". */
-const FEE_AFTER = /^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*(?:[$£€]|\d[\d.,\u00a0\u202f]*\s?(?:€|EUR\b)))/i;
+const FEE_AFTER = /^\s*(?:(?:holding|booking|admin|security|refundable|tenancy|damage)\s+)?(?:deposit|upfront|fee)\b(?!\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*(?:[$£€]|\d[\d.,\u00a0\u202f]*[-–—]?\s*(?:€|EUR\b)))/i;
 /** "Save £230", but not the price in "Subscribe & Save £9.49". */
 const SAVE_BEFORE = /(?<!subscribe\s*(?:&|and)\s*)save\s*:?\s*$/i;
 const SAVINGS_BEFORE = /savings?\s*:?\s*$/i;
