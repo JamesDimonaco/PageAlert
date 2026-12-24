@@ -68,7 +68,8 @@ test.each([
   ["discount", { slug: "pro", discountId: "7a1b2c3d-0000-4000-8000-000000000000" }],
   ["return page", { slug: "pro", successUrl: "https://example.com" }],
   ["products", { products: ["prod_other"] }],
-])("a checkout takes only a plan: a request naming its own %s is refused", async (_, body) => {
+  ["nothing", {}],
+])("a checkout takes only a plan: a request naming %s is refused", async (_, body) => {
   const checkout = await signedInCheckout();
   expect((await checkout(body)).status).toBe(400);
   expect(checkouts).toEqual([]);

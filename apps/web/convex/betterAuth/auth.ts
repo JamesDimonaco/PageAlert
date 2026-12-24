@@ -404,7 +404,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
       // A checkout's options are the ones set above. A request only picks the plan.
       before: createAuthMiddleware(async (ctx) => {
         if (ctx.path !== "/checkout") return;
-        if (Object.keys(ctx.body ?? {}).some((key) => key !== "slug")) {
+        if (!ctx.body?.slug || Object.keys(ctx.body).some((key) => key !== "slug")) {
           throw new APIError("BAD_REQUEST", { message: "A checkout takes only a plan" });
         }
       }),
