@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 
-const create = vi.fn(async (_: { messages: { content: string }[] }) => ({ content: [{ type: "text", text: '{"scores":[]}' }], stop_reason: "end_turn" }));
+const create = vi.fn<(request: { messages: { content: string }[] }) => Promise<unknown>>(async () => ({ content: [{ type: "text", text: '{"scores":[]}' }], stop_reason: "end_turn" }));
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create }; } }));
 vi.stubEnv("POSTHOG_KEY", "");
 

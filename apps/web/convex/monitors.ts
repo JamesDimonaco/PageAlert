@@ -1,5 +1,5 @@
 import { ConvexError, v, type Infer, type ObjectType } from "convex/values";
-import { mutation, query, internalAction, internalMutation, internalQuery, type MutationCtx } from "./_generated/server";
+import { mutation, query, internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { alertsAfterRead, displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, promptAlerts, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_PRODUCT_READ_DELAY_MS, isPausedOrPausing, scanStuck } from "./shared";
@@ -32,10 +32,10 @@ const CREATION_LIMITS: Record<Tier, number> = {
   max: 100,
 };
 
-export async function getUserTier(ctx: { db: any }, userId: string): Promise<Tier> {
+export async function getUserTier(ctx: Pick<QueryCtx, "db">, userId: string): Promise<Tier> {
   const record = await ctx.db
     .query("userTiers")
-    .withIndex("by_userId", (q: any) => q.eq("userId", userId))
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
     .unique();
   return effectiveTier(record);
 }
