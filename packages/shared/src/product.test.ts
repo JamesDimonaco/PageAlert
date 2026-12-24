@@ -132,6 +132,18 @@ describe("productExcerpt", () => {
   });
 
   // A wrong price is worse than none: with the product gone, the only price left can be another's.
+  // A strap read as the price of the guitar it was shown below, "in stock".
+  test.each(["You may also like", "Related products", "No longer available.", "Customers also bought"])("does not take the price below %j for a far buy box", (heading) => {
+    const page = `Boden Metal ${"x ".repeat(500)}${heading} Strap £9.99 Add to basket`;
+    expect(productExcerpt(page, "Boden Metal").excerpt).not.toContain("£9.99");
+  });
+
+  test.each(["£1,250 pcm", "RRP £1,250", "Available from £1,250"])("finds the only price a page has, though it is %j", (price) => {
+    const page = `Riverside Flat Leeds ${"x ".repeat(500)} Riverside Flat Leeds ${price}`;
+    expect(productExcerpt(page, "Riverside Flat Leeds").excerpt).toContain("£1,250");
+    expect(productExcerpt(`${"x ".repeat(500)}${price}`, "Riverside Flat Leeds").excerpt).toContain("£1,250");
+  });
+
   test("does not take a recommended product's price for a far buy box", () => {
     const cards = ["A", "B", "C"].map((name) => `• [Strap ${name}](https://s.test/${name})\n£9.99\nAdd to basket`).join("\n\n");
     const page = `Strandberg Boden Metal\n${specs}\n\n${cards}\n\nHelp`;

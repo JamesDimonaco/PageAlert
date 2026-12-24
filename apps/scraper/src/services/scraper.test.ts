@@ -92,7 +92,7 @@ beforeAll(async () => {
       res.end(html(`<style>.rrp{text-decoration:line-through}</style><p>${FILLER}</p>`
         + `<p><a href="/a">Card</a> <span class="rrp">&pound;802</span> <b>&pound;749</b></p>`
         + `<p><del><span>6 790 kr</span></del> <ins>5 790 kr</ins></p><p>Was <s>&pound;50</s> &pound;40</p><p><s>RRP: &pound;30</s> &pound;20</p><p><s>From <del>&pound;8</del></s> &pound;6</p>`
-        + `<p><s>Sold in 5s</s> <a href="/b">Pad <s>$9</s> $7</a></p>`));
+        + `<p><s>Sold in 5s</s> <a href="/b">Pad <s>$9</s> $7</a></p><p><span>749 SEK</span><s>802 SEK</s></p><p>6 999,00 kr</p><p>1 234 567,-</p><p>iPhone 15 799 kr</p><p>5 250 ml</p>`));
       return;
     }
     if (path === "/blank-lines") {
@@ -106,6 +106,15 @@ beforeAll(async () => {
       const card = (name: string, price: string) => `<li><div><a href="/${name}">${name}</a></div><p>4.8 stars</p>\n\n\n<b>&pound;${price}</b></li>`;
       res.end(html(`<p>${FILLER}</p><ul><li><a href="/new">New</a> &pound;9</li><li><a href="/used">Used</a> &pound;8</li></ul>`
         + `<ul>${card("Alpha", "10")}${card("Beta", "20")}${card("Gamma", "30")}</ul><p>Prices include VAT</p>`));
+      return;
+    }
+    // Rows of cards, the last one short. Then rows whose cards have a price in each of two boxes.
+    if (path === "/rows") {
+      const row = (...names: string[]) => `<div class="row">${names.map((name) => `<div class="col"><a href="/${name}">${name}</a> <b>&pound;10</b></div>`).join("")}</div>`;
+      res.end(html(`<p>${FILLER}</p><section>${row("A", "B")}${row("C", "D")}${row("E", "F")}</section><section>${row("G", "H", "I")}${row("J", "K", "L")}${row("M", "N")}</section>`
+        + `<ul>${["X", "Y", "Z"].map((name) => `<li><div class="name"><a href="/${name}">${name}</a> &pound;5</div><div class="buy">&pound;5 <a href="/cart">Buy</a></div></li>`).join("")}</ul>`
+        + `<ul>${["P", "Q", "R"].map((name) => `<li><div><a href="/${name}">${name}</a> &pound;5</div><div>&pound;5 <a href="/${name}">Buy</a></div></li>`).join("")}</ul>`
+        + `<ul>${["S", "T", "U"].map((name) => `<li><div><a href="/${name}">${name}</a> &pound;5</div><div>In stock</div></li>`).join("")}</ul>`));
       return;
     }
     // Boxes with no space in the markup between them. The last is one price in two boxes.
@@ -365,6 +374,12 @@ describe("scrapeUrl prices", () => {
     expect(text).toContain("Was 6 790 kr 5 790 kr");
     expect(text).toContain("\nWas £50 £40\nRRP: £30 £20\nWas From £8 £6\n");
     expect(text).toContain(`\nSold in 5s [Pad Was $9 $7](${base}/b)`);
+    expect(text).toContain("749 SEK Was 802 SEK");
+  });
+
+  it("joins the thousands of a price on a line of its own", async () => {
+    const { text } = await scrapeUrl(`${base}/struck-out`);
+    expect(text).toContain("6\u00a0999,00 kr\n1\u00a0234\u00a0567,-\niPhone 15 799 kr\n5 250 ml");
   });
 
   // Two thousand blank lines around a split price took five seconds, and the browser with them.
@@ -387,6 +402,16 @@ describe("scrapeUrl prices", () => {
     const { text } = await scrapeUrl(`${base}/grid`);
     const cards = ["Alpha", "Beta", "Gamma"].map((name, i) => `• [${name}](${base}/${name})\n4.8 stars\n£${i + 1}0`);
     expect(text.slice(text.indexOf("[New]"))).toBe(`[New](${base}/new) £9\n[Used](${base}/used) £8\n\n${cards.join("\n\n")}\n\nPrices include VAT`);
+  });
+
+  // Marked as one card, a row gave its second product's price to the first and lost the second.
+  it("marks the cards of a row and not the row", async () => {
+    const { text } = await scrapeUrl(`${base}/rows`);
+    const cards = [..."ABCDEFGHIJKLMN"].map((name) => `• [${name}](${base}/${name}) £10`);
+    const split = [..."XYZ"].map((name) => `• [${name}](${base}/${name}) £5\n£5 [Buy](${base}/cart)`);
+    const stocked = [..."STU"].map((name) => `• [${name}](${base}/${name}) £5\nIn stock`);
+    const linkedTwice = [..."PQR"].map((name) => `• [${name}](${base}/${name}) £5\n£5 [Buy](${base}/${name})`);
+    expect(text.slice(text.indexOf("•"))).toBe([...cards, ...split, ...linkedTwice, ...stocked].join("\n\n"));
   });
 });
 

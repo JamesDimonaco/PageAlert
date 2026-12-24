@@ -7,7 +7,6 @@ dustin
 inet
 johnlewis
 lego
-morele
 rei
 teeng
 toolstation

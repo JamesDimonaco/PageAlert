@@ -45,6 +45,9 @@ describe("quick-check route", () => {
     const long = await snippetOf(900);
     expect(long).toMatch(/^\[Radeon RX 9070 x+ … x+\] On stock - 2 days £899 Buy more/);
     expect(long).toHaveLength(600);
+    vi.mocked(scrapeUrl).mockResolvedValueOnce(scraped(card(900).replace("£899", "1\u00a0299,00 €")));
+    const euros = (await check({ matchConditions: { mustInclude: ["9070"], priceMin: 900 } })) as unknown as { candidates: { snippet: string }[] };
+    expect(euros.candidates[0]!.snippet).toContain("1\u00a0299,00 €");
     // One with room for them is cut at the end, as before.
     expect(await snippetOf(400)).toMatch(/^\[Radeon RX 9070 x{400}\] On stock - 2 days £899 Buy (?:more )+/);
   });

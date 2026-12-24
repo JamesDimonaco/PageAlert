@@ -1,4 +1,4 @@
-import { findCosts } from "./segment";
+import { findCosts, findPriceHits } from "./segment";
 import { canonicalUrl } from "./url-identity";
 import type { ExtractedItem } from "./types";
 
@@ -160,6 +160,9 @@ const BUY_BOX =
 /** How far from the price that can be: an "In stock!" just above it, or a button below the delivery options. */
 const BUY_BOX_BEFORE = 60;
 const BUY_BOX_AFTER = 300;
+/** What stands above other products, or in place of a price the page no longer has. */
+const OTHER_PRODUCTS =
+  /you (?:may|might) also|(?:customers|people) also|related products|similar (?:products|items)|recommended for you|recently viewed|no longer available|discontinued/i;
 
 /**
  * The part of a product page that describes the product.
@@ -191,10 +194,11 @@ export function productExcerpt(text: string, title: string): { excerpt: string; 
   const exact = needle ? [...flat.matchAll(new RegExp(escapeRegExp(needle), "gi"))].map((hit) => hit.index) : [];
   const mentions = exact.length > 0 ? exact : wordsTogether(flat, needle);
 
+  const hits = findPriceHits(flat);
   const prices = findCosts(flat);
   const first = mentions[0];
   if (first === undefined) {
-    const price = prices[0]?.at ?? 0;
+    const price = (prices[0] ?? hits[0])?.at ?? 0;
     return { excerpt: flat.slice(Math.max(0, price - EXCERPT_BEFORE), price + EXCERPT_AFTER).trim(), matched: false };
   }
 
@@ -219,12 +223,13 @@ export function productExcerpt(text: string, title: string): { excerpt: string; 
     });
   };
   const near = reaching(buyable) ?? reaching(own);
-  const far = buyable.find((price) => price.at > first);
+  const others = flat.slice(first).search(OTHER_PRODUCTS);
+  const far = buyable.find((price) => price.at > first && (others < 0 || price.at < first + others));
   if (near === undefined && far) {
     const name = `${flat.slice(first, first + Math.min(needle.length, EXCERPT_BEFORE))} … `;
     const start = far.at - BUY_BOX_BEFORE;
     return { excerpt: `${name}${flat.slice(start, start + PRODUCT_EXCERPT_MAX - name.length)}`.trim(), matched: true };
   }
-  const at = near ?? reaching(prices) ?? first;
+  const at = near ?? reaching(prices) ?? reaching(hits) ?? first;
   return { excerpt: flat.slice(Math.max(0, at - EXCERPT_BEFORE), at + EXCERPT_AFTER).trim(), matched: true };
 }

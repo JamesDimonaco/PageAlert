@@ -1000,6 +1000,7 @@ describe("a shop that prints finance and struck-out prices", () => {
     // Costco and Media Expert.
     ["£279.99 A further £60 reduction automatically applied at checkout", [279.99]],
     ["£999.99 get the [Samsung HW-Q600H](https://s.test/a) for £99.99 when bought with a TV", [999.99]],
+    ["3\u202f699,00 zł rata od 94,94 zł", [3699]],
     ["£99.99 £25 x 4 payments or £90 when you buy 2", [99.99]],
     ["4\u202f399,99 zł 146,66 zł x 30 rat 0% W ratach spłacisz tylko 4\u202f106,67 zł", [4399.99]],
     // Power.dk, which told a shopper the saving was the price.
@@ -1040,6 +1041,7 @@ describe("a shop that prints finance and struck-out prices", () => {
     // Said once and printed twice.
     "£7 The price was £9 £9",
     "£9 £7 The price was £9",
+    "Was £9 Reduced £7 Save £2",
   ])("leaves out the old price in %j", (line) => {
     expect(entryPrices(`[Card](https://s.test/a) ${line}`)).toMatchObject([{ prices: [7] }]);
   });
@@ -1065,8 +1067,9 @@ describe("a shop that prints finance and struck-out prices", () => {
   it("does not take a sale for VAT", () => {
     const sale = [[59.99, 49.99], [120, 100], [24, 20], [45, 30], [80, 70]];
     expect(priceList(...sale.map(([was, now]) => `£${was} £${now}`))).toEqual(sale);
-    // Two are not a pattern, and neither is a fifth off everything: 25% VAT looks just like it.
-    expect(priceList("£59.99 £49.99", "£120 £100")).toEqual([[59.99, 49.99], [120, 100]]);
+    // Shelf prices, whatever the gap, and neither is a fifth off everything: 25% VAT looks just like it.
+    const four = [[12, 10], [30, 25], [60, 50], [59.99, 49.99]];
+    expect(priceList(...four.map(([was, now]) => `£${was} £${now}`))).toEqual(four);
     expect(priceList("€100 €80", "€50 €40", "€200 €160")).toEqual([[100, 80], [50, 40], [200, 160]]);
   });
 
@@ -1074,6 +1077,26 @@ describe("a shop that prints finance and struck-out prices", () => {
   it("keeps a monthly price when it is the only kind there is", () => {
     const rental = "[2 bed flat, Leith](https://let.test/1)\n£1,250 pcm\n£288 pw";
     expect(matchPageSegments(rental, { priceMax: 1300, priceMin: 1000 })).toHaveLength(1);
+  });
+
+  // Morele's 6 999 zł card passed "under 1500 zł" as 999. The first number can also be the end of a name.
+  it.each([
+    ["Cena 6 999 zł", []],
+    ["iPhone 15 799 kr", []],
+    ["Cena 6 999,-", []],
+    ["od 2 299 DKK", []],
+    ["iPhone 15 Pro 799 kr", [799]],
+    ["4,8 799 kr", [799]],
+    ["PlayStation 5 1.549 kr", [1549]],
+  ])("reads no price where a space may be in its thousands: %j", (text, prices) => {
+    expect(findPrices(text)).toEqual(prices);
+    expect(entryPrices(`[Card](https://s.test/a) ${text}`)).toEqual(prices.length > 0 ? [expect.objectContaining({ prices })] : []);
+  });
+
+  it("does not take what follows a dollar price's code for a price", () => {
+    expect(findPrices("$24.99 USD\n4.85 stars")).toEqual([24.99]);
+    expect(findPrices("$24.99 USD 4.85 stars")).toEqual([24.99]);
+    expect(findPrices("USD\n4.85 stars")).toEqual([]);
   });
 
   it.each(["DKK", "SEK", "NOK", "PLN", "CZK"])("reads a price in %s by its code", (code) => {

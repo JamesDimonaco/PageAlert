@@ -89,7 +89,7 @@ export function readPage(text: string, matchConditions: MatchConditions, product
  * Without link addresses, which can fill it before the price and stock.
  */
 function snippetOf(text: string, price: number | null): string {
-  const flat = stripLinkTargets(text).replace(/\s+/g, " ").trim();
+  const flat = stripLinkTargets(text).replace(/[^\S\u00a0\u202f]+/g, " ").trim();
   const at = flat.length > MAX_SNIPPET_LENGTH ? findCosts(flat).find((cost) => cost.value === price)?.at : undefined;
   if (at === undefined || at + SNIPPET_ROUND_PRICE <= MAX_SNIPPET_LENGTH) return flat.slice(0, MAX_SNIPPET_LENGTH);
   const start = `${flat.slice(0, SNIPPET_START)} … `;

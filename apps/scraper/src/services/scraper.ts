@@ -417,14 +417,23 @@ export async function getTextWithLinks(page: Page): Promise<string> {
       if (!PRICE_SIGN.test(texts.currentNode.nodeValue ?? "")) continue;
       for (let el = texts.currentNode.parentElement; el && !priced.has(el); el = el.parentElement) priced.add(el);
     }
+    const marked = new Set<Element>();
     new Set([...priced].map((el) => el.parentElement)).forEach((parent) => {
       const cards = [...(parent?.children ?? [])].filter((el) => priced.has(el) && linked.has(el));
       cards
         .filter((card) => cards.filter(({ tagName }) => tagName === card.tagName).length >= 3)
-        .forEach((card) => {
-          card.before(CARD_START);
-          card.after(CARD_END);
-        });
+        .forEach((card) => marked.add(card));
+    });
+    // A row of a grid holds boxes of one kind that each lead somewhere else. They are the cards.
+    [...marked].forEach((row) => {
+      const boxes = [...row.children].filter((el) => priced.has(el) && linked.has(el));
+      const kinds = new Set(boxes.map((el) => `${el.tagName} ${el.classList[0]}`));
+      const links = new Set(boxes.map((el) => (el.matches("a") ? el : el.querySelector("a[href]"))?.getAttribute("href")));
+      if (boxes.length > 1 && kinds.size === 1 && links.size === boxes.length) boxes.forEach((card) => marked.add(card));
+    });
+    marked.forEach((card) => {
+      card.before(CARD_START);
+      card.after(CARD_END);
     });
 
     // Convert <a> tags to markdown-style links before extracting text
@@ -451,7 +460,11 @@ export async function getTextWithLinks(page: Page): Promise<string> {
       .replace(splitCents, "$1")
       .replace(splitPrice, "$1$2.$3")
       .replace(/[\s\uE000\uE001]+/g, (gap) => (gap.includes(CARD_START) ? "\n\n• " : gap.includes(CARD_END) ? "\n\n" : gap.includes("\n") ? "\n" : gap))
-      .replace(/(\b(?:was|rrp|mrp|uvp)\s*(?::\s*)?)?\uE002+(\s*(?:was|rrp|mrp|uvp)\b)?/gi, (_, above?: string, inside?: string) => (above ?? "") + (inside ?? "") || "Was ")
+      .replace(/(\b(?:was|rrp|mrp|uvp)\s*(?::\s*)?)?\uE002+(\s*(?:was|rrp|mrp|uvp)\b)?/gi, (_, above: string | undefined, inside: string | undefined, at: number, all: string) =>
+        // "749 SEKWas 802 SEK" would hide the 749.
+        (above ?? "") + (inside ?? "") || (/[^\s([]/.test(all[at - 1] ?? "") ? " Was " : "Was "))
+      // On a line of its own "6 999 zł" is one number. In a sentence the 6 could be the end of a name.
+      .replace(/(?<=(?:^|\n)(?:• )?\[?)\d{1,3}(?: \d{3})+(?=[,:]-|(?:[.,]\d\d)?\s?(?:€|kr|zł|Kč|EUR|DKK|SEK|NOK|PLN|CZK))/g, (price) => price.replaceAll(" ", "\u00a0"))
       .trim();
   });
 }

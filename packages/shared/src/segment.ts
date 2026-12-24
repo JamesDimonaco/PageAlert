@@ -28,7 +28,7 @@ const LINK_RE = /\[([^\]\n]*)\]\((https?:\/\/[^)\s]+)\)/g;
  * long run started a new try that ran to the end of it, which took seconds.
  */
 const POUND_DOLLAR_RE =
-  /(?:\b(?:NZ|AU|US|CA|HK|A|C))?(?<sign>[$£₹])\s?(?<signed>\d[\d,]*(?:\.\d{1,2})?)|(?<coded>\d[\d,]{0,40}(?:\.\d{1,2})?)\s?(?<code>USD|GBP|AUD|CAD)\b|\b(?<codeBefore>USD|GBP|AUD|CAD)\s?(?<codedAfter>\d[\d,]*\.\d\d)/gi;
+  /(?:\b(?:NZ|AU|US|CA|HK|A|C))?(?<sign>[$£₹])\s?(?<signed>\d[\d,]*(?:\.\d{1,2})?)|(?<coded>\d[\d,]{0,40}(?:\.\d{1,2})?)\s?(?<code>USD|GBP|AUD|CAD)\b|(?<!\d\s?)\b(?<codeBefore>USD|GBP|AUD|CAD)[^\S\n]?(?<codedAfter>\d[\d,]*\.\d\d)/gi;
 
 /**
  * A number as a euro price is written: "1.299,00", "1,299.00", "49,99", "5".
@@ -222,6 +222,8 @@ interface PriceHit extends Amount {
   earned: boolean;
   /** What the same thing costs used, or from another seller. */
   otherOffer: boolean;
+  /** Could be the end of a longer number. No price is better than the wrong one. */
+  unsure: boolean;
 }
 
 /**
@@ -333,10 +335,10 @@ function findEuropean(text: string, { re, currency }: (typeof EUROPEAN_PRICES)[n
 
 /** "From £42.21 per month", "£36/mo", "£1,250 pcm", "£99 a year", "146,66 zł x 30 rat". */
 const RECURRING_AFTER = /^\s*(?:(?:per|a|\/|p\/)\s*(?:calendar\s+)?(?:month|mth|mo|week|wk|year|yr|annum)|\/\s*[mwy]|pcm|pm|pw|pa)\b|^\s*(?:(?:\/|per|pro|par|im|al|por)\s*(?:monat|månad|mån|måned|md|maand|mois|mes|mese)\b|(?:suggested )?monthly payment|měsíčně|miesięcznie|x\s*\d{1,2}\s+(?:rat|payments|instal?lments|months)\b)/i;
-/** "4 payments of £25". */
-const RECURRING_BEFORE = /\bpayments of\s*$/i;
+/** "4 payments of £25", "rata od 94,94 zł". */
+const RECURRING_BEFORE = /\b(?:payments of|rat[ay] od)\s*$/i;
 /** "Was: £1,859.99", "RRP £1,679", "Previous price £9". Lost line breaks give "24 DecWas:", so no word boundary. */
-const OLD_BEFORE = /(?:was|rrp|mrp|uvp|(?:previous|retail) price|tidigare pris|førpris|reduced|reduziert von|30-(?:days best price|tage-bestpreis)|(?<=\d)reg)\s*(?:of|from)?\s*:?\s*$/i;
+const OLD_BEFORE = /(?:was|rrp|mrp|uvp|(?:previous|retail) price|tidigare pris|førpris|reduced from|reduziert von|30-(?:days best price|tage-bestpreis)|(?<=\d)reg)\s*(?:of|from)?\s*:?\s*$/i;
 /** "Deposit: £1,442", "Deposit (5 weeks' rent) £1,442", "2 Free Items Included ($89.00)", but not "Coffee £9.99". */
 const FEE_BEFORE = /(?:deposit|upfront|\bfee|included \(|initial (?:payment|rental))\s*(?:\([^)]*\))?\s*(?:of|from)?\s*:?\s*$/i;
 /** The start of a price, for what stands between two. */
@@ -383,8 +385,12 @@ function findDashPrices(text: string): Amount[] {
   });
 }
 
+/** "iPhone 15 799 kr" is 799 and "Cena 6 999 zł" is not. The scraper has joined those that stand on a line of their own. */
+const SPACED_BEFORE_RE = /(?<!\d|\d[.,])\d{1,3} $/;
+const SPACED_CURRENCIES = new Set(["", "kr", "PLN", "CZK", "DKK", "SEK", "NOK"]);
+
 /** Currency amounts in page text, in page order. */
-function findPriceHits(text: string): PriceHit[] {
+export function findPriceHits(text: string): PriceHit[] {
   const signed = [...EUROPEAN_PRICES.flatMap((prices) => findEuropean(text, prices)), ...findPoundsAndDollars(text)];
   // "€ 95,-" is one price, already read by its sign.
   const dashed = findDashPrices(text).filter((dash) => !signed.some((amount) => amount.at <= dash.at && dash.at < amount.end));
@@ -405,13 +411,14 @@ function findPriceHits(text: string): PriceHit[] {
         earned: EARN_BEFORE.test(before),
         otherOffer: OFFER_BEFORE.test(before) || OFFER_AFTER.test(after),
         bracketed: /\(\s*$/.test(before) && /^\s*\)/.test(after),
+        unsure: SPACED_CURRENCIES.has(amount.currency) && SPACED_BEFORE_RE.test(before) && /^\d{3}(?!\d)/.test(text.slice(amount.at, amount.at + 4)),
         exVat: EX_VAT_AFTER.test(after) || EX_VAT_BEFORE.test(before),
       };
     });
 }
 
 export function findPrices(text: string): number[] {
-  return findPriceHits(text).map((hit) => hit.value);
+  return findPriceHits(text).filter((hit) => !hit.unsure).map((hit) => hit.value);
 }
 
 /** Where a page prints what something costs, and not a monthly payment, a saving or an old price. */
@@ -489,7 +496,7 @@ export function segmentPage(text: string): PageSegment[] {
  */
 function pricesByEntry(text: string, marks: LinkMark[], links: ListingLink[], cards: (Card | undefined)[]): PriceHit[][] {
   const owned: PriceHit[][] = marks.map(() => []);
-  const hits = findPriceHits(text);
+  const hits = findPriceHits(text).filter((hit) => !hit.unsure);
   if (hits.length === 0 || marks.length === 0) return owned.map(() => []);
 
   const entryBefore = (at: number): number => {
@@ -569,6 +576,8 @@ function dropUnlabelledExVat(listings: Set<PriceHit>[]): void {
       .map(({ costs, prices }) => ({ costs, exVat: new Set([...prices].flatMap(without).filter((price) => prices.has(price))) }))
       .filter(({ exVat }) => exVat.size > 0);
     if (pairs.length < 3 || pairs.length < several.length * 0.8) continue;
+    // £12 to £10 is a sale: a price made for the shelf is still one without the VAT only by chance.
+    if (pairs.filter(({ exVat }) => ![...exVat].every((price) => /(?:[59]|00)$/.test(String(price)))).length < pairs.length / 2) continue;
     pairs.forEach(({ costs, exVat }) => costs.forEach((hit) => exVat.has(cents(hit.value)) && costs.delete(hit)));
     return;
   }
