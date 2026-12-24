@@ -474,8 +474,9 @@ describe("a product's monitors on the scheduler", () => {
 
   // A product page lists cases and bundles next to the product. Each new one
   // would send a "new match" alert the user never asked for: a product only
-  // alerts on stock and price.
-  it("sends no match alert when a listing's page gains a matching item, but still records it", async () => {
+  // alerts on stock and price. So none is judged either, which costs money.
+  it("sends no match alert, and pays for no judging, when a listing's page gains a matching item", async () => {
+    let judgings = 0;
     let candidates = [{ title: "Sony WH-1000XM5", url: "https://argos.co.uk/xm5", price: null, snippet: "" }];
     let hash = 0;
     vi.stubEnv("SCRAPER_URL", "https://scraper.test");
@@ -485,6 +486,7 @@ describe("a product's monitors on the scheduler", () => {
         return Response.json({ accessible: true, contentHash: `page-${++hash}`, candidates, totalEntries: candidates.length });
       }
       if (url.endsWith("/api/score")) {
+        judgings++;
         return Response.json({ scored: candidates.slice(1).map((c) => ({ ...c, matchScore: 90, matchReason: "" })) });
       }
       return new Response("not mocked", { status: 500 });
@@ -505,8 +507,9 @@ describe("a product's monitors on the scheduler", () => {
     candidates = [...candidates, { title: "Sony WH-1000XM5 case", url: "https://argos.co.uk/case", price: null, snippet: "" }];
     await check();
 
-    const result = await t.run((ctx) => ctx.db.query("scrapeResults").order("desc").first());
-    expect(result?.hasNewMatches).toBe(true);
+    expect(judgings).toBe(0);
+    // Stamped, it would count as an alert the owner ignored and pause the monitor early.
+    expect((await t.run((ctx) => ctx.db.get(id)))?.lastMatchAt).toBeUndefined();
     expect(await t.run((ctx) => ctx.db.query("notifications").collect())).toHaveLength(0);
     const jobs = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
     expect(jobs.some((job) => job.name.includes("notify"))).toBe(false);

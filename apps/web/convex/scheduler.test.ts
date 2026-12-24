@@ -2,6 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import schema from "./schema";
+import { updateMonitorForUser } from "./monitors";
 import { api, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
 import type { Doc } from "./_generated/dataModel";
@@ -422,6 +423,172 @@ test("a read in a new currency gives up after three confirming reads with no pri
 });
 
 /**
+ * A product monitor whose page shows `pages` in turn, over and over. Every
+ * read answers from the page's own words, unless `misread` says otherwise.
+ * Returns the texts that were paid for.
+ */
+async function onChangingPage(pages: string[], misread: (text: string) => Partial<Stock> | null = () => ({})) {
+  vi.stubEnv("SCRAPER_URL", "https://scraper.test");
+  vi.stubEnv("SCRAPER_API_KEY", "key");
+  let checkNo = 0;
+  const paid: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/api/quick-check")) {
+      const text = pages[checkNo++ % pages.length]!;
+      return Response.json({
+        accessible: true, contentHash: `page-${checkNo}`, candidates: [], totalEntries: 1,
+        product: { excerpt: text, hash: `hash of ${text}`, matched: true },
+      });
+    }
+    if (url.endsWith("/api/score")) {
+      const text: string = JSON.parse(String(init?.body)).candidates[0].snippet;
+      paid.push(text);
+      const wrong = misread(text);
+      if (!wrong) return new Response("no credit", { status: 500 });
+      const stock = { inStock: !text.includes("Sold out"), price: Number(/£(\d+)/.exec(text)![1]) * 100, currency: "GBP", ...wrong };
+      return Response.json({
+        scored: [{ title: "Sony WH-1000XM5", url: null, price: null, snippet: "", matchScore: 90, matchReason: "", stock }],
+      });
+    }
+    return new Response("not mocked", { status: 500 });
+  });
+  const seeded = await seedProductMonitor(undefined, { priceDrop: true, backInStock: true });
+  const { t, id } = seeded;
+  await t.run((ctx) => ctx.db.patch(id, { lastAiExtractAt: Date.now(), checkCount: 5, contentFingerprint: "page-0" }));
+  const checkAll = async () => {
+    for (let i = 0; i < pages.length; i++) {
+      await t.run((ctx) => ctx.db.patch(id, { nextCheckAt: 0 }));
+      await t.action(internal.scheduler.runScheduledChecks, {});
+    }
+  };
+  return { ...seeded, checkAll, paid };
+}
+
+// Prod, 24/12/2026: Coolblue shows one of about 12 layouts at random, so the
+// product's text differed on every check. One monitor paid for 96 reads a day
+// that all said the same price and stock.
+describe("a product's text that was read before", () => {
+  const A = "Rated 4,0/5 £300 In stock";
+  const B = "Rated 8,0/10 £300 In stock";
+
+  test("is not paid for again while it says what is already known", async () => {
+    const { checkAll, paid, alertsScheduled } = await onChangingPage([A, B, A, B, B, A]);
+    await checkAll();
+    expect(paid).toEqual([A, B]);
+    expect(await alertsScheduled()).toBe(0);
+  });
+
+  // The alert the owner is waiting for: the page goes back to the very words
+  // it had before it sold out.
+  test("is read again, and alerts, when the product had sold out since", async () => {
+    const out = "Rated 4,0/5 £300 Sold out";
+    const { checkAll, paid, alertsScheduled } = await onChangingPage([A, out, A]);
+    await checkAll();
+    expect(paid).toEqual([A, out, A]);
+    expect(await alertsScheduled()).toBe(1);
+  });
+
+  test("is read again, and alerts, when the price had risen since", async () => {
+    const dearer = "Rated 4,0/5 £350 In stock";
+    const { checkAll, paid, alertsScheduled } = await onChangingPage([A, dearer, A]);
+    await checkAll();
+    expect(paid).toEqual([A, dearer, A]);
+    expect(await alertsScheduled()).toBe(1);
+  });
+
+  // A failed read learned nothing. Remembered, it would silence the text for good.
+  test("is read again when the first reads failed", async () => {
+    let failures = 2;
+    const { checkAll, paid } = await onChangingPage([A, B, A], () => (failures-- > 0 ? null : {}));
+    await checkAll();
+    expect(paid).toEqual([A, B, A]);
+  });
+
+  // A held price is settled by the next read, whatever text that is. Skipped,
+  // the hold would outlive a page that had already gone back to normal.
+  test("is read again while a big drop waits to be confirmed", async () => {
+    const drop = "Rated 4,0/5 £100 In stock";
+    const { t, id, checkAll, paid, alertsScheduled } = await onChangingPage([A, B, drop, A]);
+    await checkAll();
+    expect(paid).toEqual([A, B, drop, A]);
+    expect(await alertsScheduled()).toBe(0);
+    expect((await t.run((ctx) => ctx.db.get(id)))?.lastSeen?.pendingPrice).toBeUndefined();
+  });
+
+  // The page going back to the very text read before the drop settles it too.
+  // Left held, the same misread days later would count as its confirmation.
+  test("settles a held drop when the page returns to the last text read", async () => {
+    const drop = "Rated 4,0/5 £100 In stock";
+    const { checkAll, paid, alertsScheduled } = await onChangingPage([A, drop, A, drop]);
+    await checkAll();
+    expect(paid).toEqual([A, drop, A, drop]);
+    expect(await alertsScheduled()).toBe(0);
+  });
+
+  // A failed read leaves its text as the last one seen. A known text shown
+  // after it has to take that place, or the unread text never gets its read.
+  test("does not hide a failed text that comes back after it", async () => {
+    const cheaper = "Rated 4,0/5 £200 In stock";
+    let fail = true;
+    const { checkAll, paid, alertsScheduled } = await onChangingPage([A, cheaper, A, cheaper], (text) => {
+      if (text !== cheaper || !fail) return {};
+      fail = false;
+      return null;
+    });
+    await checkAll();
+    expect(paid).toEqual([A, cheaper, cheaper]);
+    expect(await alertsScheduled()).toBe(1);
+  });
+
+  // The AI could not tell the stock once. Taken as "nothing new", a restocked
+  // page would stay unread every time it came round.
+  test("is read again when the AI could not make out what is known", async () => {
+    let blind = true;
+    const { checkAll, paid } = await onChangingPage([A, B, A, B], (text) => {
+      if (text !== B || !blind) return {};
+      blind = false;
+      return { inStock: null };
+    });
+    await checkAll();
+    expect(paid).toEqual([A, B, B]);
+  });
+
+  // A full read clears what checks had learned. With no paid read to put the
+  // price back, the monitor page would show the full read's guess for 14 days.
+  test("still puts the known price back on the monitor page after a full read", async () => {
+    const { t, id, checkAll, paid } = await onChangingPage([A, B]);
+    await checkAll();
+    await t.run((ctx) => ctx.db.patch(id, { freshReads: [], productFingerprint: "other" }));
+    await checkAll();
+    expect(paid).toEqual([A, B]);
+    expect((await t.run((ctx) => ctx.db.get(id)))?.freshReads).toMatchObject([{ price: 300, currency: "GBP", inStock: true }]);
+  });
+
+  // The AI reads stock and price in the light of the prompt: "the black one".
+  // Turning an alert on clears the baseline, and needs a read to set a new one.
+  test("is read again after the owner changes the prompt or the alerts", async () => {
+    for (const edit of [{ prompt: "tell me when the white one is in stock" }, { alertOn: { priceDrop: true, backInStock: true } }]) {
+      const { t, id, checkAll, paid } = await onChangingPage([A, B]);
+      if (edit.alertOn) await t.run((ctx) => ctx.db.patch(id, { alertOn: { priceDrop: true } }));
+      await checkAll();
+      await t.run((ctx) => updateMonitorForUser(ctx, "user_1", id, edit));
+      await checkAll();
+      expect(paid).toEqual([A, B, A, B]);
+    }
+  });
+
+  // A page with a countdown never repeats itself. Unbounded, the row would
+  // grow on every check.
+  test("is remembered for the last 30 texts only", async () => {
+    const { t, id, checkAll } = await onChangingPage(Array.from({ length: 33 }, (_, i) => `Ends in ${i}s £300 In stock`));
+    await checkAll();
+    const readings = (await t.run((ctx) => ctx.db.get(id)))?.productReadings;
+    expect(readings).toHaveLength(30);
+    expect(readings?.at(-1)?.hash).toBe("hash of Ends in 32s £300 In stock");
+  });
+});
+
+/**
  * A listing monitor whose prompt asks for stock, on a page whose one matching
  * entry reads `stocks` in turn across checks. The page changes every check.
  */
@@ -503,6 +670,19 @@ test("a sold-out entry is not rechecked while its own text is unchanged", async 
   const { check, readStockSent } = await stockListing([false]);
   for (let i = 0; i < 3; i++) await check();
   expect(readStockSent).toEqual([true]);
+});
+
+// A product's listing cannot alert on a restock of something beside the product.
+test("a product's listing does not recheck a sold-out entry", async () => {
+  const { t, id, check, readStockSent } = await stockListing([true]);
+  await t.run(async (ctx) => {
+    const groupId = await ctx.db.insert("monitorGroups", {
+      userId: "user_1", name: "RAM", region: "NZ", alertOn: { priceDrop: true }, checkInterval: "1h", listings: [], createdAt: 0, updatedAt: 0,
+    });
+    await ctx.db.patch(id, { groupId, candidateKeys: ["shop.test/kingston"], soldOutKeys: ["shop.test/kingston"] });
+  });
+  await check();
+  expect(readStockSent).toEqual([]);
 });
 
 // Once it alerted, the entry is seen like any other: no repeat every check.
@@ -1094,6 +1274,29 @@ test("a product's listing does not judge seen entries again on a price change", 
   await check();
   await check();
   expect(judged).toEqual([]);
+});
+
+// Nor would judging the new ones: related items and other sellers on the page
+// were 10 US dollars a month of one account's reads, and could never alert.
+test("a product's listing does not judge new entries on its page", async () => {
+  const other: Offer = { title: "Mighty Ape B650I AX", url: "https://pricespy.co.nz/go/mightyape", price: 305, snippet: "In stock" };
+  const { t, check, judged } = await offerListing([[pbtech(329)], [pbtech(329), other]], under310, {
+    candidateKeys: ["pricespy.co.nz/go/pbtech"],
+  });
+  const groupId = await t.run((ctx) =>
+    ctx.db.insert("monitorGroups", {
+      userId: "user_1", name: "B650I", region: "NZ", alertOn: { priceDrop: true }, checkInterval: "1h", listings: [], createdAt: 0, updatedAt: 0,
+    })
+  );
+  await t.run(async (ctx) => {
+    const [monitor] = await ctx.db.query("monitors").collect();
+    await ctx.db.patch(monitor!._id, { groupId });
+  });
+  await check();
+  const after = await check();
+  expect(judged).toEqual([]);
+  // Seen, so it is not news if the monitor ever leaves the product.
+  expect(after?.candidateKeys).toContain("pricespy.co.nz/go/mightyape");
 });
 
 // Prod, 14/11/2026: the motherboard showed 4 matches that were a category
