@@ -170,8 +170,7 @@ const WHOLE_PRICE = /[$£€]\s?\d[\d,]*(\.\d\d)?(?=[.,]?[^\d.,])/;
  *
  * When the title is not on the page, even as its words close together,
  * `matched` is false and the excerpt is
- * taken around the first price instead, or from the top of the page. The
- * caller should then re-read on any page change, so the alert still works.
+ * taken around the first price instead, or from the top of the page.
  */
 export function productExcerpt(text: string, title: string): { excerpt: string; matched: boolean } {
   const flat = normaliseForMatch(text.replace(/\]\([^)\s]*\)/g, "]"));
