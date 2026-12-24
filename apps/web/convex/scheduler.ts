@@ -1304,9 +1304,9 @@ async function runQuickCheck(
   // so a monitor that has just switched an alert on takes its baseline
   // even on a page that has not moved.
   let productChange: PriceChange | undefined;
-  if (readsProduct && result.product && result.product.hash !== monitor.productFingerprint) {
+  if (readsProduct && result.product && result.product.hash !== monitor.productFingerprint && !alreadyKnown(monitor, result.product.hash)) {
     if (result.product.matched === false) {
-      console.warn(`[scheduler] Quick check ${monitor._id}: product title not on the page, reading on any page change`);
+      console.warn(`[scheduler] Quick check ${monitor._id}: product title not on the page, reading around the first price`);
     }
     productChange = await readProduct(ctx, monitor, result.product, scraperUrl, scraperKey);
   }
@@ -1377,7 +1377,9 @@ async function runQuickCheck(
   // Entries already seen last check are not worth judging again, whatever the
   // verdict was. Seeding on a monitor with no baseline returns nothing, so
   // this shipping does not alert anyone about listings already on the page.
-  const unseenKeys = new Set(newMatchKeys(monitor.candidateKeys, candidateKeys));
+  // A product's listing never alerts on its page's entries, so none is judged.
+  const listsProduct = monitor.groupId !== undefined;
+  const unseenKeys = new Set(listsProduct ? [] : newMatchKeys(monitor.candidateKeys, candidateKeys));
 
   // A seen entry is never judged again, so one that was sold out would never
   // alert on its restock. When the prompt asks for stock, sold-out entries
@@ -1387,7 +1389,7 @@ async function runQuickCheck(
   // stock alert is left out: that alert already reports the restock.
   const asksStock = matchConditions.inStockOnly === true;
   const stockAlerted = readsProduct && monitor.alertOn?.backInStock === true;
-  const lastSoldOut: string[] = asksStock && !stockAlerted ? (monitor.soldOutKeys ?? []) : [];
+  const lastSoldOut: string[] = asksStock && !stockAlerted && !listsProduct ? (monitor.soldOutKeys ?? []) : [];
   const readSoldOutText = new Set<string>(monitor.soldOutTextHashes ?? []);
   const byKey = new Map(visible.map((c) => [matchKey(c), c]));
   const recheck = lastSoldOut
@@ -1412,7 +1414,7 @@ async function runQuickCheck(
   const queuedSoldOut = new Set(lastSoldOut);
   const boundsPrice = matchConditions.priceMax !== undefined || (matchConditions.priceMin ?? 0) > 0;
   const repricedAll =
-    monitor.groupId !== undefined || readsProduct || !boundsPrice
+    listsProduct || readsProduct || !boundsPrice
       ? []
       : visible.filter((c) => {
           const k = matchKey(c);
@@ -1588,6 +1590,28 @@ async function scoreQuickCheckCandidates(
   }
 }
 
+/** Texts remembered per monitor. Coolblue rotates about 12, and a countdown never repeats one. */
+const MAX_PRODUCT_READINGS = 30;
+
+/**
+ * Whether the product's text was read before and said what is already known.
+ *
+ * A text that said anything else is read again rather than replayed: one
+ * misread would otherwise send the same false alert each time it came round.
+ * So is any text while a price or currency waits to be confirmed. Turning an
+ * alert on clears what is known, so the next text is read for a new baseline.
+ */
+function alreadyKnown(monitor: Doc<"monitors">, hash: string): boolean {
+  const seen = monitor.lastSeen;
+  if (!seen || seen.pendingPrice !== undefined || seen.pendingCurrency !== undefined) return false;
+  const reading = monitor.productReadings?.find((r) => r.hash === hash);
+  if (!reading) return false;
+  return (
+    (reading.inStock === null || reading.inStock === seen.inStock) &&
+    (reading.price === null || reading.currency === null || (reading.price === seen.price && reading.currency === seen.currency))
+  );
+}
+
 /**
  * Read stock and price for a single-product monitor's one product.
  *
@@ -1618,6 +1642,7 @@ async function readProduct(
     url: monitor.url,
     productFingerprint: product.hash,
     matched: scored !== undefined && scored.matchScore !== null && alertsOnScore(scored.matchScore),
+    failed: !scored?.stock,
     ...(scored?.stock ?? { inStock: null, price: null, currency: null }),
   });
   return change;
@@ -1842,6 +1867,8 @@ export const recordProductRead = internalMutation({
     currency: v.union(v.string(), v.null()),
     /** The AI scored the product as a match. */
     matched: v.optional(v.boolean()),
+    /** No reading came back, so there is nothing to remember about the text. */
+    failed: v.optional(v.boolean()),
   },
   handler: async (ctx, args): Promise<{ alerts: ProductAlert[]; change?: PriceChange }> => {
     const monitor = await ctx.db.get(args.monitorId);
@@ -1964,6 +1991,14 @@ export const recordProductRead = internalMutation({
         priceFields.pendingPrice !== undefined || priceFields.pendingCurrency !== undefined
           ? monitor.productFingerprint
           : args.productFingerprint,
+      ...(args.failed
+        ? {}
+        : {
+            productReadings: [
+              ...(monitor.productReadings ?? []).filter((r) => r.hash !== args.productFingerprint),
+              { hash: args.productFingerprint, inStock: args.inStock, price: args.price, currency: args.currency },
+            ].slice(-MAX_PRODUCT_READINGS),
+          }),
       lastSeen: { ...(inStock !== undefined ? { inStock } : {}), ...priceFields },
       ...(lastPriceDrop !== undefined ? { lastPriceDrop: lastPriceDrop ?? undefined } : {}),
     });

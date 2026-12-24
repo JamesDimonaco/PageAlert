@@ -696,6 +696,7 @@ export async function updateMonitorForUser(
     updates.wrongPageSince = undefined;
     updates.lastSeen = undefined;
     updates.productFingerprint = undefined;
+    updates.productReadings = undefined;
     // A new page is no longer the product's listing, so it leaves the
     // product rather than the listing taking on a page it doesn't describe.
     updates.productTitle = undefined;

@@ -126,8 +126,8 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       contentHash: hashContent(text),
       candidates,
       entryPrices: entryPrices(text),
-      // Unmatched, the whole page is the trigger: a read on every change beats a silent alert.
-      product: product && { ...product, hash: hashContent(product.matched ? product.excerpt : text) },
+      // The excerpt is all the AI reads, so nothing else on the page is worth a read.
+      product: product && { ...product, hash: hashContent(product.excerpt) },
       // Listing entries on the page, not just the matching ones — this is the
       // "out of N items" a user reads in an alert.
       totalEntries: entries.length,

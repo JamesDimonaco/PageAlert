@@ -49,6 +49,19 @@ describe("quick-check route", () => {
     expect(Object.keys(over)).not.toContain("text");
   });
 
+  // Prod, 24/12/2026: beslist.nl never prints the product's exact title, and
+  // hashing the whole page there bought 96 reads a day of one unchanged text.
+  it("gives an unmatched product the same hash while the text the AI would read is the same", async () => {
+    const page = (footer: string) => scraped(`${"nav ".repeat(100)}Headphones £299.00 Out of stock ${"x ".repeat(600)}${footer}`);
+    const product = async (footer: string) => {
+      vi.mocked(scrapeUrl).mockResolvedValueOnce(page(footer));
+      return ((await check({ productTitle: "Sony WH-1000XM5" })) as { product?: { hash: string; matched: boolean } }).product;
+    };
+    const first = await product("3 people are looking");
+    expect(first?.matched).toBe(false);
+    expect((await product("8 people are looking"))?.hash).toBe(first?.hash);
+  });
+
   // The web app counts a failed check against the monitor and, on the
   // third, emails its owner. A fault of the scraper's own is not the page's,
   // so it says so in a field an older web app ignores.
