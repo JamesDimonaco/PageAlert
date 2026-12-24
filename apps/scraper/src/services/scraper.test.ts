@@ -96,7 +96,7 @@ beforeAll(async () => {
     }
     if (path === "/blank-lines") {
       const gap = "\n".repeat(20_000);
-      res.end(html(`<p>${FILLER}</p><pre>$${gap}5${gap}x</pre>`));
+      res.end(html(`<p>${FILLER}</p><pre>$${gap}5${gap}x was${" ".repeat(200_000)}x <s>$5</s></pre>`));
       return;
     }
     // Two offers for one thing, then three cards that say the same things in the same boxes, as a shop's grid does.

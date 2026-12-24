@@ -438,7 +438,7 @@ export async function getTextWithLinks(page: Page): Promise<string> {
       .replace(splitCents, "$1")
       .replace(splitPrice, "$1$2.$3")
       .replace(/[\s\uE000\uE001]+/g, (gap) => (gap.includes(CARD_START) ? "\n\n• " : gap.includes(CARD_END) ? "\n\n" : gap.includes("\n") ? "\n" : gap))
-      .replace(/(\b(?:was|rrp|mrp|uvp)\s*:?\s*)?\uE002+(\s*(?:was|rrp|mrp|uvp)\b)?/gi, (_, above?: string, inside?: string) => (above ?? "") + (inside ?? "") || "Was ")
+      .replace(/(\b(?:was|rrp|mrp|uvp)\s*(?::\s*)?)?\uE002+(\s*(?:was|rrp|mrp|uvp)\b)?/gi, (_, above?: string, inside?: string) => (above ?? "") + (inside ?? "") || "Was ")
       .trim();
   });
 }
