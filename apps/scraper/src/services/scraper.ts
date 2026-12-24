@@ -380,6 +380,19 @@ export async function getTextWithLinks(page: Page): Promise<string> {
       if (/^\d\d\s*€$/.test(cents) && /\d\s*$/.test(whole)) sup.textContent = `,${cents}`;
     });
 
+    // Or the cents share a small box with the sign, beside the rest of the price.
+    clone.querySelectorAll("*").forEach((cents) => {
+      if (cents.children.length > 0 || !/^\s*\d\d\s*$/.test(cents.textContent ?? "")) return;
+      let price = cents.parentElement;
+      // Reading a long row of numbers once for each number takes seconds.
+      while (price && price.childNodes.length < 10 && /^\s*\d\d\s*(?:zł|€)\s*$/.test(price.textContent ?? "")) price = price.parentElement;
+      if (!price || price.childNodes.length >= 10 || !/^\d[\d .]* \d\d ?(?:zł|€)$/.test((price.textContent ?? "").replace(/\s+/g, " ").trim())) return;
+      const after = document.createRange();
+      after.setStartAfter(cents);
+      after.setEndAfter(price.lastChild!);
+      if (!/\d/.test(after.toString())) cents.textContent = `,${cents.textContent!.trim()}`;
+    });
+
     // Boxes side by side need no space in the markup: "156" reviews and "189 €" would read as 156189 €.
     boxes.forEach((box) => {
       box.before("\n");

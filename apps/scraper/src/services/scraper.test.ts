@@ -84,7 +84,8 @@ beforeAll(async () => {
     if (path === "/raised-cents") {
       res.end(html(`<p>${FILLER}</p><p><span><span>$1,289</span><sup>99</sup></span></p><p>16 cores<sup>12</sup></p>
         <div><span>1.599</span>\n<sup><span>95</span>\n<span>&euro;</span></sup></div><p>Now <sup>45 &euro;</sup></p>
-        <div><div>$</div><div>1,939</div><div>49</div></div><a href="/webcam"><div>$</div><div>19</div><div>99</div><div>Webcam</div></a><div><div>$</div><div>25</div><div>12 left</div></div>`));
+        <div><div>$</div><div>1,939</div><div>49</div></div><a href="/webcam"><div>$</div><div>19</div><div>99</div><div>Webcam</div></a><div><div>$</div><div>25</div><div>12 left</div></div>
+        <div><div>4&#8239;399</div> <div><span>99</span> <span>z&#322;</span></div></div><div><div>49</div> <div>95</div> <span>z&#322;</span></div><p><span>12</span> <span>watching</span> <span><b>25</b> <b>z&#322;</b></span></p>`));
       return;
     }
     if (path === "/struck-out") {
@@ -96,7 +97,8 @@ beforeAll(async () => {
     }
     if (path === "/blank-lines") {
       const gap = "\n".repeat(20_000);
-      res.end(html(`<p>${FILLER}</p><pre>$${gap}5${gap}x was${" ".repeat(200_000)}x <s>$5</s></pre>`));
+      res.end(html(`<p>${FILLER}</p><pre>$${gap}5${gap}x was${" ".repeat(200_000)}x <s>$5</s></pre>
+        <div>${"<b>12</b> ".repeat(40_000)}</div>`));
       return;
     }
     // Two offers for one thing, then three cards that say the same things in the same boxes, as a shop's grid does.
@@ -350,6 +352,10 @@ describe("scrapeUrl prices", () => {
     expect(text).toContain("Now 45 €");
     // Best Buy gives the sign, the dollars and the cents a box each.
     expect(text).toContain(`$1,939.49\n[$19.99 Webcam](${base}/webcam)\n$\n25\n12 left`);
+    // Media Expert's 4 399,99 zł read as 99 zł.
+    expect(text).toMatch(/4\u202f399,99\szł/);
+    expect(text).toMatch(/49,95\szł/);
+    expect(text).toMatch(/12 watching 25\szł/);
   });
 
   // Lost in plain text, the line through a price leaves two that a shopper could pay.
@@ -362,7 +368,7 @@ describe("scrapeUrl prices", () => {
   });
 
   // Two thousand blank lines around a split price took five seconds, and the browser with them.
-  it("reads a page of blank lines in linear time", async () => {
+  it("reads a page of blank lines and numbers in linear time", async () => {
     const started = performance.now();
     await scrapeUrl(`${base}/blank-lines`);
     expect(performance.now() - started).toBeLessThan(10_000);
