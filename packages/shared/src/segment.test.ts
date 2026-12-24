@@ -893,6 +893,8 @@ describe("a shop that prints finance and struck-out prices", () => {
     ["€1,449.00 or €36.23/mo", [1449]],
     ["Save 230 € 1.449,00 €", [1449]],
     ["1.449 € Deposit 145 €", [1449]],
+    ["1.449 € Deposit 145,- €", [1449]],
+    ["1.449 € Deposit 145\n  €", [1449]],
     ["€1,449 Deposit €145", [1449]],
     ["1.449 EUR Deposit 145 EUR", [1449]],
     ["1\u00a0449,00 € Deposit 1\u00a0145,00 €", [1449]],
