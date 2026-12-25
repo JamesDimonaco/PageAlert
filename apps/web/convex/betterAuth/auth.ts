@@ -4,6 +4,7 @@ import type { GenericCtx } from "@convex-dev/better-auth/utils";
 import type { ActionCtx } from "../_generated/server";
 import type { BetterAuthOptions } from "better-auth";
 import { betterAuth } from "better-auth";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { admin } from "better-auth/plugins";
 import { polar, checkout, portal, webhooks } from "@polar-sh/better-auth";
 import { grantsAccess, periodEndMs, productTier, TIER_RANK } from "@prowl/shared";
@@ -399,6 +400,15 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
       },
     },
     plugins,
+    hooks: {
+      // A checkout's options are the ones set above. A request only picks the plan.
+      before: createAuthMiddleware(async (ctx) => {
+        if (ctx.path !== "/checkout") return;
+        if (!ctx.body?.slug || Object.keys(ctx.body).some((key) => key !== "slug")) {
+          throw new APIError("BAD_REQUEST", { message: "A checkout takes only a plan" });
+        }
+      }),
+    },
     // The admin plugin is here only for impersonation. Its other routes would
     // ban and delete around bannedUsers and deleteAllUserData, so they're off.
     disabledPaths: [

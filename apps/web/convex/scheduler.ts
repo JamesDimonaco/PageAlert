@@ -339,6 +339,10 @@ export const recordCheckResult = internalMutation({
   handler: async (ctx, args) => {
     const monitor = await ctx.db.get(args.monitorId);
     if (!monitor || (monitor.status !== "active" && monitor.status !== "error")) {
+      // Paused while the check ran. A resume goes by this time, so it moves on.
+      if (monitor?.status === "paused" && monitor.nextCheckAt !== undefined) {
+        await ctx.db.patch(monitor._id, { nextCheckAt: Date.now() + effectiveIntervalMs(monitor) });
+      }
       return { parked: false, parkReason: null, newMatchKeys: [] as string[], resultId: null };
     }
 
