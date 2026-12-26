@@ -18,3 +18,4 @@ export * from "./product-search";
 export * from "./product";
 export * from "./alert-guess";
 export * from "./fresh";
+export * from "./price-watch";

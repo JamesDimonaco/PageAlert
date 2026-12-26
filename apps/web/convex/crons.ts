@@ -13,6 +13,9 @@ crons.interval(
 // Move scans a closed tab abandoned back onto the schedule
 crons.interval("release-stuck-scans", { minutes: 5 }, internal.scheduler.releaseStuckScans);
 
+// Record the prices behind the public price history. See priceWatch.ts
+crons.interval("watch-prices", { hours: 6 }, internal.priceWatch.startRound);
+
 // Process pending onboarding emails (welcome sequence). The processor
 // is internally gated by ONBOARDING_EMAILS_ENABLED so this is a no-op
 // until the kill switch is flipped. See PROWL-038 Phase 4.

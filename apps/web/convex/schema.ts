@@ -51,6 +51,14 @@ export const groupListingValidator = v.object({
   monitorId: v.optional(v.id("monitors")),
 });
 
+/** PriceCard in shared's price-watch.ts. */
+export const priceCardValidator = v.object({
+  title: v.string(),
+  url: v.union(v.string(), v.null()),
+  price: v.optional(v.number()), // minor units
+  buyable: v.optional(v.boolean()),
+});
+
 export default defineSchema({
   monitors: defineTable({
     userId: v.string(), // Better Auth user subject ID from ctx.auth
@@ -267,6 +275,16 @@ export default defineSchema({
     currency: v.string(),
     readAt: v.number(),
   }).index("by_monitorId", ["monitorId", "readAt"]),
+
+  // One read of a page in WATCHED_PAGES: every card on it, so the rule for the
+  // price a chart shows can change without losing the past. Public data that
+  // PageAlert reads for itself, so it belongs to no user and is never deleted.
+  priceSnapshots: defineTable({
+    pageId: v.string(),
+    currency: v.string(),
+    readAt: v.number(),
+    cards: v.array(priceCardValidator),
+  }).index("by_pageId_readAt", ["pageId", "readAt"]),
 
   // A name the user gives a set of monitors and products. One level, no settings.
   folders: defineTable({
