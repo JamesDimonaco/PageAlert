@@ -755,7 +755,9 @@ export const runScheduledChecks = internalAction({
         // attempt is a guaranteed failure plus a wasted 2-minute backoff before
         // the alert. Probe direct occasionally in case the site drops its WAF.
         const proxyFirst = isProxyFirstHost(monitor.url);
-        const reprobeDirect = ((monitor.checkCount ?? 0) + 1) % PROXY_REPROBE_EVERY === 0;
+        // Never on a retry: a direct one there is a near-certain second failure.
+        const reprobeDirect =
+          monitor.proxyPreferred === true && !proxyFirst && retryCount === 0 && ((monitor.checkCount ?? 0) + 1) % PROXY_REPROBE_EVERY === 0;
         // A "gone" answer may have come through the proxy from a shop that
         // blocks us, so the retry that confirms it goes the same way.
         const lastGone = isPageGoneError(monitor.lastError ?? "");
@@ -767,19 +769,17 @@ export const runScheduledChecks = internalAction({
           (monitor.proxyPreferred === true && !reprobeDirect) ||
           (retryCount >= 1 && (isBlockedError(monitor.lastError ?? "") || lastGone || lastEmpty));
 
-        // A fleet-wide failure is ours, not the sites'. Escalating during a
-        // scraper outage bought 113 proxy calls in one hour on 2026-09-05 and
-        // fixed nothing.
-        const scraperDown = wantProxy
-          ? await ctx.runQuery(internal.admin.isScraperDown, {})
-          : false;
-
         // An escalation is a reach for the proxy after a block; a
         // proxy-preferred check is routine traffic for a site we already know
         // needs it. Only the first kind counts against the burst cap.
-        const escalation = !proxyFirst && (monitor.proxyPreferred !== true || reprobeDirect);
-        const useProxy =
-          wantProxy && !scraperDown && (await ctx.runMutation(internal.admin.reserveFallbackCall, { escalation }));
+        const escalation = !proxyFirst && monitor.proxyPreferred !== true;
+        // A fleet-wide failure is ours, not the sites'. Escalating during a
+        // scraper outage bought 113 proxy calls in one hour on 2026-09-05 and
+        // fixed nothing.
+        const claimProxy = async (): Promise<boolean> =>
+          !(await ctx.runQuery(internal.admin.isScraperDown, {})) &&
+          (await ctx.runMutation(internal.admin.reserveFallbackCall, { escalation }));
+        let useProxy = wantProxy && (await claimProxy());
         let strategyLabel = "quick-check";
         try {
           const tier = await ctx.runQuery(internal.scheduler.getUserTier, { userId: monitor.userId });
@@ -802,7 +802,18 @@ export const runScheduledChecks = internalAction({
               useProxy,
             });
           } else {
-            checkResult = await runQuickCheck(ctx, monitor, scraperUrl, scraperKey, retryCount, useProxy);
+            checkResult = await runQuickCheck(ctx, monitor, scraperUrl, scraperKey, retryCount, useProxy).catch(async (e: unknown) => {
+              // A refused re-probe only says the site still needs the proxy.
+              // Counted as a failure, it told the owner of a working monitor
+              // that the site was blocking us.
+              // By how the message starts: an AI error can say "blocked" too.
+              const reason = e instanceof Error ? e.message : "";
+              const refused = reason.startsWith("Site is blocking automated access") || isSlowLoadError(reason) || isEmptyPageError(reason);
+              if (!reprobeDirect || !refused || !(await claimProxy())) throw e;
+              console.log(`[scheduler] Re-probe of ${monitor._id} refused, using the proxy: ${reason.slice(0, 100)}`);
+              useProxy = true;
+              return runQuickCheck(ctx, monitor, scraperUrl, scraperKey, retryCount, useProxy);
+            });
           }
           strategyLabel = checkResult.strategy;
 
