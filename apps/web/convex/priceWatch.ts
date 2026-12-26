@@ -11,7 +11,7 @@ import { priceCardValidator } from "./schema";
 
 /** Gap between reads, so one shop is not asked for every page at once. */
 const READ_GAP_MS = 20_000;
-/** Once a day. Under 24 hours, or a read quicker than yesterday's would miss its turn. */
+/** Once a day. Under 24 hours, or a round that starts a little early would miss its turn. */
 const ALERT_GAP_MS = 23 * 60 * 60_000;
 /** Long enough for a scraper deploy to finish. */
 const RETRY_MS = 10 * 60_000;
@@ -38,7 +38,7 @@ export const startRound = internalMutation({
   },
 });
 
-/** Tell James, once a day, every page the round could not read. The pages share a shop and a scraper, so they tend to fail together. */
+/** Tell James which pages the round could not read, each at most once a day. One message, as an outage fails them all. */
 export const reportGaps = internalMutation({
   args: { since: v.number() },
   handler: async (ctx, { since }) => {
@@ -49,9 +49,10 @@ export const reportGaps = internalMutation({
         .withIndex("by_pageId_readAt", (q) => q.eq("pageId", id))
         .order("desc")
         .first();
-      if (!latest || latest._creationTime < since) missed.push(id);
+      const stored = latest !== null && latest._creationTime >= since;
+      if (!stored && (await claimSlot(ctx, `admin:price-watch:${id}`, ALERT_GAP_MS))) missed.push(id);
     }
-    if (missed.length === 0 || !(await claimSlot(ctx, "admin:price-watch", ALERT_GAP_MS))) return;
+    if (missed.length === 0) return;
     await ctx.scheduler.runAfter(0, internal.admin.notify, {
       text: `PageAlert: price history has a gap. Could not read ${missed.join(", ")}. The Convex logs say why: search for [price-watch].`,
     });

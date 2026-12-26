@@ -145,7 +145,7 @@ export const verify = mutation({
  * count and some throw, which the route lets through.
  */
 export const countCalls = mutation({
-  args: { key: v.string(), calls: v.number(), usesTool: v.boolean() },
+  args: { key: v.string(), calls: v.number(), usesTool: v.optional(v.boolean()) },
   handler: async (ctx, { key, calls, usesTool }): Promise<boolean> => {
     if (!Number.isInteger(calls) || calls < 1) throw new ConvexError("Invalid call count");
     const { userId, userEmail } = await requireKeyOwner(ctx, key);

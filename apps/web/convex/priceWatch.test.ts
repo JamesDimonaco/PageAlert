@@ -122,8 +122,8 @@ test.each([
   expect(telegrams).toHaveLength(2);
 });
 
-// One page whose layout changed for good must not use up the day's message and hide the next one to break.
-test("the message names every page the round missed, and no other", async () => {
+// One page whose layout changed for good must not hide the next one to break, even for a day.
+test("a page that breaks later the same day is still reported, and only that page", async () => {
   let broken = [PAGE.url];
   stubScraper((url) =>
     broken.includes(url)
@@ -137,9 +137,10 @@ test("the message names every page the round missed, and no other", async () => 
   expect(telegrams[0]).not.toContain("nvme-2tb-scan");
 
   broken = [PAGE.url, WATCHED_PAGES.find((p) => p.id === "nvme-2tb-scan")!.url];
-  await roundAt(t, start + 24 * HOUR);
-  expect(telegrams[1]).toContain(PAGE.id);
+  await roundAt(t, start + 6 * HOUR);
+  expect(telegrams).toHaveLength(2);
   expect(telegrams[1]).toContain("nvme-2tb-scan");
+  expect(telegrams[1]).not.toContain(PAGE.id);
   expect(telegrams[1]).not.toContain("ddr5-32gb-scan");
 });
 
