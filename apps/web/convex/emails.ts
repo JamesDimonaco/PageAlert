@@ -155,8 +155,11 @@ export const sendMatchAlert = internalAction({
     monitorId: v.string(),
     /** The page the monitor watches. Shown, not linked. */
     url: v.string(),
-    /** Opens that page. Goes through /go, as each match's own url does. */
-    openUrl: v.string(),
+    /**
+     * Opens that page. Goes through /go, as each match's own url does.
+     * Optional because a check that began before a deploy calls without it.
+     */
+    openUrl: v.optional(v.string()),
     matchCount: v.number(),
     matches: v.array(v.any()),
     totalItems: v.number(),
@@ -173,7 +176,7 @@ export const sendMatchAlert = internalAction({
 
     // Use the first matched item's URL if available, otherwise fall back to the monitor URL
     const firstItemUrl = args.matches.find((m: Record<string, unknown>) => typeof m.url === "string" && m.url.length > 0)?.url as string | undefined;
-    const viewOnSiteUrl = firstItemUrl ?? args.openUrl;
+    const viewOnSiteUrl = firstItemUrl ?? args.openUrl ?? args.url;
 
     const matchList = args.matches
       .slice(0, 5)
@@ -189,7 +192,7 @@ export const sendMatchAlert = internalAction({
       })
       .join("");
     const itemsText = args.totalItems > 0 ? ` out of ${args.totalItems} items` : "";
-    const summaryText = `Your monitor found <strong>${args.matchCount} new match${args.matchCount !== 1 ? "es" : ""}</strong>${itemsText} on <a href="${esc(safeHref(args.openUrl))}" style="color:#4f46e5;text-decoration:none">${safeHost}</a>.`;
+    const summaryText = `Your monitor found <strong>${args.matchCount} new match${args.matchCount !== 1 ? "es" : ""}</strong>${itemsText} on ${safeHost}.`;
 
     const moreText = args.matchCount > 5 ? `<p style="color:#666;font-size:14px">+${args.matchCount - 5} more new matches</p>` : "";
 

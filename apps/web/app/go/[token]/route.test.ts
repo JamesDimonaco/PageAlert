@@ -57,6 +57,21 @@ test("a link whose alert is gone opens the dashboard, never an address from the 
   expect(recorded()).toEqual([]);
 });
 
+test("a lookup that hangs gives up after 3 seconds", async () => {
+  vi.useFakeTimers();
+  try {
+    convex.fetchQuery.mockReturnValue(new Promise(() => {}));
+    let res: Response | undefined;
+    void open("?via=email").then((r) => { res = r; });
+    await vi.advanceTimersByTimeAsync(2_999);
+    expect(res).toBeUndefined();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(res?.headers.get("location")).toBe("https://pagealert.io/dashboard");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 test("the dashboard opens if the alert cannot be looked up", async () => {
   convex.fetchQuery.mockRejectedValue(new Error("down"));
   expect((await open("?via=email")).headers.get("location")).toBe("https://pagealert.io/dashboard");

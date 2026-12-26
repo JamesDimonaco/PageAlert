@@ -118,8 +118,8 @@ test("each match in the email and the Telegram alert opens its own page", async 
     expect(to("telegram.org")[0]).toContain(`/go/${alert.token}?via=telegram&item=${i}`);
     expect(await t.query(api.alertLinks.destination, { token: alert.token, item: i })).toBe(alert.items[i]!.url);
   }
-  // The email still names the shop, not us, as the place the match was found.
-  expect(emails()[0]!.html).toContain(">shop.test</a>");
+  // Named, not linked: a link that shows one domain and opens another reads as phishing.
+  expect(emails()[0]!.html).toContain("on shop.test.");
 });
 
 // A page's links are read off a shop, so they can hold anything.
@@ -166,16 +166,16 @@ test("a click is counted once in PostHog, with its channel", async () => {
 
 // Mail scanners open every link as the email lands. Counted, they would keep
 // a gone user's monitors running for good.
-test("an email link opened within 10 seconds of sending is not a click, and a chat link is", async () => {
+test("an email link opened within a minute of sending is not a click, and a chat link is", async () => {
   const { t, token } = await alerted();
-  vi.setSystemTime(NOW + 9_999);
+  vi.setSystemTime(NOW + 59_999);
   await t.mutation(api.alertLinks.recordClick, { token, via: "email" });
   expect((await storedAlert(t)).clickedAt).toBeUndefined();
   await t.mutation(api.alertLinks.recordClick, { token, via: "telegram" });
-  expect((await storedAlert(t)).clickedAt).toBe(NOW + 9_999);
-  vi.setSystemTime(NOW + 10_000);
+  expect((await storedAlert(t)).clickedAt).toBe(NOW + 59_999);
+  vi.setSystemTime(NOW + 60_000);
   await t.mutation(api.alertLinks.recordClick, { token, via: "email" });
-  expect((await storedAlert(t)).clickedAt).toBe(NOW + 10_000);
+  expect((await storedAlert(t)).clickedAt).toBe(NOW + 60_000);
 });
 
 const pause = (t: T, userId: string, id: Doc<"monitors">["_id"]) =>

@@ -14,8 +14,11 @@ import { webUrl } from "./shared";
 const linkChannel = v.union(v.literal("email"), v.literal("telegram"), v.literal("discord"));
 export type LinkChannel = typeof linkChannel.type;
 
-/** Mail scanners open links as an email lands. No person is this quick. */
-const EMAIL_SCAN_MS = 10_000;
+/**
+ * Mail scanners open every link as an email lands, some seconds after we send
+ * it. A person this quick still reaches the shop; only the click is lost.
+ */
+const EMAIL_SCAN_MS = 60_000;
 
 export function alertLink(token: string, via: LinkChannel, item?: number): string {
   return `${APP_URL}/go/${token}?via=${via}${item === undefined ? "" : `&item=${item}`}`;

@@ -19,6 +19,9 @@ function isPerson(headers: Headers): boolean {
   return !!agent && !BOT.test(agent) && !/prefetch|preview/i.test(purpose);
 }
 
+/** Long enough for a slow lookup, short enough that nobody gives up on a blank page. */
+const LOOKUP_TIMEOUT_MS = 3_000;
+
 type Context = { params: Promise<{ token: string }> };
 
 async function open(request: Request, { params }: Context, record: boolean): Promise<Response> {
@@ -27,10 +30,11 @@ async function open(request: Request, { params }: Context, record: boolean): Pro
   const index = query.get("item");
   const target = { token, ...(index && /^\d{1,2}$/.test(index) ? { item: Number(index) } : {}) };
 
-  const url = await fetchQuery(api.alertLinks.destination, target).catch((e) => {
+  const lookup = fetchQuery(api.alertLinks.destination, target).catch((e) => {
     console.error("[go] could not look up the alert:", e);
     return null;
   });
+  const url = await Promise.race([lookup, new Promise<null>((resolve) => setTimeout(resolve, LOOKUP_TIMEOUT_MS, null))]);
 
   const via = CHANNELS.find((c) => c === query.get("via"));
   if (record && url && via && isPerson(request.headers)) {
