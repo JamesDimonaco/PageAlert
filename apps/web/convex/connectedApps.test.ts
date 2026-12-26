@@ -384,7 +384,7 @@ test("an account gets 300 calls a minute, across its keys and apps", async () =>
   await connect(t, ann.userId, "claude", "ann-token");
   await connect(t, bob.userId, "claude", "bob-token");
   const { key } = await ann.asUser.mutation(api.apiKeys.create, { name: "Script" });
-  const allowed = (credential: string, calls = 1) => t.mutation(api.apiKeys.countCalls, { key: credential, calls });
+  const allowed = (credential: string, calls = 1) => t.mutation(api.apiKeys.countCalls, { key: credential, calls, usesTool: true });
 
   for (let i = 0; i < 100; i++) {
     expect(await allowed("ann-token")).toBe(true);
@@ -425,14 +425,17 @@ test("an account gets 300 calls a minute, across its keys and apps", async () =>
  * The inactivity job pauses the monitors of a Free user it thinks has gone. Someone who only
  * ever asks Claude for their alerts never opens the dashboard, and would be told they had left.
  */
-test("a call from an AI app counts as a visit, at most once an hour", async () => {
+test("using a tool from an AI app counts as a visit, at most once an hour", async () => {
   const t = setup();
   const ann = await seedUser(t, "ann@example.com");
   await seedClient(t, "claude", "Claude");
   await connect(t, ann.userId, "claude", "ann-token", NOW + 24 * HOUR);
-  const call = () => t.mutation(api.apiKeys.countCalls, { key: "ann-token", calls: 1 });
+  const call = (usesTool = true) => t.mutation(api.apiKeys.countCalls, { key: "ann-token", calls: 1, usesTool });
   const seen = () => t.run(async (ctx) => (await ctx.db.query("userActivity").unique())?.lastSeenAt);
 
+  // An app connects each time it starts, whether or not its owner still uses PageAlert.
+  await call(false);
+  expect(await seen()).toBeNull();
   await call();
   expect(await seen()).toBe(NOW);
   vi.setSystemTime(NOW + HOUR - 1);

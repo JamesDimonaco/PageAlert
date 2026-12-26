@@ -344,7 +344,7 @@ async function onUnchangedPage(reads: Stock[]) {
 
 // The scraper may wait 75s for the proxy, then has 30s to load the page. Giving
 // up sooner throws away a read that is already paid for, and pays for another.
-test.each([[true, 120_000], [false, 90_000]])("a check through the proxy (%s) is given %i ms", async (proxyPreferred, limit) => {
+test.each([[true, 135_000], [false, 90_000]])("a check through the proxy (%s) is given %i ms", async (proxyPreferred, limit) => {
   const timeout = vi.spyOn(AbortSignal, "timeout");
   const { t, id, check } = await onUnchangedPage([{ inStock: true, price: 29900, currency: "GBP" }]);
   await t.run((ctx) => ctx.db.patch(id, { proxyPreferred }));

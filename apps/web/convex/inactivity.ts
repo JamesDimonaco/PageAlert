@@ -1,8 +1,8 @@
 /**
  * Pause monitors whose owners have gone.
  *
- * A daily cron pauses a live monitor when its owner has not opened the app for
- * 30 days and has ignored at least one alert from it, or 90 days regardless,
+ * A daily cron pauses a live monitor when its owner has not used PageAlert,
+ * on the site or through an AI app, for 30 days and has ignored at least one alert from it, or 90 days regardless,
  * and emails them one restart link that needs no login. Paying owners are
  * exempt. The rules themselves live in `dormancyVerdict` (@prowl/shared), the
  * only part with tests.

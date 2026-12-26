@@ -138,19 +138,20 @@ export const verify = mutation({
 });
 
 /**
- * Counts a request's calls, and records a visit: an AI app may be the only way
- * its owner uses PageAlert. False when the account is out of them for this
+ * Counts a request's calls. Using a tool is also a visit, as an AI app may be
+ * the only way its owner uses PageAlert. An app that only connects is not: it
+ * does so each time it starts, long after its owner has gone. False when the account is out of them for this
  * minute. Kept out of verify: calls made at the same moment collide on the
  * count and some throw, which the route lets through.
  */
 export const countCalls = mutation({
-  args: { key: v.string(), calls: v.number() },
-  handler: async (ctx, { key, calls }): Promise<boolean> => {
+  args: { key: v.string(), calls: v.number(), usesTool: v.boolean() },
+  handler: async (ctx, { key, calls, usesTool }): Promise<boolean> => {
     if (!Number.isInteger(calls) || calls < 1) throw new ConvexError("Invalid call count");
     const { userId, userEmail } = await requireKeyOwner(ctx, key);
     // A deleted account's key can outlive the sweep of its counters.
     if (!(await isLiveAccount(ctx, userId))) return true;
-    await recordVisit(ctx, userId, userEmail);
+    if (usesTool) await recordVisit(ctx, userId, userEmail);
     return claimUse(ctx, mcpCallPrefix(userId), CALLS_PER_MINUTE, 60_000, calls);
   },
 });
