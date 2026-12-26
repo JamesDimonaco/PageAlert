@@ -172,6 +172,11 @@ describe("lastSeenFrom", () => {
     expect(lastSeenFrom({ touchedAt: NOW - DAY, signupAt: NOW - 200 * DAY })).toBe(NOW - DAY);
   });
 
+  // Alert links open the shop, not PageAlert, so a click is often the only sign.
+  it("counts a click on an alert", () => {
+    expect(lastSeenFrom({ touchedAt: NOW - 60 * DAY, clickedAt: NOW - DAY })).toBe(NOW - DAY);
+  });
+
   it("counts a restart from a pause email, which signs nobody in", () => {
     // Without this the next day's run pauses the monitor again, one email a day.
     expect(lastSeenFrom({ resumedAt: NOW - DAY, signupAt: NOW - 200 * DAY })).toBe(NOW - DAY);

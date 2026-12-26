@@ -25,6 +25,8 @@ export const sendMatchAlert = internalAction({
     matches: v.optional(v.array(v.object({
       index: v.number(),
       title: v.string(),
+      /** Opens the match's own page. */
+      url: v.optional(v.string()),
       matchScore: v.optional(v.number()),
     }))),
     /** The result row the buttons point at. Without it the alert carries no buttons. */
@@ -40,7 +42,8 @@ export const sendMatchAlert = internalAction({
       const band = m.matchScore != null
         ? ` — _${escMd(MATCH_CONFIDENCE_LABEL[matchConfidence(m.matchScore)])}_`
         : "";
-      return `• ${escMd(truncate(m.title, 80))}${band}`;
+      const title = escMd(truncate(m.title, 80));
+      return `• ${m.url ? `[${title}](${escUrl(m.url)})` : title}${band}`;
     });
 
     const text = [

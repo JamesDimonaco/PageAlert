@@ -1,6 +1,14 @@
 import type { ActionCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
+import { alertLink, type LinkChannel } from "./alertLinks";
+import { mintToken, webUrl } from "./shared";
+
+/** Items an alert names and links. The email lists the most. */
+const MAX_ALERT_ITEMS = 5;
+
+/** The link to the page, or to one item. Undefined where that item has no link. */
+export type AlertLinks = { page: string; item: (index: number) => string | undefined };
 
 /**
  * Which channels an alert goes out on. No list means every channel, except
@@ -26,12 +34,40 @@ export type AlertMessages = {
   title: string;
   inAppMessage: string;
   pushBody: string;
-  email: (to: string) => Promise<unknown>;
-  telegram: (chatId: string) => Promise<unknown>;
-  discord: (webhookUrl: string) => Promise<unknown>;
+  /** What was found, in the order the messages list it. */
+  items?: Record<string, unknown>[];
+  email: (to: string, links: AlertLinks) => Promise<unknown>;
+  telegram: (chatId: string, links: AlertLinks) => Promise<unknown>;
+  discord: (webhookUrl: string, links: AlertLinks) => Promise<unknown>;
   /** Left out where an alert has never been texted. */
   sms?: (phone: string) => Promise<unknown>;
 };
+
+/**
+ * Store the alert so its links can go through us. If that fails the links go
+ * straight to the shop: a lost click must never cost anyone an alert.
+ */
+async function storeAlert(ctx: ActionCtx, monitor: Doc<"monitors">, alert: AlertMessages) {
+  const items = (alert.items ?? []).slice(0, MAX_ALERT_ITEMS).map((i) => {
+    const url = webUrl(i.url);
+    return { title: String(i.title ?? i.name ?? "Item"), ...(url ? { url } : {}) };
+  });
+  let token: string | null = null;
+  try {
+    const minted = mintToken();
+    await ctx.runMutation(internal.alertLinks.store, { token: minted, monitorId: monitor._id, type: alert.type, items });
+    token = minted;
+  } catch (e) {
+    console.error(`[alerts] could not store the alert for ${monitor._id}:`, e instanceof Error ? e.message : e);
+  }
+  return (via: LinkChannel): AlertLinks => ({
+    page: token ? alertLink(token, via) : monitor.url,
+    item: (index) => {
+      const url = items[index]?.url;
+      return url && token ? alertLink(token, via, index) : url;
+    },
+  });
+}
 
 /**
  * Send one alert on every channel the monitor allows. The caller has already
@@ -41,6 +77,7 @@ export type AlertMessages = {
 export async function deliverAlert(ctx: ActionCtx, monitor: Doc<"monitors">, alert: AlertMessages): Promise<void> {
   const { shouldSend, shouldSendSms, hasAnyChannel } = alertChannels(monitor.notificationChannels);
   if (!hasAnyChannel) return;
+  const linksFor = await storeAlert(ctx, monitor, alert);
   let delivered = false;
   const logFailure = (channel: string) => (e: unknown) =>
     console.error(`[alerts] ${alert.type} ${channel} failed for ${monitor._id}:`, e instanceof Error ? e.message : e);
@@ -68,17 +105,17 @@ export async function deliverAlert(ctx: ActionCtx, monitor: Doc<"monitors">, ale
   }
 
   if (shouldSend("email") && monitor.userEmail) {
-    await send("email", alert.email(monitor.userEmail));
+    await send("email", alert.email(monitor.userEmail, linksFor("email")));
   }
 
   if (shouldSend("telegram")) {
     const telegram = await setting("telegram");
-    if (telegram?.enabled && telegram.target) await send("telegram", alert.telegram(telegram.target));
+    if (telegram?.enabled && telegram.target) await send("telegram", alert.telegram(telegram.target, linksFor("telegram")));
   }
 
   if (shouldSend("discord")) {
     const discord = await setting("discord");
-    if (discord?.enabled && discord.target) await send("discord", alert.discord(discord.target));
+    if (discord?.enabled && discord.target) await send("discord", alert.discord(discord.target, linksFor("discord")));
   }
 
   // The allowance check lives inside sms.ts, so a refusal there is silent by

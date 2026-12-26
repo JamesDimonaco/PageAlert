@@ -388,6 +388,27 @@ export function displayHost(url: string): string {
   }
 }
 
+/** An http(s) address safe to link to, or undefined. Shop pages can hold any scheme. */
+export function webUrl(url: unknown): string | undefined {
+  try {
+    const parsed = new URL(String(url));
+    return parsed.protocol === "http:" || parsed.protocol === "https:" ? parsed.href : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * 32 random bytes as hex. Hex rather than base64url because it needs no
+ * encoder that may or may not exist in this runtime, and it is URL-safe by
+ * construction — the length of the link is not worth a dependency.
+ */
+export function mintToken(): string {
+  const bytes = new Uint8Array(32);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
+}
+
 const BLOCKED_HOSTS = [
   "localhost", "127.0.0.1", "0.0.0.0", "[::1]",
   "metadata.google.internal", "169.254.169.254",

@@ -38,6 +38,7 @@ const MATCH = {
   monitorName: "Switch 2",
   monitorId: "m_1",
   url: "https://shop.test/switch",
+  openUrl: "https://pagealert.io/go/tok?via=email",
   matchCount: 1,
   matches: [{ title: "Switch 2", url: "https://shop.test/switch", price: 395 }],
   totalItems: 4,

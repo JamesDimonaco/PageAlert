@@ -880,25 +880,30 @@ export const runScheduledChecks = internalAction({
                 title: `${freshMonitor.name} — ${newCount} new match${plural}`,
                 inAppMessage: `Found ${newCount} new match${plural} out of ${displayTotalItems} items on ${freshMonitor.url}.${note}`,
                 pushBody: `${newCount} new match${plural} out of ${displayTotalItems} items on ${displayHost(freshMonitor.url)}.${note}`,
-                email: (to) =>
+                items: newMatches,
+                email: (to, links) =>
                   ctx.runAction(internal.emails.sendMatchAlert, {
                     ...base,
                     to,
-                    matches: newMatches,
+                    openUrl: links.page,
+                    matches: newMatches.map((m, i) => ({ ...m, url: links.item(i) })),
                     ...sprintOfferTo(tier, freshMonitor),
                   }),
-                telegram: (chatId) =>
+                telegram: (chatId, links) =>
                   ctx.runAction(internal.telegram.sendMatchAlert, {
                     ...base,
+                    url: links.page,
                     chatId,
-                    matches: newWithIndex.slice(0, TELEGRAM_ALERT_ITEMS).map(({ m, index }) => ({
+                    matches: newWithIndex.slice(0, TELEGRAM_ALERT_ITEMS).map(({ m, index }, i) => ({
                       index,
+                      url: links.item(i),
                       title: String(m.title ?? m.name ?? "Item"),
                       matchScore: typeof m.matchScore === "number" ? m.matchScore : undefined,
                     })),
                     resultId: checkResult.resultId ?? undefined,
                   }),
-                discord: (webhookUrl) => ctx.runAction(internal.discord.sendMatchAlert, { ...base, webhookUrl }),
+                discord: (webhookUrl, links) =>
+                  ctx.runAction(internal.discord.sendMatchAlert, { ...base, url: links.page, webhookUrl }),
                 sms: (phone) =>
                   ctx.runAction(internal.sms.sendMatchAlert, {
                     userId: freshMonitor.userId,
@@ -2071,7 +2076,7 @@ export const sendProductAlert = internalAction({
     const host = displayHost(monitor.url);
     const { headline, message, what } = productAlertText(args.alert, title, host);
     const kind = args.alert.kind;
-    const base = { monitorId: monitor._id, url: monitor.url, headline, message };
+    const base = { monitorId: monitor._id, headline, message };
 
     await ctx.scheduler.runAfter(0, internal.admin.notify, {
       text: `${headline}: ${monitor.name} on ${host} (${monitor.userEmail ?? "no email"})`,
@@ -2082,10 +2087,10 @@ export const sendProductAlert = internalAction({
       title: `${monitor.name} — ${headline.toLowerCase()}`,
       inAppMessage: message,
       pushBody: truncateForPush(message),
-      email: (to) =>
-        ctx.runAction(internal.emails.sendProductAlert, { ...base, to, kind, monitorName: monitor.name, productTitle: title }),
-      telegram: (chatId) => ctx.runAction(internal.telegram.sendProductAlert, { ...base, chatId }),
-      discord: (webhookUrl) => ctx.runAction(internal.discord.sendProductAlert, { ...base, webhookUrl }),
+      email: (to, links) =>
+        ctx.runAction(internal.emails.sendProductAlert, { ...base, url: links.page, to, kind, monitorName: monitor.name, productTitle: title }),
+      telegram: (chatId, links) => ctx.runAction(internal.telegram.sendProductAlert, { ...base, url: links.page, chatId }),
+      discord: (webhookUrl, links) => ctx.runAction(internal.discord.sendProductAlert, { ...base, url: links.page, webhookUrl }),
       sms: (phone) =>
         ctx.runAction(internal.sms.sendProductAlert, {
           userId: monitor.userId,

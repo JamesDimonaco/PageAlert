@@ -12,6 +12,7 @@ import type * as account from "../account.js";
 import type * as admin from "../admin.js";
 import type * as adminEmails from "../adminEmails.js";
 import type * as adminMonitors from "../adminMonitors.js";
+import type * as alertLinks from "../alertLinks.js";
 import type * as alerts from "../alerts.js";
 import type * as analytics from "../analytics.js";
 import type * as announcements from "../announcements.js";
@@ -63,6 +64,7 @@ declare const fullApi: ApiFromModules<{
   admin: typeof admin;
   adminEmails: typeof adminEmails;
   adminMonitors: typeof adminMonitors;
+  alertLinks: typeof alertLinks;
   alerts: typeof alerts;
   analytics: typeof analytics;
   announcements: typeof announcements;

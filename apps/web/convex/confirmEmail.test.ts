@@ -126,7 +126,7 @@ const addMonitor = ({ t }: App, userId: string) =>
 const alertTo = async ({ t }: App, to: string, monitorId = "m_1") => {
   const before = sent.length;
   await t.action(internal.emails.sendMatchAlert, {
-    to, monitorName: "Switch 2", monitorId, url: "https://shop.test/switch", matchCount: 1, matches: [{ title: "Switch 2" }], totalItems: 4,
+    to, monitorName: "Switch 2", monitorId, url: "https://shop.test/switch", openUrl: "https://pagealert.io/go/tok?via=email", matchCount: 1, matches: [{ title: "Switch 2" }], totalItems: 4,
   });
   return sent.length - before;
 };

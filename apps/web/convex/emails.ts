@@ -153,7 +153,10 @@ export const sendMatchAlert = internalAction({
     to: v.string(),
     monitorName: v.string(),
     monitorId: v.string(),
+    /** The page the monitor watches. Shown, not linked. */
     url: v.string(),
+    /** Opens that page. Goes through /go, as each match's own url does. */
+    openUrl: v.string(),
     matchCount: v.number(),
     matches: v.array(v.any()),
     totalItems: v.number(),
@@ -170,12 +173,13 @@ export const sendMatchAlert = internalAction({
 
     // Use the first matched item's URL if available, otherwise fall back to the monitor URL
     const firstItemUrl = args.matches.find((m: Record<string, unknown>) => typeof m.url === "string" && m.url.length > 0)?.url as string | undefined;
-    const viewOnSiteUrl = firstItemUrl ?? args.url;
+    const viewOnSiteUrl = firstItemUrl ?? args.openUrl;
 
     const matchList = args.matches
       .slice(0, 5)
       .map((m: Record<string, unknown>) => {
-        const title = esc(String(m.title ?? m.name ?? "Item"));
+        const name = esc(String(m.title ?? m.name ?? "Item"));
+        const title = typeof m.url === "string" ? `<a href="${esc(safeHref(m.url))}" style="color:#4f46e5;text-decoration:none">${name}</a>` : name;
         const price = esc(priceText(m));
         const score = typeof m.matchScore === "number" ? confidenceNote(m.matchScore) : "";
         const reason = typeof m.matchReason === "string" && m.matchReason
@@ -185,7 +189,7 @@ export const sendMatchAlert = internalAction({
       })
       .join("");
     const itemsText = args.totalItems > 0 ? ` out of ${args.totalItems} items` : "";
-    const summaryText = `Your monitor found <strong>${args.matchCount} new match${args.matchCount !== 1 ? "es" : ""}</strong>${itemsText} on <a href="${safeHref(args.url)}" style="color:#4f46e5;text-decoration:none">${safeHost}</a>.`;
+    const summaryText = `Your monitor found <strong>${args.matchCount} new match${args.matchCount !== 1 ? "es" : ""}</strong>${itemsText} on <a href="${esc(safeHref(args.openUrl))}" style="color:#4f46e5;text-decoration:none">${safeHost}</a>.`;
 
     const moreText = args.matchCount > 5 ? `<p style="color:#666;font-size:14px">+${args.matchCount - 5} more new matches</p>` : "";
 
@@ -208,7 +212,7 @@ export const sendMatchAlert = internalAction({
         ${moreText}
         ${args.stockNote ? `<p style="color:#b45309;font-size:14px">${esc(args.stockNote)}</p>` : ""}
         <div style="margin-top:24px">
-          <a href="${safeHref(viewOnSiteUrl)}" style="display:inline-block;background:#4f46e5;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px;margin-right:8px">View on site</a>
+          <a href="${esc(safeHref(viewOnSiteUrl))}" style="display:inline-block;background:#4f46e5;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px;margin-right:8px">View on site</a>
           <a href="${APP_URL}/dashboard/monitors/${args.monitorId}" style="display:inline-block;background:#f4f4f5;color:#333;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px">View in PageAlert</a>
         </div>
         ${args.offerSprintTo ? `<p style="margin:24px 0 0;color:#666;font-size:14px">${sprintPitch} <a href="${esc(sprintUrl)}" style="color:#4f46e5;font-weight:500">Get a Sprint pass</a></p>` : ""}

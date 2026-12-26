@@ -908,7 +908,7 @@ export async function removeMonitorsForUser(ctx: MutationCtx, userId: string, id
 async function sweepMonitorHistory(ctx: MutationCtx, ids: Id<"monitors">[]): Promise<void> {
   const left: Allowance = { bytes: SWEEP_BUDGET_BYTES, rows: SWEEP_BUDGET_ROWS };
   for (const [i, id] of ids.entries()) {
-    for (const table of ["scrapeResults", "scrapeLogs", "notifications", "priceReads"] as const) {
+    for (const table of ["scrapeResults", "scrapeLogs", "notifications", "priceReads", "sentAlerts"] as const) {
       await drain(ctx, ctx.db.query(table).withIndex("by_monitorId", (q) => q.eq("monitorId", id)), left);
       if (spent(left)) {
         await ctx.scheduler.runAfter(0, internal.monitors.sweepRemainingMonitorHistory, { ids: ids.slice(i) });
@@ -1068,9 +1068,9 @@ export const sendInitialScanNotifications = internalAction({
       title: `${monitor.name} — ${args.matchCount} match${plural} found`,
       inAppMessage: `Initial scan found ${args.matchCount} match${plural} out of ${args.totalItems} items on ${monitor.url}.${note}`,
       pushBody: `Initial scan found ${args.matchCount} match${plural} out of ${args.totalItems} items.${note}`,
-      email: (to) => ctx.runAction(internal.emails.sendMatchAlert, { ...base, to, matches: [] }),
-      telegram: (chatId) => ctx.runAction(internal.telegram.sendMatchAlert, { ...base, chatId }),
-      discord: (webhookUrl) => ctx.runAction(internal.discord.sendMatchAlert, { ...base, webhookUrl }),
+      email: (to, links) => ctx.runAction(internal.emails.sendMatchAlert, { ...base, openUrl: links.page, to, matches: [] }),
+      telegram: (chatId, links) => ctx.runAction(internal.telegram.sendMatchAlert, { ...base, url: links.page, chatId }),
+      discord: (webhookUrl, links) => ctx.runAction(internal.discord.sendMatchAlert, { ...base, url: links.page, webhookUrl }),
     });
   },
 });
