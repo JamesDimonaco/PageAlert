@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { apiKeyHint, formatApiKey, hashApiKey, looksLikeApiKey } from "@prowl/shared";
-import { isBanned, isLiveAccount, requireLiveAccount } from "./account";
+import { isBanned, isLiveAccount, recordVisit, requireLiveAccount } from "./account";
 import { claimUse } from "./admin";
 import { findTokenOwner } from "./connectedApps";
 import { mcpCallPrefix } from "./shared";
@@ -138,7 +138,8 @@ export const verify = mutation({
 });
 
 /**
- * Counts a request's calls. False when the account is out of them for this
+ * Counts a request's calls, and records a visit: an AI app may be the only way
+ * its owner uses PageAlert. False when the account is out of them for this
  * minute. Kept out of verify: calls made at the same moment collide on the
  * count and some throw, which the route lets through.
  */
@@ -146,9 +147,10 @@ export const countCalls = mutation({
   args: { key: v.string(), calls: v.number() },
   handler: async (ctx, { key, calls }): Promise<boolean> => {
     if (!Number.isInteger(calls) || calls < 1) throw new ConvexError("Invalid call count");
-    const { userId } = await requireKeyOwner(ctx, key);
+    const { userId, userEmail } = await requireKeyOwner(ctx, key);
     // A deleted account's key can outlive the sweep of its counters.
     if (!(await isLiveAccount(ctx, userId))) return true;
+    await recordVisit(ctx, userId, userEmail);
     return claimUse(ctx, mcpCallPrefix(userId), CALLS_PER_MINUTE, 60_000, calls);
   },
 });

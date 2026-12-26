@@ -11,10 +11,10 @@ export function HeroCTA() {
   const isLoggedIn = !session.isPending && !!session.data?.user;
   const ctaHref = isLoggedIn ? "/dashboard" : "/login?mode=signup";
 
-  // One primary CTA + one quiet text-link secondary. The previous
+  // One primary CTA + quiet text links. The previous
   // dual-button hero made "See how it works" feel like the safer choice
   // for hesitant visitors, who would scroll briefly and bounce. The
-  // text-link below points to the strongest signed-out demo we have
+  // first text link points to the strongest signed-out demo we have
   // (/try/example) instead of an in-page anchor. See PROWL-038 Phase 5.
   return (
     <div className="mt-8 flex flex-col items-start gap-3">

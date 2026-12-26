@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
+import { ConfirmEmailBanner } from "@/components/prowl/confirm-email";
 import { ConnectSteps } from "@/components/prowl/connect-steps";
 import { LandingNav } from "@/components/prowl/landing-nav";
 import { SiteFooter } from "@/components/prowl/site-footer";
@@ -20,7 +21,7 @@ export const metadata: Metadata = {
 const PROMPTS = [
   "Watch this page and tell me when it drops under £1,500.",
   "Tell me when this is back in stock.",
-  "Find shops in the UK that sell the Sony WH-1000XM5, and watch the price in each one.",
+  "Find shops in the UK that sell the Sony WH-1000XM5, and watch the price in the best three.",
   "What has PageAlert found since Monday?",
   "Pause my graphics card monitor.",
 ];
@@ -39,7 +40,11 @@ export default function ConnectPage() {
           you close it, and alerts you by email, push or Telegram.
         </p>
 
-        <section className="mt-10 rounded-xl border border-border bg-card p-5 sm:p-6">
+        <div className="mt-10">
+          <ConfirmEmailBanner />
+        </div>
+
+        <section className="rounded-xl border border-border bg-card p-5 sm:p-6">
           <h2 className="mb-4 text-lg font-semibold">Connect your AI app</h2>
           <ConnectSteps />
           <p className="mt-4 text-sm text-muted-foreground">
@@ -53,6 +58,7 @@ export default function ConnectPage() {
 
         <section className="mt-12">
           <h2 className="text-xl font-semibold">What to ask</h2>
+          <p className="mt-2 text-sm text-muted-foreground">To watch a page, paste its link with your message.</p>
           <ul className="mt-4 space-y-2">
             {PROMPTS.map((prompt) => (
               <li key={prompt} className="rounded-lg border border-border bg-card/50 px-4 py-3 text-sm">
@@ -83,12 +89,13 @@ export default function ConnectPage() {
         <section className="mt-12 space-y-3 text-sm leading-relaxed text-muted-foreground">
           <h2 className="text-xl font-semibold text-foreground">Limits</h2>
           <p>
-            The same as on the website. Free covers 3 monitors, checked every 6 hours. Paid plans have more monitors and
-            faster checks: see <Link href="/pricing" className={link}>pricing</Link>.
+            The same as on the website. Free covers 3 monitors, checked every 6 hours, and each shop counts as one. Paid
+            plans have more monitors and faster checks: see <Link href="/pricing" className={link}>pricing</Link>.
           </p>
           <p>
-            PageAlert can&apos;t read a page behind a login, and some sites with strong bot protection block it. The
-            first scan tells you straight away.
+            PageAlert can&apos;t read a page behind a login, and some sites with strong bot protection block it. For
+            one page, the first scan tells you straight away. For a product in several shops, ask how it went after a
+            minute.
           </p>
         </section>
 
