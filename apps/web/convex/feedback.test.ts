@@ -206,3 +206,35 @@ test("a Telegram thumbs down asks why, and the answer decides if the item is hid
   await press(t, buttons[0]!.callback_data);
   expect(await hidden()).toEqual([RAM.key]);
 });
+
+// Prod, 26/12/2026: one chat linked to two accounts. Every press there, and
+// /monitors, threw, so the button only spun.
+test("a chat linked to two accounts can still vote and list its monitors", async () => {
+  const { t, monitorId, votes } = await setup();
+  const { resultId, othersResult } = await t.run(async (ctx) => {
+    for (const userId of ["u2", "u1"]) {
+      await ctx.db.insert("notificationSettings", { userId, channel: "telegram", enabled: true, target: "1" });
+    }
+    const add = (userId: string, name: string) =>
+      ctx.db.insert("monitors", {
+        userId, name, url: "https://shop.test", prompt: "", status: "active", checkInterval: "6h", matchCount: 0, createdAt: NOW, updatedAt: NOW,
+      });
+    await add("u2", "GPU");
+    const others = await add("u3", "Not ours");
+    const result = (id: typeof monitorId) =>
+      ctx.db.insert("scrapeResults", {
+        monitorId: id, scrapedAt: NOW, matches: [{ title: RAM.title, url: RAM.url }], totalItems: 1, hasNewMatches: true,
+      } as never);
+    return { resultId: await result(monitorId), othersResult: await result(others) };
+  });
+
+  const calls = await press(t, `fb:g:${resultId}:0`);
+  expect(calls.map((c) => c.method)).toEqual(["answerCallbackQuery"]);
+  expect(await votes()).toMatchObject([{ userId: "u1", verdict: "good", source: "telegram" }]);
+
+  await press(t, `fb:g:${othersResult}:0`);
+  expect(await votes()).toHaveLength(1);
+
+  const listed = await t.query(internal.telegramWebhook.getMonitorsByChatId, { chatId: "1" });
+  expect(listed.map((m) => m.name).sort()).toEqual(["GPU", "RAM"]);
+});

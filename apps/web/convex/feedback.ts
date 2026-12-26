@@ -160,13 +160,13 @@ export const submitFromTelegram = internalMutation({
     reason: v.optional(badMatchReason),
   },
   handler: async (ctx, args): Promise<{ ok: boolean; title?: string }> => {
-    const setting = await ctx.db
+    // More than one account can alert the same chat.
+    const settings = await ctx.db
       .query("notificationSettings")
       .withIndex("by_channel_target", (q) =>
         q.eq("channel", "telegram").eq("target", args.chatId)
       )
-      .unique();
-    if (!setting) return { ok: false };
+      .collect();
 
     // normalizeId, not a cast: a callback payload is attacker-controlled, and
     // db.get throws on a malformed id before the promise exists, so the throw
@@ -177,7 +177,7 @@ export const submitFromTelegram = internalMutation({
     if (!result) return { ok: false };
 
     const monitor = await ctx.db.get(result.monitorId);
-    if (!monitor || monitor.userId !== setting.userId) return { ok: false };
+    if (!monitor || !settings.some((s) => s.userId === monitor.userId)) return { ok: false };
 
     const item = (result.matches as Record<string, unknown>[])[args.index];
     if (!item) return { ok: false };

@@ -151,25 +151,24 @@ export const handler = httpAction(async (ctx, request) => {
   }
 });
 
-/** Find monitors for a user linked to this Telegram chat ID */
+/** The monitors of every account that alerts this Telegram chat. */
 export const getMonitorsByChatId = internalQuery({
   args: { chatId: v.string() },
   handler: async (ctx, args) => {
-    const setting = await ctx.db
+    const settings = await ctx.db
       .query("notificationSettings")
       .withIndex("by_channel_target", (q) =>
         q.eq("channel", "telegram").eq("target", args.chatId)
       )
-      .unique();
-    if (!setting || !setting.enabled) return [];
-
-    // Get all monitors for this user
-    const monitors = await ctx.db
-      .query("monitors")
-      .withIndex("by_userId", (q) => q.eq("userId", setting.userId))
       .collect();
 
-    return monitors.map((m) => ({
+    const monitors = await Promise.all(
+      settings
+        .filter((s) => s.enabled)
+        .map((s) => ctx.db.query("monitors").withIndex("by_userId", (q) => q.eq("userId", s.userId)).collect())
+    );
+
+    return monitors.flat().map((m) => ({
       name: m.name,
       status: m.status,
       matchCount: m.matchCount,
