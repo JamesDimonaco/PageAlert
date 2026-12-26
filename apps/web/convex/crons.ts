@@ -33,6 +33,9 @@ crons.interval("expire-tier-grants", { hours: 24 }, internal.admin.expireGrants)
 // and anything still there is a number we have no reason to hold.
 crons.interval("expire-phone-verifications", { hours: 1 }, internal.sms.expireVerifications, {});
 
+// Delete finished login counts. Their keys hold IP and email addresses.
+crons.interval("sweep-rate-limits", { hours: 1 }, internal.rateLimits.sweep, {});
+
 // Pause monitors whose owners have gone. Gated by INACTIVITY_PAUSE_ENABLED —
 // until that is "true" the run only logs what it would pause. See inactivity.ts.
 // 10:00 UTC is the hour onboarding.ts already picked as globally inoffensive,

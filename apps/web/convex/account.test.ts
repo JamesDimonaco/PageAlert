@@ -224,6 +224,7 @@ const FIXTURES: { [T in TableNames]: (refs: Refs) => Row<T> } = {
   channelRollouts: ({ userId }) => ({ userId, channel: "telegram", at: NOW }),
   reviews: ({ userId }) => ({ userId, displayName: "Sam", quote: "Handy", createdAt: NOW }),
   userActivity: ({ userId }) => ({ userId, lastSeenAt: NOW }),
+  rateLimits: ({ userId }) => ({ key: `test-email|${userId}`, count: 1, endsAt: NOW }),
   counters: ({ userId }) => ({ name: `counter-${userId}`, value: 1 }),
   monitorCreations: ({ userId }) => ({ userId, createdAt: NOW }),
   emailOptOuts: ({ userId }) => ({ userId, category: "tips" as const, optedOutAt: NOW }),
@@ -275,6 +276,7 @@ const KEPT: Partial<Record<TableNames, string>> = {
     "opaque Polar order ids; Polar redelivers webhooks for up to a day, and this is what stops a redelivery re-granting the tier",
   adminEmails: "the operator's record of what was sent and to whom",
   counters: "aggregate, holds no personal data",
+  rateLimits: "each row deletes itself within a day",
 };
 
 const TABLES = Object.keys(schema.tables) as TableNames[];

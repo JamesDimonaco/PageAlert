@@ -62,7 +62,11 @@ export default function LoginPage() {
         ? await authClient.signUp.email({ email, password, name })
         : await authClient.signIn.email({ email, password });
       if (error) {
-        // A rate limit or an outage also comes back as `error`, and is not a wrong password.
+        if (error.code === "TOO_MANY_TRIES" && error.message) {
+          setFormError(error.message);
+          return;
+        }
+        // An outage also comes back as `error`, and is not a wrong password.
         const wrongLogin = !isSignUp && (error.code === "INVALID_EMAIL_OR_PASSWORD" || error.status === 401);
         setRefused(wrongLogin);
         setFormError(

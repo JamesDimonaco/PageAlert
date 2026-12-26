@@ -41,6 +41,7 @@ import { Polar } from "@polar-sh/sdk";
 import { components, internal } from "../_generated/api";
 import type { DataModel } from "../_generated/dataModel";
 import authConfig from "../auth.config";
+import { limitAuthRequest } from "../rateLimits";
 import schema from "./schema";
 
 export const authComponent = createClient<DataModel, typeof schema>(
@@ -447,8 +448,11 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
       },
     },
     plugins,
+    // It counts in memory, by an address the caller can choose. See rateLimits.ts.
+    rateLimit: { enabled: false },
     hooks: {
       before: createAuthMiddleware(async (request) => {
+        await limitAuthRequest(ctx as WebhookCtx, request);
         // The plugin's own limits count in memory, which Convex does not keep between requests.
         if (request.path === "/oauth2/register") {
           // Refused by the endpoint, so it adds no row.

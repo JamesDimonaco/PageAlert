@@ -2,6 +2,11 @@ import { ConvexError } from "convex/values";
 import { alertsFromPrompt, applyMatchConditions, canonicalUrl, DAY_MS, isProductMonitor, PAGE_NOT_FOUND, productItem, wantsProductAlerts, type AlertChoices, type ExtractedItem, type MatchConditions } from "@prowl/shared";
 import type { Doc } from "./_generated/dataModel";
 
+/** The visitor's IP address, added by our own site (lib/auth-server.ts) when it passes a sign-in on. */
+export const VISITOR_HEADER = "x-pagealert-visitor";
+/** SCRAPER_API_KEY, which our site and Convex both hold. It proves our site wrote VISITOR_HEADER. */
+export const SITE_KEY_HEADER = "x-pagealert-site-key";
+
 export { MATCH_SCORE_THRESHOLD, alertsOnScore, matchConfidence, MATCH_CONFIDENCE_LABEL, canonicalUrl, wantsProductAlerts } from "@prowl/shared";
 
 /** A product monitor whose owner wants a stock or price alert. */

@@ -1,7 +1,10 @@
-import { v } from "convex/values";
+import { ConvexError } from "convex/values";
+import { DAY_MS } from "@prowl/shared";
 import { action } from "./_generated/server";
+import { internal } from "./_generated/api";
 
 const FROM_EMAIL = "PageAlert <alerts@pagealert.io>";
+const MAX_TEST_EMAILS_A_DAY = 5;
 const APP_URL = process.env.SITE_URL ?? "https://pagealert.io";
 
 /** Send a test/verification email to the user */
@@ -16,6 +19,15 @@ export const sendTestEmail = action({
 
     const apiKey = process.env.RESEND_API_KEY;
     if (!apiKey) throw new Error("Email service not configured");
+
+    const waitMs = await ctx.runMutation(internal.rateLimits.take, {
+      key: `test-email|${identity.subject}`,
+      max: MAX_TEST_EMAILS_A_DAY,
+      windowMs: DAY_MS,
+    });
+    if (waitMs !== null) {
+      throw new ConvexError(`You've sent ${MAX_TEST_EMAILS_A_DAY} test emails today. Try again tomorrow.`);
+    }
 
     const html = `
 <!DOCTYPE html>
