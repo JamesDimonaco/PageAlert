@@ -61,7 +61,6 @@ const body = (path: string, i: number) =>
 // The numbers are the protection: ten thousand tries is a guessing attack, ten is a typo.
 test.each([
   ["/sign-in/email", 10, 15],
-  ["/change-password", 10, 15],
   ["/sign-up/email", 5, 60],
   ["/request-password-reset", 5, 60],
   ["/reset-password", 10, 60],
@@ -114,15 +113,20 @@ test.each(["/request-password-reset", "/send-verification-email"])(
   }
 );
 
-// Guessing one person's password from many addresses. The ceiling is well above
-// the visitor's own, so one stranger cannot use it to lock the owner out.
-test("one account gets 50 sign-in tries an hour, however many visitors try", async () => {
+test("change-password, which nothing uses and which checks a password, is off", async () => {
+  const { post } = setup();
+  expect(await post("/change-password", { currentPassword: "guess", newPassword: "correct horse battery" }, from("203.0.113.7"))).toBe(404);
+});
+
+// Guessing one person's password from many addresses. One visitor can make 40
+// tries an hour, so it takes at least three of them to lock the owner out.
+test("one account gets 100 sign-in tries an hour, however many visitors try", async () => {
   const { t, post } = setup();
   const guess = (i: number) => post("/sign-in/email", { email: "Victim@example.com", password: "guess" }, from(`203.0.113.${i}`));
   expect(await guess(0)).toBe(401);
   await t.run(async (ctx) => {
     const row = (await ctx.db.query("rateLimits").collect()).find((r) => r.key === "/sign-in/email|victim@example.com");
-    await ctx.db.patch(row!._id, { count: 49 });
+    await ctx.db.patch(row!._id, { count: 99 });
   });
   expect(await guess(1)).toBe(401);
   expect(await guess(2)).toBe(429);

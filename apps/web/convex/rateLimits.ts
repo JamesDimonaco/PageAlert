@@ -17,9 +17,10 @@ type Limit = { max: number; windowMs: number };
 
 const EMAILS_PER_INBOX: Limit = { max: 3, windowMs: HOUR_MS };
 
+// Sign-in's perEmail is high on purpose: reaching it locks the owner out too, so
+// one or two visitors (40 tries an hour each) must not be able to.
 const AUTH_LIMITS: Record<string, { perVisitor: Limit; perEmail?: Limit }> = {
-  "/sign-in/email": { perVisitor: { max: 10, windowMs: 15 * MINUTE_MS }, perEmail: { max: 50, windowMs: HOUR_MS } },
-  "/change-password": { perVisitor: { max: 10, windowMs: 15 * MINUTE_MS } },
+  "/sign-in/email": { perVisitor: { max: 10, windowMs: 15 * MINUTE_MS }, perEmail: { max: 100, windowMs: HOUR_MS } },
   "/sign-up/email": { perVisitor: { max: 5, windowMs: HOUR_MS } },
   "/request-password-reset": { perVisitor: { max: 5, windowMs: HOUR_MS }, perEmail: EMAILS_PER_INBOX },
   "/reset-password": { perVisitor: { max: 10, windowMs: HOUR_MS } },
