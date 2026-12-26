@@ -350,11 +350,18 @@ describe("password reset", () => {
       await ctx.db.insert("notificationSettings", { userId: "someone-else", channel: "telegram", enabled: true, target: "theirs" });
       await ctx.db.insert("pushSubscriptions", { userId: _id, endpoint: "https://push.test/x", p256dh: "k", auth: "a", createdAt: START });
     });
+    await app.t.mutation(components.betterAuth.adapter.create, {
+      input: { model: "oauthConsent", data: { clientId: "strangers-app", userId: _id, scopes: ["mcp"] } },
+    });
     await app.request("/request-password-reset", { body: { email: "victim@example.com" } });
     await app.request("/reset-password", { body: { token: tokenIn(sent[1], "reset-password"), newPassword: "a brand new password" } });
 
     expect(await app.t.run((ctx) => ctx.db.query("apiKeys").collect())).toEqual([]);
     expect(await app.t.run((ctx) => ctx.db.query("pushSubscriptions").collect())).toEqual([]);
+    const apps = await app.t.query(components.betterAuth.adapter.findMany, {
+      model: "oauthConsent", where: [{ field: "userId", operator: "eq", value: _id }], paginationOpts: { numItems: 10, cursor: null },
+    });
+    expect(apps.page).toEqual([]);
     expect((await app.t.run((ctx) => ctx.db.query("notificationSettings").collect())).map((s) => s.userId)).toEqual(["someone-else"]);
     expect((await app.request("/get-session", { cookie: stranger.cookie })).json).toBeNull();
     expect((await app.signIn("victim@example.com")).status).toBe(401);

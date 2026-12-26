@@ -38,6 +38,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                   email: string;
                   emailVerified: boolean;
                   image?: null | string;
+                  mustVerifyEmail?: null | boolean;
                   name: string;
                   role?: null | string;
                   updatedAt: number;
@@ -195,6 +196,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "banned"
                     | "banReason"
                     | "banExpires"
+                    | "mustVerifyEmail"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -559,6 +561,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "banned"
                     | "banReason"
                     | "banExpires"
+                    | "mustVerifyEmail"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -998,6 +1001,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                   email?: string;
                   emailVerified?: boolean;
                   image?: null | string;
+                  mustVerifyEmail?: null | boolean;
                   name?: string;
                   role?: null | string;
                   updatedAt?: number;
@@ -1017,6 +1021,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "banned"
                     | "banReason"
                     | "banExpires"
+                    | "mustVerifyEmail"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:
@@ -1474,6 +1479,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                   email?: string;
                   emailVerified?: boolean;
                   image?: null | string;
+                  mustVerifyEmail?: null | boolean;
                   name?: string;
                   role?: null | string;
                   updatedAt?: number;
@@ -1493,6 +1499,7 @@ export type ComponentApi<Name extends string | undefined = string | undefined> =
                     | "banned"
                     | "banReason"
                     | "banExpires"
+                    | "mustVerifyEmail"
                     | "_id";
                   mode?: "sensitive" | "insensitive";
                   operator?:

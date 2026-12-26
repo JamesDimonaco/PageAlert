@@ -80,7 +80,8 @@ export const emailToConfirm = query({
 /**
  * A reset link went to the inbox, so using it proves the address. The account
  * may have been made by a stranger, so every way it reaches them goes too: API
- * keys, alert channels and devices. The monitors stay, as they may be real work.
+ * keys, AI apps, alert channels and devices. The monitors stay, as they may be
+ * real work.
  */
 export const confirmEmailByReset = internalMutation({
   args: { userId: v.string(), email: v.string() },
@@ -95,6 +96,7 @@ export const confirmEmailByReset = internalMutation({
         .collect();
       for (const row of rows) await ctx.db.delete(row._id);
     }
+    await deleteOAuthRows(ctx, userId);
     await ctx.runMutation(internal.onboarding.queueWelcomeSequence, { userId, email });
   },
 });
