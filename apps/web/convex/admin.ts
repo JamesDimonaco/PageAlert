@@ -21,7 +21,7 @@ import {
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { authComponent, SPRINT_DAYS } from "./betterAuth/auth";
-import { deleteAllUserData, deleteAuthIdentity, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS } from "./account";
+import { deleteAllUserData, deleteAuthIdentity, emailUnconfirmed, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS } from "./account";
 import { APP_URL, HELLO_FROM_EMAIL, RESEND_TIMEOUT, textToHtmlParagraphs } from "./emails";
 import { effectiveTier, TIER_RANK, type Tier } from "./tiers";
 import { clampInterval, getUserTier } from "./monitors";
@@ -690,7 +690,7 @@ type AnyCtx = QueryCtx | MutationCtx | ActionCtx;
 async function callerAdminEmail(ctx: AnyCtx): Promise<string | null> {
   const user = await authComponent.safeGetAuthUser(ctx);
   const email = user?.email?.toLowerCase();
-  if (!email || !adminAllowList().has(email)) return null;
+  if (!email || !adminAllowList().has(email) || emailUnconfirmed(user ?? null)) return null;
   return email;
 }
 

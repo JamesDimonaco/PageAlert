@@ -52,6 +52,48 @@ export async function isLiveAccount(ctx: QueryCtx | MutationCtx, userId: string)
   return user !== null;
 }
 
+/**
+ * Is this an account whose email address nobody has proved is theirs? Until
+ * then it works, but we email it nothing except the link that proves it.
+ * Accounts from before 26/12/2026 have no mustVerifyEmail and are never held.
+ */
+export function emailUnconfirmed(user: { mustVerifyEmail?: boolean | null; emailVerified?: boolean } | null): boolean {
+  return user?.mustVerifyEmail === true && !user.emailVerified;
+}
+
+/** The signed-in user's address if they still have to confirm it, or null. */
+export const emailToConfirm = query({
+  args: {},
+  handler: async (ctx): Promise<string | null> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    const user = await ctx.runQuery(components.betterAuth.adapter.findOne, {
+      model: "user",
+      where: [{ field: "_id", operator: "eq", value: identity.subject }],
+    });
+    return emailUnconfirmed(user) ? user.email : null;
+  },
+});
+
+/**
+ * A reset link went to the inbox, so using it proves the address. The account
+ * may have been made by a stranger, so the API keys go with the old password.
+ */
+export const confirmEmailByReset = internalMutation({
+  args: { userId: v.string(), email: v.string() },
+  handler: async (ctx, { userId, email }) => {
+    await ctx.runMutation(components.betterAuth.adapter.updateOne, {
+      input: { model: "user", where: [{ field: "_id", operator: "eq", value: userId }], update: { emailVerified: true } },
+    });
+    const keys = await ctx.db
+      .query("apiKeys")
+      .withIndex("by_userId", (q) => q.eq("userId", userId))
+      .collect();
+    for (const key of keys) await ctx.db.delete(key._id);
+    await ctx.runMutation(internal.onboarding.queueWelcomeSequence, { userId, email });
+  },
+});
+
 /** Refuses a caller whose account has been deleted. See isLiveAccount. */
 export async function requireLiveAccount(ctx: MutationCtx, userId: string): Promise<void> {
   if (!(await isLiveAccount(ctx, userId))) throw new ConvexError("This account no longer exists.");

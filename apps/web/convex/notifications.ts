@@ -1,11 +1,11 @@
 import { ConvexError } from "convex/values";
 import { DAY_MS } from "@prowl/shared";
 import { action } from "./_generated/server";
-import { internal } from "./_generated/api";
+import { api, internal } from "./_generated/api";
+import { APP_URL, FROM_EMAIL, send } from "./emails";
 
-const FROM_EMAIL = "PageAlert <alerts@pagealert.io>";
+
 const MAX_TEST_EMAILS_A_DAY = 5;
-const APP_URL = process.env.SITE_URL ?? "https://pagealert.io";
 
 /** Send a test/verification email to the user */
 export const sendTestEmail = action({
@@ -17,8 +17,9 @@ export const sendTestEmail = action({
     const email = identity.email;
     if (!email) throw new Error("No email found on your account");
 
-    const apiKey = process.env.RESEND_API_KEY;
-    if (!apiKey) throw new Error("Email service not configured");
+    if (await ctx.runQuery(api.account.emailToConfirm, {})) {
+      throw new ConvexError("Confirm your email first. We sent you a link.");
+    }
 
     const waitMs = await ctx.runMutation(internal.rateLimits.take, {
       key: `test-email|${identity.subject}`,
@@ -48,7 +49,6 @@ export const sendTestEmail = action({
           <ul style="margin:8px 0 0;padding-left:20px;color:#166534;font-size:14px">
             <li>If this landed in spam, mark it as "Not Spam"</li>
             <li>Add <strong>${FROM_EMAIL.match(/<(.+)>/)?.[1] ?? "alerts@pagealert.io"}</strong> to your contacts</li>
-            <li>Go back to PageAlert to confirm your email is verified</li>
           </ul>
         </div>
         <a href="${APP_URL}/dashboard/settings" style="display:inline-block;background:#4f46e5;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px">
@@ -65,27 +65,15 @@ export const sendTestEmail = action({
 </body>
 </html>`;
 
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${apiKey}`,
-      },
-      body: JSON.stringify({
-        from: FROM_EMAIL,
-        to: [email],
-        subject: "PageAlert — Email notifications are working!",
-        html,
-        text: `Email notifications are working!\n\nYour monitors will send alerts to ${email}.\n\nIf this landed in spam, mark it as "Not Spam" and add ${FROM_EMAIL} to your contacts.\n\nBack to PageAlert: ${APP_URL}/dashboard/settings`,
-      }),
-      signal: AbortSignal.timeout(10_000),
+    await send(ctx, {
+      to: email,
+      subject: "PageAlert — Email notifications are working!",
+      html,
+      text: `Email notifications are working!\n\nYour monitors will send alerts to ${email}.\n\nIf this landed in spam, mark it as "Not Spam" and add ${FROM_EMAIL} to your contacts.\n\nBack to PageAlert: ${APP_URL}/dashboard/settings`,
+      kind: "test",
+      userId: identity.subject,
+      throwOnError: true,
     });
-
-    if (!res.ok) {
-      const body = await res.text();
-      console.error("[notifications] Test email failed:", res.status, body);
-      throw new Error("Failed to send test email");
-    }
 
     return { sent: true, to: email };
   },
