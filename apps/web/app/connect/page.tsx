@@ -44,7 +44,7 @@ export default function ConnectPage() {
           <ConnectSteps />
           <p className="mt-4 text-sm text-muted-foreground">
             You sign in with your PageAlert account.{" "}
-            <Link href="/login?mode=signup" className={link}>
+            <Link href="/login?mode=signup&next=/connect" className={link}>
               Create one free
             </Link>
             , with no card.

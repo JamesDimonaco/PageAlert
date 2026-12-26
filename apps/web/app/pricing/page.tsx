@@ -108,7 +108,11 @@ export default function PricingPage() {
 
         <div className="mt-16 text-center">
           <p className="text-sm text-muted-foreground">
-            All plans include AI-powered extraction, change detection, email alerts, and MCP access for AI assistants.
+            All plans include AI-powered extraction, change detection, email alerts, and access for{" "}
+            <Link href="/connect" className="text-primary underline underline-offset-2">
+              Claude and other AI apps
+            </Link>
+            .
             <br />
             Weighing up other tools?{" "}
             <Link href="/vs" className="text-primary underline underline-offset-2">
@@ -132,6 +136,7 @@ export default function PricingPage() {
               PageAlert
             </div>
             <nav className="flex flex-wrap items-center gap-6 text-xs text-muted-foreground">
+              <Link href="/connect" className="hover:text-foreground transition-colors">Connect your AI</Link>
               <Link href="/pc-parts" className="hover:text-foreground transition-colors">PC parts</Link>
               <Link href="/vs" className="hover:text-foreground transition-colors">Compare</Link>
               <Link href="/changelog" className="hover:text-foreground transition-colors">Changelog</Link>

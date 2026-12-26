@@ -545,7 +545,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
     "delete_monitor",
     {
       title: "Delete a monitor",
-      description: "Delete a monitor and its history for good. It can't be undone.",
+      description: "Delete a monitor and its history for good. It can't be undone, so confirm with the user first.",
       inputSchema: z.object({ monitorId }),
       annotations: CHANGES,
     },
