@@ -85,6 +85,8 @@ export function lastSeenFrom(signals: {
   monitorCreatedAt?: number;
   /** Last press of Restart in a pause email. Signs nobody in, so nothing else records it. */
   resumedAt?: number;
+  /** Last time they opened the shop from an alert, which never loads our dashboard. */
+  clickedAt?: number;
 }): number {
   return Math.max(
     signals.touchedAt ?? 0,
@@ -92,6 +94,7 @@ export function lastSeenFrom(signals: {
     signals.signupAt ?? 0,
     signals.monitorCreatedAt ?? 0,
     signals.resumedAt ?? 0,
+    signals.clickedAt ?? 0,
   );
 }
 
@@ -108,7 +111,8 @@ export function dormancyVerdict(input: DormancyInput): DormancyVerdict {
 
   const away = now - lastSeenAt;
 
-  // Rule A: the monitor did its job, told them, and they never came back.
+  // Rule A: the monitor did its job, told them, and they never came back or
+  // opened an alert since.
   if (
     away >= DORMANT_AFTER_MS &&
     !alertsSuppressed &&

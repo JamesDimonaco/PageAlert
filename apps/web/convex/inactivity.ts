@@ -18,7 +18,8 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { DAY_MS, DORMANT_AFTER_MS, dormancyVerdict, lastSeenFrom, type DormancyVerdict } from "@prowl/shared";
 import { fetchAllUsers, fetchLastActiveByUser, isPayingRecord } from "./admin";
-import { effectiveIntervalMs } from "./shared";
+import { lastClickAt } from "./alertLinks";
+import { effectiveIntervalMs, mintToken } from "./shared";
 
 /**
  * Ceiling on the live monitors one run considers — a stop, not a promise. Well
@@ -40,17 +41,6 @@ type Candidate = {
   rule: Exclude<DormancyVerdict, "keep">;
   checksPerDay: number;
 };
-
-/**
- * 32 random bytes as hex. Hex rather than base64url because it needs no
- * encoder that may or may not exist in this runtime, and it is URL-safe by
- * construction — the length of the link is not worth a dependency.
- */
-function mintToken(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
-}
 
 /**
  * Every monitor still being checked, owned by a signed-up user.
@@ -93,8 +83,8 @@ export const listLive = internalQuery({
 });
 
 /**
- * Per owner: whether they are paying, when the dashboard last saw them, and
- * when they last created a monitor.
+ * Per owner: whether they are paying, when the dashboard last saw them, when
+ * they last created a monitor, and when they last used an alert.
  *
  * `userActivity` is the signal that survives a sign-out; creation is a real
  * "was here" moment too, and `monitorCreations` keeps it even for monitors
@@ -110,6 +100,7 @@ export const ownerFacts = internalQuery({
       isPaying: boolean;
       touchedAt: number | null;
       lastCreatedMonitorAt: number | null;
+      lastClickAt: number | null;
     }> = [];
     for (const userId of userIds) {
       const tier = await ctx.db
@@ -130,6 +121,7 @@ export const ownerFacts = internalQuery({
         isPaying: tier ? isPayingRecord(tier) : false,
         touchedAt: activity?.lastSeenAt ?? null,
         lastCreatedMonitorAt: newest?.createdAt ?? null,
+        lastClickAt: await lastClickAt(ctx, userId),
       });
     }
     return facts;
@@ -169,7 +161,8 @@ export const pauseForOwner = internalMutation({
       .query("userActivity")
       .withIndex("by_userId", (q) => q.eq("userId", userId))
       .unique();
-    if (activity && now - activity.lastSeenAt < DORMANT_AFTER_MS) return 0;
+    const seenAt = Math.max(activity?.lastSeenAt ?? 0, (await lastClickAt(ctx, userId)) ?? 0);
+    if (now - seenAt < DORMANT_AFTER_MS) return 0;
 
     const paused: Array<{
       id: string;
@@ -261,6 +254,15 @@ export const notifyPaused = internalAction({
       }).catch((e) => console.error("[inactivity] pause email failed:", userId, e));
     }
 
+    for (const m of monitors) {
+      await ctx.runAction(internal.push.sendToUser, {
+        userId,
+        monitorId: m.id,
+        title: `Paused: ${m.name}`,
+        body: "You haven't been back for a while, so we stopped checking this. Open it to start again.",
+      }).catch((e) => console.error("[inactivity] push pause notice failed:", userId, e));
+    }
+
     const telegram = await ctx.runQuery(internal.scheduler.getNotificationSetting, {
       userId,
       channel: "telegram",
@@ -346,6 +348,7 @@ export const pauseDormant = internalAction({
         signupAt: signupByUser.get(userId),
         monitorCreatedAt: Math.max(facts?.lastCreatedMonitorAt ?? 0, newestLiveByUser.get(userId) ?? 0),
         resumedAt: resumedByUser.get(userId),
+        clickedAt: facts?.lastClickAt ?? undefined,
       }));
     }
 

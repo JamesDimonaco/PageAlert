@@ -184,6 +184,15 @@ const FIXTURES: { [T in TableNames]: (refs: Refs) => Row<T> } = {
     read: false,
   }),
   scrapeLogs: ({ userId, monitorId }) => logRow(userId, { monitorId }),
+  sentAlerts: ({ userId, monitorId }) => ({
+    token: `alert-${userId}`,
+    userId,
+    monitorId,
+    type: "match",
+    url: "https://shop.test/laptops",
+    items: [{ key: "https://shop.test/mbp", title: "MacBook Pro", url: "https://shop.test/mbp" }],
+    sentAt: NOW,
+  }),
   matchFeedback: ({ userId, monitorId }) => ({
     userId,
     monitorId,

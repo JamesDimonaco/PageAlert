@@ -379,6 +379,13 @@ async function sweepMonitors(ctx: MutationCtx, userId: string, left: Allowance):
     );
     if (spent(left)) return;
 
+    await drain(
+      ctx,
+      ctx.db.query("sentAlerts").withIndex("by_monitorId", (q) => q.eq("monitorId", monitor._id)),
+      left
+    );
+    if (spent(left)) return;
+
     await ctx.db.delete(monitor._id);
     left.rows -= 1;
     if (spent(left)) return;
@@ -414,6 +421,11 @@ const SWEEPS: readonly {
     table: "scrapeLogs",
     rows: (ctx, userId) =>
       ctx.db.query("scrapeLogs").withIndex("by_userId_createdAt", (q) => q.eq("userId", userId)),
+  },
+  {
+    table: "sentAlerts",
+    rows: (ctx, userId) =>
+      ctx.db.query("sentAlerts").withIndex("by_userId_clickedAt", (q) => q.eq("userId", userId)),
   },
   {
     table: "matchFeedback",

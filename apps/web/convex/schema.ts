@@ -59,6 +59,14 @@ export const priceCardValidator = v.object({
   buyable: v.optional(v.boolean()),
 });
 
+export const alertType = v.union(v.literal("match"), v.literal("stock"), v.literal("price"));
+
+/**
+ * An item named in an alert. `key` is its identity (itemIdentity in
+ * @prowl/shared). `url` is left out where the page gave no usable link.
+ */
+export const alertItem = v.object({ key: v.string(), title: v.string(), url: v.optional(v.string()) });
+
 export default defineSchema({
   monitors: defineTable({
     userId: v.string(), // Better Auth user subject ID from ctx.auth
@@ -384,6 +392,26 @@ export default defineSchema({
     .index("by_monitorId", ["monitorId"])
     .index("by_createdAt", ["createdAt"])
     .index("by_status", ["status"]),
+
+  // One row per alert sent, so its links can open the shop through us. A click
+  // is often the only sign that someone still uses their alerts, and the
+  // inactivity pause counts it as a visit.
+  sentAlerts: defineTable({
+    token: v.string(),
+    userId: v.string(),
+    monitorId: v.id("monitors"),
+    type: alertType,
+    /** The page the monitor watched when the alert was sent. */
+    url: v.string(),
+    items: v.array(alertItem),
+    sentAt: v.number(),
+    /** The newest click, and the item it opened if it was on one. */
+    clickedAt: v.optional(v.number()),
+    clickedItem: v.optional(v.number()),
+  })
+    .index("by_token", ["token"])
+    .index("by_monitorId", ["monitorId"])
+    .index("by_userId_clickedAt", ["userId", "clickedAt"]),
 
   // A user's verdict on one alerted entry. The thumbs are the only ground
   // truth there is about whether the judged scores are any good, and they
