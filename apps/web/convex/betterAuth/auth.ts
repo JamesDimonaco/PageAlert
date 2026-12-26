@@ -451,8 +451,17 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
       before: createAuthMiddleware(async (request) => {
         // The plugin's own limits count in memory, which Convex does not keep between requests.
         if (request.path === "/oauth2/register") {
-          if (await (ctx as WebhookCtx).runMutation(internal.connectedApps.claimRegistration, {})) return;
-          throw new APIError("TOO_MANY_REQUESTS", { message: "Too many apps are connecting right now. Try again in an hour." });
+          // Refused by the endpoint, so it adds no row.
+          if (!request.body?.redirect_uris) return;
+          const allowed = await (ctx as WebhookCtx)
+            .runMutation(internal.connectedApps.claimRegistration, {})
+            .catch((e: unknown) => {
+              // Registrations at the same moment can collide on the count.
+              console.warn("[oauth] registration not counted:", e);
+              return true;
+            });
+          if (allowed) return;
+          throw new APIError("TOO_MANY_REQUESTS", { message: "Too many apps are connecting right now. Try again later." });
         }
         // A checkout's options are the ones set above. A request only picks the plan.
         if (request.path !== "/checkout") return;

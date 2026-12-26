@@ -70,18 +70,25 @@ export async function claimSlot(ctx: MutationCtx, key: string, minIntervalMs: nu
 }
 
 /**
- * Counts one use against a limit per clock window. True when it is allowed.
- * The prefix names what is counted, and starts every counters row it writes.
+ * Counts uses against a limit per clock window. False, and nothing counted,
+ * when they would pass it. The prefix names what is counted, and starts every
+ * counters row it writes.
  */
-export async function claimUse(ctx: MutationCtx, prefix: string, limit: number, windowMs: number): Promise<boolean> {
+export async function claimUse(
+  ctx: MutationCtx,
+  prefix: string,
+  limit: number,
+  windowMs: number,
+  uses = 1
+): Promise<boolean> {
   const name = `${prefix}${Math.floor(Date.now() / windowMs)}`;
   const row = await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", name)).unique();
+  if ((row?.value ?? 0) + uses > limit) return false;
   if (row) {
-    if (row.value >= limit) return false;
-    await ctx.db.patch(row._id, { value: row.value + 1 });
+    await ctx.db.patch(row._id, { value: row.value + uses });
     return true;
   }
-  await ctx.db.insert("counters", { name, value: 1 });
+  await ctx.db.insert("counters", { name, value: uses });
   // Earlier windows are never read again, and their names sort before this one.
   const stale = await ctx.db.query("counters").withIndex("by_name", (q) => q.gte("name", prefix).lt("name", name)).take(10);
   for (const old of stale) await ctx.db.delete(old._id);

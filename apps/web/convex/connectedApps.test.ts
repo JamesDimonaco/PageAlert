@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { hashApiKey } from "@prowl/shared";
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import schema from "./schema";
@@ -134,7 +135,7 @@ test("the route's gate accepts a live token and names its user", async () => {
   const ann = await seedUser(t, "ann@example.com");
   await seedClient(t, "claude", "Claude");
   await connect(t, ann.userId, "claude", "ann-token");
-  expect(await t.mutation(api.apiKeys.verify, { key: "ann-token" })).toMatchObject({ userId: ann.userId });
+  expect(await t.mutation(api.apiKeys.verify, { key: "ann-token" })).toEqual({ userId: ann.userId });
   expect(await t.mutation(api.apiKeys.verify, { key: "not-a-token" })).toBeNull();
 });
 
@@ -323,7 +324,7 @@ test("the daily prune deletes expired tokens and keeps live ones", async () => {
 
   await t.mutation(internal.connectedApps.pruneExpiredTokens, {});
   expect(await rowsLeft(t, "oauthAccessToken", ann.userId)).toBe(1);
-  expect(await t.mutation(api.apiKeys.verify, { key: "live" })).toMatchObject({ userId: ann.userId });
+  expect(await t.mutation(api.apiKeys.verify, { key: "live" })).toEqual({ userId: ann.userId });
   // Their refresh tokens still have 30 days, and deleting one would cut the app off.
   expect(await countRefreshTokens(t)).toBe(203);
 
@@ -383,25 +384,36 @@ test("an account gets 300 calls a minute, across its keys and apps", async () =>
   await connect(t, ann.userId, "claude", "ann-token");
   await connect(t, bob.userId, "claude", "bob-token");
   const { key } = await ann.asUser.mutation(api.apiKeys.create, { name: "Script" });
-  const verify = (credential: string) => t.mutation(api.apiKeys.verify, { key: credential });
+  const allowed = (credential: string, calls = 1) => t.mutation(api.apiKeys.countCalls, { key: credential, calls });
 
-  for (let i = 0; i < 150; i++) {
-    expect(await verify("ann-token")).toEqual({ userId: ann.userId, limited: false });
-    expect(await verify(key)).toEqual({ userId: ann.userId, limited: false });
+  for (let i = 0; i < 100; i++) {
+    expect(await allowed("ann-token")).toBe(true);
+    expect(await allowed(key)).toBe(true);
   }
-  expect(await verify("ann-token")).toEqual({ userId: ann.userId, limited: true });
-  expect(await verify(key)).toEqual({ userId: ann.userId, limited: true });
+  // A batch counts as every call in it, and one that would go past the limit is refused whole.
+  expect(await allowed("ann-token", 101)).toBe(false);
+  expect(await allowed("ann-token", 100)).toBe(true);
+  expect(await allowed("ann-token")).toBe(false);
+  expect(await allowed(key)).toBe(false);
   // One busy agent must not slow anyone else.
-  expect(await verify("bob-token")).toEqual({ userId: bob.userId, limited: false });
+  expect(await allowed("bob-token")).toBe(true);
+  expect(await allowed("bob-token", 300)).toBe(false);
 
   vi.setSystemTime(Date.now() + MINUTE - 1);
-  expect(await verify("ann-token")).toMatchObject({ limited: true });
+  expect(await allowed("ann-token")).toBe(false);
   vi.setSystemTime(Date.now() + 1);
-  expect(await verify("ann-token")).toMatchObject({ limited: false });
+  expect(await allowed("ann-token", 301)).toBe(false);
+  expect(await allowed("ann-token")).toBe(true);
 
   // One row per account, not one per minute, and none once the account is gone.
   const rows = () => t.run(async (ctx) => (await ctx.db.query("counters").collect()).filter((c) => c.name.includes(ann.userId)));
   expect(await rows()).toHaveLength(1);
-  await t.run((ctx) => deleteAllUserData(ctx, ann.userId, "ann@example.com"));
+  await t.run(async (ctx) => {
+    await deleteAllUserData(ctx, ann.userId, "ann@example.com");
+    await deleteAuthIdentity(ctx, ann.userId);
+    // A big account's keys outlive the first round of the sweep. A call then must not write the row again.
+    await ctx.db.insert("apiKeys", { userId: ann.userId, name: "Script", keyHash: await hashApiKey(key), hint: "x", createdAt: NOW });
+  });
+  await allowed(key);
   expect(await rows()).toEqual([]);
 });

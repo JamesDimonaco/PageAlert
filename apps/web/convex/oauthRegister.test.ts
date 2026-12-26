@@ -28,15 +28,17 @@ afterEach(() => vi.useRealTimers());
 test("500 apps can register in an hour, and the next is refused until the hour ends", async () => {
   const t = convexTest(schema, modules);
   t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
-  const register = () =>
+  const post = (body: unknown) =>
     t.fetch("/api/auth/oauth2/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        client_name: "Claude",
-        redirect_uris: ["https://claude.ai/api/mcp/auth_callback"],
-        token_endpoint_auth_method: "none",
-      }),
+      body: JSON.stringify(body),
+    });
+  const register = () =>
+    post({
+      client_name: "Claude",
+      redirect_uris: ["https://claude.ai/api/mcp/auth_callback"],
+      token_endpoint_auth_method: "none",
     });
   const registered = async () =>
     (
@@ -46,12 +48,21 @@ test("500 apps can register in an hour, and the next is refused until the hour e
       })
     ).page.length;
 
+  // A broken client that registers nothing must not use up everyone's allowance.
+  expect((await post({})).status).toBe(400);
   for (let i = 0; i < 500; i++) expect((await register()).status).toBeLessThan(300);
   expect(await registered()).toBe(500);
 
   const refused = await register();
   expect(refused.status).toBe(429);
   expect(await registered()).toBe(500);
+
+  // Nobody new can connect until the hour ends, so the admin is told, once.
+  await register();
+  const alerts = await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect());
+  expect(alerts.filter((a) => a.name.includes("notify")).map((a) => a.args[0])).toEqual([
+    { text: expect.stringContaining("500 AI app registrations") },
+  ]);
 
   vi.setSystemTime(Date.now() + HOUR);
   expect((await register()).status).toBeLessThan(300);

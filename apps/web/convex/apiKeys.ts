@@ -1,7 +1,7 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { apiKeyHint, formatApiKey, hashApiKey, looksLikeApiKey } from "@prowl/shared";
-import { isBanned, requireLiveAccount } from "./account";
+import { isBanned, isLiveAccount, requireLiveAccount } from "./account";
 import { claimUse } from "./admin";
 import { findTokenOwner } from "./connectedApps";
 import { mcpCallPrefix } from "./shared";
@@ -117,20 +117,15 @@ export const listMine = query({
 });
 
 /**
- * Checks a credential for the MCP route before it runs any tool, counts the
- * call, and records that a key was used. Null for anything that is not a live
- * key or token. `limited` means the account is out of calls for this minute.
+ * Checks a credential for the MCP route before it runs any tool, and records
+ * that a key was used. Null for anything that is not a live key or token.
  */
 export const verify = mutation({
   args: { key: v.string() },
-  handler: async (ctx, { key }): Promise<{ userId: string; limited: boolean } | null> => {
-    const admit = async (userId: string) => ({
-      userId,
-      limited: !(await claimUse(ctx, mcpCallPrefix(userId), CALLS_PER_MINUTE, 60_000)),
-    });
+  handler: async (ctx, { key }) => {
     if (!looksLikeApiKey(key)) {
       const owner = await findOwner(ctx, key);
-      return owner && admit(owner.userId);
+      return owner && { userId: owner.userId };
     }
     const row = await findKey(ctx, key);
     if (!row) return null;
@@ -138,6 +133,21 @@ export const verify = mutation({
     if (row.lastUsedAt === undefined || now - row.lastUsedAt >= LAST_USED_RESOLUTION_MS) {
       await ctx.db.patch(row._id, { lastUsedAt: now });
     }
-    return admit(row.userId);
+    return { userId: row.userId };
+  },
+});
+
+/**
+ * Counts a request's calls. False when the account is out of them for this
+ * minute. Kept out of verify: calls made at the same moment collide on the
+ * count and some throw, which the route lets through.
+ */
+export const countCalls = mutation({
+  args: { key: v.string(), calls: v.number() },
+  handler: async (ctx, { key, calls }): Promise<boolean> => {
+    const { userId } = await requireKeyOwner(ctx, key);
+    // A deleted account's key can outlive the sweep of its counters.
+    if (!(await isLiveAccount(ctx, userId))) return true;
+    return claimUse(ctx, mcpCallPrefix(userId), CALLS_PER_MINUTE, 60_000, calls);
   },
 });

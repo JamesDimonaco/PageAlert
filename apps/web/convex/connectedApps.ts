@@ -1,7 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { components, internal } from "./_generated/api";
-import { claimUse } from "./admin";
+import { claimSlot, claimUse } from "./admin";
 import { hashOAuthToken } from "./betterAuth/auth";
 
 /**
@@ -99,11 +99,21 @@ export const pruneExpiredTokens = internalMutation({
  * counted per address: Claude and ChatGPT register from shared servers.
  */
 const REGISTRATIONS_PER_HOUR = 500;
+const HOUR_MS = 60 * 60_000;
 
 /** Called by the auth hook on /oauth2/register. */
 export const claimRegistration = internalMutation({
   args: {},
-  handler: (ctx) => claimUse(ctx, "oauthRegister:", REGISTRATIONS_PER_HOUR, 60 * 60_000),
+  handler: async (ctx): Promise<boolean> => {
+    if (await claimUse(ctx, "oauthRegister:", REGISTRATIONS_PER_HOUR, HOUR_MS)) return true;
+    // No new app can connect until the hour ends, and nobody would say so.
+    if (await claimSlot(ctx, "admin:oauth-register", HOUR_MS)) {
+      await ctx.scheduler.runAfter(0, internal.admin.notify, {
+        text: `PageAlert: ${REGISTRATIONS_PER_HOUR} AI app registrations this hour, so new ones are refused until the next. Existing connections still work.`,
+      });
+    }
+    return false;
+  },
 });
 
 export const listMine = query({

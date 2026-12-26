@@ -576,7 +576,15 @@ async function handler(request: Request): Promise<Response> {
     );
   }
 
-  if (owner.limited) {
+  // Null for a body that is not JSON, which the handler below answers.
+  const body: unknown = await request.clone().json().catch(() => null);
+  const allowed = await convex
+    .mutation(api.apiKeys.countCalls, { key: apiKey, calls: Array.isArray(body) ? body.length : 1 })
+    .catch((e: unknown) => {
+      logger.warn("mcp: call not counted", { userId: owner.userId, error: String(e) });
+      return true;
+    });
+  if (!allowed) {
     return Response.json(
       { error: "Too many calls to PageAlert. Wait a minute, then carry on." },
       { status: 429, headers: { "Retry-After": "60" } }
