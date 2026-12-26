@@ -145,6 +145,7 @@ export const verify = mutation({
 export const countCalls = mutation({
   args: { key: v.string(), calls: v.number() },
   handler: async (ctx, { key, calls }): Promise<boolean> => {
+    if (!Number.isInteger(calls) || calls < 1) throw new ConvexError("Invalid call count");
     const { userId } = await requireKeyOwner(ctx, key);
     // A deleted account's key can outlive the sweep of its counters.
     if (!(await isLiveAccount(ctx, userId))) return true;

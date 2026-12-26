@@ -395,6 +395,9 @@ test("an account gets 300 calls a minute, across its keys and apps", async () =>
   expect(await allowed("ann-token", 100)).toBe(true);
   expect(await allowed("ann-token")).toBe(false);
   expect(await allowed(key)).toBe(false);
+  // The function is public, so a caller could hand itself more calls.
+  for (const calls of [-300, 0, 0.5, NaN]) await expect(allowed("ann-token", calls)).rejects.toThrow("Invalid call count");
+  expect(await allowed("ann-token")).toBe(false);
   // One busy agent must not slow anyone else.
   expect(await allowed("bob-token")).toBe(true);
   expect(await allowed("bob-token", 300)).toBe(false);
