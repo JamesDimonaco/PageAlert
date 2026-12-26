@@ -190,7 +190,7 @@ const FIXTURES: { [T in TableNames]: (refs: Refs) => Row<T> } = {
     monitorId,
     type: "match",
     url: "https://shop.test/laptops",
-    items: [{ title: "MacBook Pro", url: "https://shop.test/mbp" }],
+    items: [{ key: "https://shop.test/mbp", title: "MacBook Pro", url: "https://shop.test/mbp" }],
     sentAt: NOW,
   }),
   matchFeedback: ({ userId, monitorId }) => ({

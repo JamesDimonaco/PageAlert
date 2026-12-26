@@ -1,3 +1,4 @@
+import { itemIdentity } from "@prowl/shared";
 import type { ActionCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
@@ -50,7 +51,7 @@ export type AlertMessages = {
 async function storeAlert(ctx: ActionCtx, monitor: Doc<"monitors">, alert: AlertMessages) {
   const items = (alert.items ?? []).slice(0, MAX_ALERT_ITEMS).map((i) => {
     const url = webUrl(i.url);
-    return { title: String(i.title ?? i.name ?? "Item"), ...(url ? { url } : {}) };
+    return { key: itemIdentity(i), title: String(i.title ?? i.name ?? "Item"), ...(url ? { url } : {}) };
   });
   let token: string | null = null;
   try {

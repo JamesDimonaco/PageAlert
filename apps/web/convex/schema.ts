@@ -61,8 +61,11 @@ export const priceCardValidator = v.object({
 
 export const alertType = v.union(v.literal("match"), v.literal("stock"), v.literal("price"));
 
-/** An item named in an alert. `url` is left out where the page gave no usable link. */
-export const alertItem = v.object({ title: v.string(), url: v.optional(v.string()) });
+/**
+ * An item named in an alert. `key` is its identity (itemIdentity in
+ * @prowl/shared). `url` is left out where the page gave no usable link.
+ */
+export const alertItem = v.object({ key: v.string(), title: v.string(), url: v.optional(v.string()) });
 
 export default defineSchema({
   monitors: defineTable({
