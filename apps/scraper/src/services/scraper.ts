@@ -329,8 +329,13 @@ export async function scrapeUrl(
   }
 }
 
-/** Extract text but convert <a> tags to [text](href) format so AI can extract URLs */
-async function getTextWithLinks(page: Page): Promise<string> {
+/**
+ * Extract text but convert <a> tags to [text](href) format so AI can extract URLs.
+ *
+ * Each card of a grid or list is set off as "\n\n• card\n\n", and there is no
+ * other blank line. segment.ts reads those marks to keep a price with its product.
+ */
+export async function getTextWithLinks(page: Page): Promise<string> {
   return page.evaluate(() => {
     const selectorsToRemove = [
       "script",
@@ -346,21 +351,96 @@ async function getTextWithLinks(page: Page): Promise<string> {
     ];
 
     const clone = document.body.cloneNode(true) as HTMLElement;
+    // The clone has no styles, so what the page shows as boxes is asked of the page itself.
+    const copies = clone.querySelectorAll("*");
+    const boxes = [...document.body.querySelectorAll("*")].flatMap((el, i) =>
+      /^(?:inline.*|contents|none)$/.test(getComputedStyle(el).display) ? [] : [copies[i]!]
+    );
+    const PRICE_SIGN = /[$£€₹]|kr\b|zł|Kč|\d[,:]-|\b(?:USD|GBP|EUR|AUD|CAD|DKK|SEK|NOK|PLN|CZK)/;
+    // An old price is often told only by the line through it. The marks here
+    // and below are characters no page prints, until the last lines.
+    const STRUCK = "\uE002";
+    let struck: Element | null = null;
+    document.body.querySelectorAll("*").forEach((el, i) => {
+      if (struck?.contains(el) || !getComputedStyle(el).textDecorationLine.includes("line-through") || !PRICE_SIGN.test(el.textContent ?? "")) return;
+      struck = el;
+      copies[i]!.prepend(STRUCK);
+    });
     selectorsToRemove.forEach((selector) => {
       clone.querySelectorAll(selector).forEach((el) => el.remove());
     });
 
-    // "$549" with a raised "99" would read as $54999.
+    // "$549" with a raised "99" would read as $54999, and "1.599" with a raised "95 €" as 95 €.
     clone.querySelectorAll("sup").forEach((sup) => {
       const cents = sup.textContent?.trim() ?? "";
       const price = sup.parentElement?.textContent?.trim() ?? "";
-      if (/^\d\d$/.test(cents) && price.endsWith(cents) && /[$£€₹]\s*[\d,]*\d$/.test(price.slice(0, -2))) sup.textContent = `.${cents}`;
+      if (!price.endsWith(cents)) return;
+      const whole = price.slice(0, -cents.length);
+      if (/^\d\d$/.test(cents) && /[$£€₹]\s*[\d,]*\d$/.test(whole)) sup.textContent = `.${cents}`;
+      if (/^\d\d\s*€$/.test(cents) && /\d\s*$/.test(whole)) sup.textContent = `,${cents}`;
+    });
+
+    // Or the cents share a small box with the sign, beside the rest of the price.
+    clone.querySelectorAll("*").forEach((cents) => {
+      if (cents.children.length > 0 || !/^\s*\d\d\s*$/.test(cents.textContent ?? "")) return;
+      let price = cents.parentElement;
+      // Reading a long row of numbers once for each number takes seconds.
+      while (price && price.childNodes.length < 10 && /^\s*\d\d\s*(?:zł|€)\s*$/.test(price.textContent ?? "")) price = price.parentElement;
+      if (!price || price.childNodes.length >= 10 || !/^\d[\d .]* \d\d ?(?:zł|€)$/.test((price.textContent ?? "").replace(/\s+/g, " ").trim())) return;
+      const after = document.createRange();
+      after.setStartAfter(cents);
+      after.setEndAfter(price.lastChild!);
+      if (!/\d/.test(after.toString())) cents.textContent = `,${cents.textContent!.trim()}`;
+    });
+
+    // Boxes side by side need no space in the markup: "156" reviews and "189 €" would read as 156189 €.
+    boxes.forEach((box) => {
+      box.before("\n");
+      box.after("\n");
+    });
+    // A shop can keep a price's cents in a box of their own. Each gap can match
+    // only one way, or a run of blank lines takes seconds.
+    const splitCents = /(\d)[^\S\n]*\n\s*(?=[.,]\d\d(?!\d))/g;
+    // Or the sign, the dollars and the cents in a box each.
+    const splitPrice = /([$£])[^\S\n]*\n\s*(\d[\d,]*)[^\S\n]*\n\s*(\d\d)(?=[^\S\n]*(?:\n|[\uE000\uE001]|$))/g;
+
+    // Three or more siblings that each hold a link and a price are cards.
+    const CARD_START = "\uE000";
+    const CARD_END = "\uE001";
+    const linked = new Set<Element>();
+    clone.querySelectorAll("a[href]").forEach((a) => {
+      for (let el: Element | null = a; el && !linked.has(el); el = el.parentElement) linked.add(el);
+    });
+    const priced = new Set<Element>();
+    const texts = document.createTreeWalker(clone, NodeFilter.SHOW_TEXT);
+    while (texts.nextNode()) {
+      if (!PRICE_SIGN.test(texts.currentNode.nodeValue ?? "")) continue;
+      for (let el = texts.currentNode.parentElement; el && !priced.has(el); el = el.parentElement) priced.add(el);
+    }
+    const marked = new Set<Element>();
+    new Set([...priced].map((el) => el.parentElement)).forEach((parent) => {
+      const cards = [...(parent?.children ?? [])].filter((el) => priced.has(el) && linked.has(el));
+      cards
+        .filter((card) => cards.filter(({ tagName }) => tagName === card.tagName).length >= 3)
+        .forEach((card) => marked.add(card));
+    });
+    // A row of a grid holds boxes of one kind that each lead somewhere else. They are the cards.
+    [...marked].forEach((row) => {
+      const boxes = [...row.children].filter((el) => priced.has(el) && linked.has(el));
+      const kinds = new Set(boxes.map((el) => `${el.tagName} ${el.classList[0]}`));
+      const links = new Set(boxes.map((el) => (el.matches("a") ? el : el.querySelector("a[href]"))?.getAttribute("href")));
+      if (boxes.length > 1 && kinds.size === 1 && links.size === boxes.length) boxes.forEach((card) => marked.add(card));
+    });
+    marked.forEach((card) => {
+      card.before(CARD_START);
+      card.after(CARD_END);
     });
 
     // Convert <a> tags to markdown-style links before extracting text
     clone.querySelectorAll("a[href]").forEach((a) => {
       const href = a.getAttribute("href");
-      const text = a.textContent?.trim();
+      // On one line, as a link broken over two is not read as one. A no-break space can group thousands.
+      const text = (a.textContent ?? "").replace(splitCents, "$1").replace(splitPrice, "$1$2.$3").replace(/[^\S\u00a0\u202f]+/g, " ").trim();
       if (!href || !text) return;
 
       if (!href.trim() || href.trim() === "#") return;
@@ -376,7 +456,16 @@ async function getTextWithLinks(page: Page): Promise<string> {
       }
     });
 
-    return clone.innerText.replace(/\n{3,}/g, "\n\n").trim();
+    return clone.innerText
+      .replace(splitCents, "$1")
+      .replace(splitPrice, "$1$2.$3")
+      .replace(/[\s\uE000\uE001]+/g, (gap) => (gap.includes(CARD_START) ? "\n\n• " : gap.includes(CARD_END) ? "\n\n" : gap.includes("\n") ? "\n" : gap))
+      .replace(/(\b(?:was|rrp|mrp|uvp)\s*(?::\s*)?)?\uE002+(\s*(?:was|rrp|mrp|uvp)\b)?/gi, (_, above: string | undefined, inside: string | undefined, at: number, all: string) =>
+        // "749 SEKWas 802 SEK" would hide the 749.
+        (above ?? "") + (inside ?? "") || (/[^\s([]/.test(all[at - 1] ?? "") ? " Was " : "Was "))
+      // On a line of its own "6 999 zł" is one number. In a sentence the 6 could be the end of a name.
+      .replace(/(?<=(?:^|\n)(?:• )?\[?)\d{1,3}(?: \d{3})+(?=[,:]-|(?:[.,]\d\d)?\s?(?:€|kr|zł|Kč|EUR|DKK|SEK|NOK|PLN|CZK))/g, (price) => price.replaceAll(" ", "\u00a0"))
+      .trim();
   });
 }
 

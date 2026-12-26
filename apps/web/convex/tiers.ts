@@ -10,7 +10,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { internal } from "./_generated/api";
-import { isBanned, requireLiveAccount } from "./account";
+import { isBanned, isLiveAccount, requireLiveAccount } from "./account";
 import { restoreIfRaised } from "./admin";
 import {
   cancellationAction,
@@ -113,6 +113,15 @@ export const grantPass = internalMutation({
       .query("userTiers")
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
       .unique();
+
+    // A checkout opened before the account was deleted can still be paid. Asked
+    // even with a row there: a big account's row waits its turn to be swept.
+    if (!(await isLiveAccount(ctx, args.userId))) {
+      await ctx.scheduler.runAfter(0, internal.admin.notify, {
+        text: `🚨 REFUND NEEDED: ${args.tier} pass paid for by no account ${args.userId}. Not applied — order ${args.orderId}.`,
+      });
+      return;
+    }
 
     // A pass must never be written onto a live subscription. grantUntil is
     // what makes access expire, so stamping one on a subscriber's row would
@@ -284,6 +293,17 @@ export const update = internalMutation({
     silent: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
+    // Revoking on delete makes Polar answer after the rows are swept. A row
+    // written for a user who is gone is never deleted again.
+    if (!(await isLiveAccount(ctx, args.userId))) {
+      if (args.tier !== "free") {
+        await ctx.scheduler.runAfter(0, internal.admin.notify, {
+          text: `🚨 Polar says ${args.tier} for no account ${args.userId} (sub ${args.polarSubscriptionId ?? "unknown"}). Not applied — check Polar is not still billing them.`,
+        });
+      }
+      return false;
+    }
+
     const existing = await ctx.db
       .query("userTiers")
       .withIndex("by_userId", (q) => q.eq("userId", args.userId))
@@ -661,8 +681,12 @@ type PolarSubscription = {
   customer?: { external_id?: string | null } | null;
 };
 
-async function fetchActiveSubscriptions(token: string, production: boolean): Promise<PolarSubscription[]> {
-  const base = production ? "https://api.polar.sh" : "https://sandbox-api.polar.sh";
+function polarBase(): string {
+  return process.env.POLAR_ENVIRONMENT === "production" ? "https://api.polar.sh" : "https://sandbox-api.polar.sh";
+}
+
+async function fetchActiveSubscriptions(token: string): Promise<PolarSubscription[]> {
+  const base = polarBase();
   const items: PolarSubscription[] = [];
 
   for (let page = 1; page <= POLAR_MAX_PAGES; page++) {
@@ -693,6 +717,96 @@ async function fetchActiveSubscriptions(token: string, production: boolean): Pro
   throw new Error(`Polar returned more than ${POLAR_MAX_PAGES * POLAR_PAGE} active subscriptions`);
 }
 
+/** Waits before the second and third tries at revoking a deleted account's subscription. */
+export const REVOKE_RETRY_DELAYS_MS = [5 * 60_000, 60 * 60_000];
+
+/**
+ * The statuses Polar may still charge. Its `active=true` filter leaves out
+ * past_due, where it goes on retrying the failed payment, and paused, which
+ * can resume.
+ */
+const BILLABLE_STATUSES = ["trialing", "active", "past_due", "paused"];
+
+const errorMessage = (err: unknown): string => (err instanceof Error ? err.message : String(err));
+
+/** Polar's answer to revoking a subscription that has already ended. A token without the scope is a 403 too. */
+async function alreadyCancelled(res: Response): Promise<boolean> {
+  const body = (await res.json().catch(() => null)) as { error?: string } | null;
+  return body?.error === "AlreadyCanceledSubscription";
+}
+
+/**
+ * Ends a deleted account's Polar subscriptions now, not at period end: the
+ * account that would use the rest of the period no longer exists. Polar's
+ * revoke refunds nothing.
+ *
+ * Asks Polar what the customer holds rather than trusting the row's id, which
+ * a missed webhook can leave stale. A revoked subscription is no longer
+ * billable, so a retry never revokes twice.
+ *
+ * The account is already gone when this runs, so a failure cannot stop the
+ * deletion. It retries, and the operator hears on the first failure, on the
+ * last, and when a retry succeeds.
+ */
+export const revokeOnDelete = internalAction({
+  args: { who: v.string(), customerId: v.string(), deletedAt: v.number(), attempt: v.optional(v.number()) },
+  handler: async (ctx, { who, customerId, deletedAt, attempt = 0 }) => {
+    const notify = (text: string) => ctx.scheduler.runAfter(0, internal.admin.notify, { text });
+    try {
+      const token = process.env.POLAR_ACCESS_TOKEN;
+      if (!token) throw new Error("POLAR_ACCESS_TOKEN not set");
+      const headers = { Authorization: `Bearer ${token}` };
+      const list = await fetch(
+        `${polarBase()}/v1/subscriptions/?customer_id=${encodeURIComponent(customerId)}&limit=${POLAR_PAGE}`,
+        { headers, signal: AbortSignal.timeout(20_000) },
+      );
+      if (!list.ok) throw new Error(`list: HTTP ${list.status}`);
+      const { items } = (await list.json()) as {
+        items?: { id: string; status?: string; customer_id?: string; created_at?: string }[];
+      };
+      if (!Array.isArray(items)) throw new Error("list: no items in response");
+      // Only Polar's filter stands between this loop and every subscription
+      // in the organisation, so its answer is checked before anything is revoked.
+      const strangers = items.filter((sub) => sub.customer_id !== customerId);
+      if (strangers.length) {
+        throw new Error(`list: ${strangers.length} subscription(s) of another customer, revoked nothing`);
+      }
+      const failed: string[] = [];
+      for (const { id, status, created_at } of items) {
+        if (!status || !BILLABLE_STATUSES.includes(status)) continue;
+        // Signing up again with the same email gets the same Polar customer.
+        if (created_at && Date.parse(created_at) > deletedAt) continue;
+        try {
+          const res = await fetch(`${polarBase()}/v1/subscriptions/${encodeURIComponent(id)}`, {
+            method: "DELETE",
+            headers,
+            signal: AbortSignal.timeout(20_000),
+          });
+          if (!res.ok && !(await alreadyCancelled(res))) failed.push(`revoke ${id}: HTTP ${res.status}`);
+        } catch (err) {
+          failed.push(`revoke ${id}: ${errorMessage(err)}`);
+        }
+      }
+      if (failed.length) throw new Error(failed.join(", "));
+      if (attempt > 0) await notify(`✅ Polar subscription for deleted account ${who} now cancelled (customer ${customerId}).`);
+    } catch (err) {
+      const reason = errorMessage(err);
+      const delay = REVOKE_RETRY_DELAYS_MS[attempt];
+      if (delay === undefined) {
+        await notify(
+          `🚨 Gave up cancelling Polar for deleted account ${who}: ${reason}. ` +
+            `Polar may still bill them — cancel it by hand in Polar (customer ${customerId}).`,
+        );
+        return;
+      }
+      if (attempt === 0) {
+        await notify(`⚠️ Could not cancel the Polar subscription for deleted account ${who}: ${reason}. Retrying.`);
+      }
+      await ctx.scheduler.runAfter(delay, internal.tiers.revokeOnDelete, { who, customerId, deletedAt, attempt: attempt + 1 });
+    }
+  },
+});
+
 /**
  * Current cached state for the handful of users Polar says are subscribed.
  * Indexed per user rather than a full table scan, so this stays bounded by
@@ -709,8 +823,12 @@ export const cachedStateFor = internalQuery({
           .unique(),
       ),
     );
+    // Looking up an id Convex cannot decode throws, and one typed into Polar by
+    // hand must not stop the reconcile for everyone else.
+    const live = await Promise.all(userIds.map((userId) => isLiveAccount(ctx, userId).catch(() => false)));
     return rows.map((row, i) => ({
       userId: userIds[i],
+      accountExists: live[i],
       tier: effectiveTier(row),
       subscriptionId: row?.polarSubscriptionId ?? null,
       isCancelled: !!row?.cancelledAt,
@@ -790,12 +908,12 @@ export const reconcile = internalAction({
 
     let subscriptions: PolarSubscription[];
     try {
-      subscriptions = await fetchActiveSubscriptions(token, process.env.POLAR_ENVIRONMENT === "production");
+      subscriptions = await fetchActiveSubscriptions(token);
     } catch (err) {
       // A reconcile that fails quietly is the bug it was written to catch, so
       // this is the one failure worth interrupting for. notifyQuietly so a
       // Telegram timeout cannot replace the Polar error on its way out.
-      await notifyQuietly(ctx, `🚨 Billing reconcile failed: ${err instanceof Error ? err.message : String(err)}`);
+      await notifyQuietly(ctx, `🚨 Billing reconcile failed: ${errorMessage(err)}`);
       throw err;
     }
 
@@ -869,13 +987,20 @@ export const reconcile = internalAction({
     // is time the customer paid for, and losing it silently in a background
     // job is not something to find out from a support email.
     const grantsReplaced: string[] = [];
+    /** Polar bills them, but the account is deleted: nothing to grant, someone to stop billing. */
+    const noAccount: string[] = [];
     /** Users this run already accounted for, so they are not also called orphans. */
     const handledUsers = new Set<string>();
 
     for (const { userId, tier, sub } of wanted) {
       const current = cachedByUser.get(userId);
-      const currentTier = current?.tier ?? "free";
-      const isLinked = current?.subscriptionId === sub.id;
+      if (!current?.accountExists) {
+        noAccount.push(`${userId}: Polar bills ${tier} (sub ${sub.id}, customer ${sub.customer_id ?? "unknown"})`);
+        handledUsers.add(userId);
+        continue;
+      }
+      const currentTier = current.tier;
+      const isLinked = current.subscriptionId === sub.id;
       let rowRewrittenThisRun = false;
 
       // Live Polar state is by definition current, so it carries the freshest
@@ -916,7 +1041,7 @@ export const reconcile = internalAction({
         // number is what the decision to enable this rests on.
         if (!dryRun) rowRewrittenThisRun = true;
         outcome.push(label);
-        if (current?.liveGrant) {
+        if (current.liveGrant) {
           grantsReplaced.push(
             `${userId}: ${current.liveGrant.source ?? "unknown"} grant to ` +
               `${displayDate(current.liveGrant.until)} replaced by ${tier} subscription`,
@@ -929,8 +1054,8 @@ export const reconcile = internalAction({
       // keeps "would fix N" honest about what a live run would actually do.
       if (
         isStaleSubscriptionEvent({
-          storedSubscriptionId: current?.subscriptionId ?? undefined,
-          storedModifiedAt: current?.modifiedAt ?? undefined,
+          storedSubscriptionId: current.subscriptionId ?? undefined,
+          storedModifiedAt: current.modifiedAt ?? undefined,
           incomingSubscriptionId: sub.id,
           incomingModifiedAt: ordering.subscriptionModifiedAt,
         })
@@ -967,8 +1092,8 @@ export const reconcile = internalAction({
       const cancellation = cancellationAction({
         polarCancelAtPeriodEnd: sub.cancel_at_period_end === true,
         polarPeriodEndMs: rawEnd,
-        rowIsCancelled: !!current?.isCancelled,
-        rowPeriodEndMs: current?.periodEnd ?? undefined,
+        rowIsCancelled: !!current.isCancelled,
+        rowPeriodEndMs: current.periodEnd ?? undefined,
         rowRewrittenThisRun,
       });
 
@@ -1027,6 +1152,7 @@ export const reconcile = internalAction({
     // These need a person. They repeat every morning until someone acts,
     // which is the point — nothing else in the system mentions them.
     const needsYou = [
+      ...noAccount.map((n) => `  no account ${n} — cancel it in Polar`),
       ...overGranted.map((o) => `  over-granted ${o}`),
       ...raced.map((r) => `  ahead of Polar ${r}`),
       ...grantsReplaced.map((g) => `  grant replaced ${g}`),

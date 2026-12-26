@@ -91,19 +91,20 @@ async function paceOf(t: T, id: Id<"monitors"> | Id<"monitorGroups">) {
 describe("slowing records the pace the owner chose", () => {
   it("a plan that drops and comes back puts monitors and products back on their own pace", async () => {
     const t = harness();
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "pro", polarSubscriptionId: "sub_1" });
-    const quarter = await seedMonitor(t, "u", "15m");
-    const hourly = await seedMonitor(t, "u", "1h");
-    const daily = await seedMonitor(t, "u", "24h");
-    const product = await seedProduct(t, "u", "15m");
+    const { userId: u } = await signUp(t, "u@example.test");
+    await t.mutation(internal.tiers.update, { userId: u, tier: "pro", polarSubscriptionId: "sub_1" });
+    const quarter = await seedMonitor(t, u, "15m");
+    const hourly = await seedMonitor(t, u, "1h");
+    const daily = await seedMonitor(t, u, "24h");
+    const product = await seedProduct(t, u, "15m");
 
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "free", polarSubscriptionId: "sub_1" });
+    await t.mutation(internal.tiers.update, { userId: u, tier: "free", polarSubscriptionId: "sub_1" });
     expect(await paceOf(t, quarter)).toEqual({ checkInterval: "6h", slowedFrom: "15m" });
     expect(await paceOf(t, hourly)).toEqual({ checkInterval: "6h", slowedFrom: "1h" });
     expect(await paceOf(t, daily)).toEqual({ checkInterval: "24h", slowedFrom: undefined });
     expect(await paceOf(t, product)).toEqual({ checkInterval: "6h", slowedFrom: "15m" });
 
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "pro", polarSubscriptionId: "sub_2" });
+    await t.mutation(internal.tiers.update, { userId: u, tier: "pro", polarSubscriptionId: "sub_2" });
     expect(await paceOf(t, quarter)).toEqual({ checkInterval: "15m", slowedFrom: undefined });
     expect(await paceOf(t, hourly)).toEqual({ checkInterval: "1h", slowedFrom: undefined });
     expect(await paceOf(t, daily)).toEqual({ checkInterval: "24h", slowedFrom: undefined });
@@ -113,13 +114,14 @@ describe("slowing records the pace the owner chose", () => {
   // The second drop sees 15m, which is only where the first drop left it.
   it("a second drop keeps the pace from before the first", async () => {
     const t = harness();
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "max", polarSubscriptionId: "sub_1" });
-    const id = await seedMonitor(t, "u", "5m");
-    const product = await seedProduct(t, "u", "5m");
+    const { userId: u } = await signUp(t, "u@example.test");
+    await t.mutation(internal.tiers.update, { userId: u, tier: "max", polarSubscriptionId: "sub_1" });
+    const id = await seedMonitor(t, u, "5m");
+    const product = await seedProduct(t, u, "5m");
 
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "pro", polarSubscriptionId: "sub_1" });
+    await t.mutation(internal.tiers.update, { userId: u, tier: "pro", polarSubscriptionId: "sub_1" });
     expect(await paceOf(t, id)).toEqual({ checkInterval: "15m", slowedFrom: "5m" });
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "free", polarSubscriptionId: "sub_1" });
+    await t.mutation(internal.tiers.update, { userId: u, tier: "free", polarSubscriptionId: "sub_1" });
     expect(await paceOf(t, id)).toEqual({ checkInterval: "6h", slowedFrom: "5m" });
     expect(await paceOf(t, product)).toEqual({ checkInterval: "6h", slowedFrom: "5m" });
   });
@@ -144,14 +146,15 @@ describe("slowing records the pace the owner chose", () => {
 describe("a plan rise restores the pace", () => {
   it("as far as the new plan allows, keeping the rest for a later rise", async () => {
     const t = harness();
-    const id = await seedMonitor(t, "u", "6h", { slowedFrom: "5m" });
-    const product = await seedProduct(t, "u", "6h", { slowedFrom: "5m" });
+    const { userId: u } = await signUp(t, "u@example.test");
+    const id = await seedMonitor(t, u, "6h", { slowedFrom: "5m" });
+    const product = await seedProduct(t, u, "6h", { slowedFrom: "5m" });
 
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "pro", polarSubscriptionId: "sub_1" });
+    await t.mutation(internal.tiers.update, { userId: u, tier: "pro", polarSubscriptionId: "sub_1" });
     expect(await paceOf(t, id)).toEqual({ checkInterval: "15m", slowedFrom: "5m" });
     expect(await paceOf(t, product)).toEqual({ checkInterval: "15m", slowedFrom: "5m" });
 
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "max", polarSubscriptionId: "sub_1" });
+    await t.mutation(internal.tiers.update, { userId: u, tier: "max", polarSubscriptionId: "sub_1" });
     expect(await paceOf(t, id)).toEqual({ checkInterval: "5m", slowedFrom: undefined });
     expect(await paceOf(t, product)).toEqual({ checkInterval: "5m", slowedFrom: undefined });
   });
@@ -160,20 +163,22 @@ describe("a plan rise restores the pace", () => {
   // must not leave a free account on paid checks.
   it("reads the plan when it runs: a refund before then restores nothing", async () => {
     const t = harness();
-    const id = await seedMonitor(t, "u", "6h", { slowedFrom: "1h" });
+    const { userId: u } = await signUp(t, "u@example.test");
+    const id = await seedMonitor(t, u, "6h", { slowedFrom: "1h" });
 
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "pro", polarSubscriptionId: "sub_1" });
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "free", polarSubscriptionId: "sub_1" });
+    await t.mutation(internal.tiers.update, { userId: u, tier: "pro", polarSubscriptionId: "sub_1" });
+    await t.mutation(internal.tiers.update, { userId: u, tier: "free", polarSubscriptionId: "sub_1" });
 
     expect(await paceOf(t, id)).toEqual({ checkInterval: "6h", slowedFrom: "1h" });
   });
 
   it("checks a restored monitor at its new pace from now, not after the slow wait", async () => {
     const t = harness();
-    const id = await seedMonitor(t, "u", "6h", { slowedFrom: "1h", nextCheckAt: NOW + 5 * HOUR });
-    const paused = await seedMonitor(t, "u", "6h", { slowedFrom: "1h", status: "paused" });
+    const { userId: u } = await signUp(t, "u@example.test");
+    const id = await seedMonitor(t, u, "6h", { slowedFrom: "1h", nextCheckAt: NOW + 5 * HOUR });
+    const paused = await seedMonitor(t, u, "6h", { slowedFrom: "1h", status: "paused" });
 
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "pro", polarSubscriptionId: "sub_1" });
+    await t.mutation(internal.tiers.update, { userId: u, tier: "pro", polarSubscriptionId: "sub_1" });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
 
     expect((await t.run((ctx) => ctx.db.get(id)))?.nextCheckAt).toBe(NOW + HOUR);
@@ -185,31 +190,35 @@ describe("a plan rise restores the pace", () => {
   // The scheduler backs off a failing page. A faster plan is no reason to retry it sooner.
   it("keeps a failing monitor's backoff", async () => {
     const t = harness();
-    const id = await seedMonitor(t, "u", "6h", { slowedFrom: "1h", status: "error", nextCheckAt: NOW + 8 * HOUR });
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "pro", polarSubscriptionId: "sub_1" });
+    const { userId: u } = await signUp(t, "u@example.test");
+    const id = await seedMonitor(t, u, "6h", { slowedFrom: "1h", status: "error", nextCheckAt: NOW + 8 * HOUR });
+    await t.mutation(internal.tiers.update, { userId: u, tier: "pro", polarSubscriptionId: "sub_1" });
     await t.finishAllScheduledFunctions(vi.runAllTimers);
     expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ checkInterval: "1h", nextCheckAt: NOW + 8 * HOUR });
   });
 
   it("leaves a monitor that was never slowed alone", async () => {
     const t = harness();
-    const id = await seedMonitor(t, "u", "6h");
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "pro", polarSubscriptionId: "sub_1" });
+    const { userId: u } = await signUp(t, "u@example.test");
+    const id = await seedMonitor(t, u, "6h");
+    await t.mutation(internal.tiers.update, { userId: u, tier: "pro", polarSubscriptionId: "sub_1" });
     expect(await paceOf(t, id)).toEqual({ checkInterval: "6h", slowedFrom: undefined });
   });
 
   it("after a Sprint pass", async () => {
     const t = harness();
-    const id = await seedMonitor(t, "u", "6h", { slowedFrom: "1h" });
-    await t.mutation(internal.tiers.grantPass, { userId: "u", tier: "sprint", days: 30, orderId: "order_1" });
+    const { userId: u } = await signUp(t, "u@example.test");
+    const id = await seedMonitor(t, u, "6h", { slowedFrom: "1h" });
+    await t.mutation(internal.tiers.grantPass, { userId: u, tier: "sprint", days: 30, orderId: "order_1" });
     expect(await paceOf(t, id)).toEqual({ checkInterval: "1h", slowedFrom: undefined });
   });
 
   it("after a Sprint pass on a free account that already has a tier row", async () => {
     const t = harness();
-    await seedTier(t, "u", { tier: "free" });
-    const id = await seedMonitor(t, "u", "6h", { slowedFrom: "1h" });
-    await t.mutation(internal.tiers.grantPass, { userId: "u", tier: "sprint", days: 30, orderId: "order_1" });
+    const { userId: u } = await signUp(t, "u@example.test");
+    await seedTier(t, u, { tier: "free" });
+    const id = await seedMonitor(t, u, "6h", { slowedFrom: "1h" });
+    await t.mutation(internal.tiers.grantPass, { userId: u, tier: "sprint", days: 30, orderId: "order_1" });
     expect(await paceOf(t, id)).toEqual({ checkInterval: "1h", slowedFrom: undefined });
   });
 
@@ -243,9 +252,10 @@ describe("a plan rise restores the pace", () => {
   // A subscription replacing a lapsed grant the sweep never reached.
   it("after a subscription replaces a lapsed grant", async () => {
     const t = harness();
-    await seedTier(t, "u", { tier: "sprint", grantUntil: NOW - 1, grantSource: "pass" });
-    const id = await seedMonitor(t, "u", "6h", { slowedFrom: "1h" });
-    await t.mutation(internal.tiers.update, { userId: "u", tier: "pro", polarSubscriptionId: "sub_1" });
+    const { userId: u } = await signUp(t, "u@example.test");
+    await seedTier(t, u, { tier: "sprint", grantUntil: NOW - 1, grantSource: "pass" });
+    const id = await seedMonitor(t, u, "6h", { slowedFrom: "1h" });
+    await t.mutation(internal.tiers.update, { userId: u, tier: "pro", polarSubscriptionId: "sub_1" });
     expect(await paceOf(t, id)).toEqual({ checkInterval: "1h", slowedFrom: undefined });
   });
 });
@@ -392,17 +402,18 @@ describe("backfillSlowedFrom", () => {
   // The email pointed at Sprint and Pro. Someone who bought after the move
   // and before this runs is the case the backfill exists for.
   it.each([
-    { bought: "a Sprint pass", buy: (t: T) => t.mutation(internal.tiers.grantPass, { userId: "buyer", tier: "sprint", days: 30, orderId: "order_1" }) },
+    { bought: "a Sprint pass", buy: (t: T, userId: string) => t.mutation(internal.tiers.grantPass, { userId, tier: "sprint", days: 30, orderId: "order_1" }) },
     {
       bought: "a Pro subscription",
-      buy: (t: T) => t.mutation(internal.tiers.update, { userId: "buyer", tier: "pro", polarSubscriptionId: "sub_1", subscriptionModifiedAt: NOW }),
+      buy: (t: T, userId: string) => t.mutation(internal.tiers.update, { userId, tier: "pro", polarSubscriptionId: "sub_1", subscriptionModifiedAt: NOW }),
     },
   ])("restores a customer who has bought $bought since the move", async ({ buy }) => {
     const t = harness();
-    await buy(t);
+    const { userId } = await signUp(t, "buyer@example.test");
+    await buy(t, userId);
     // The pass's own restore ran then, and found nothing to restore.
     await t.finishAllScheduledFunctions(vi.runAllTimers);
-    const id = await seedMoved(t, "buyer");
+    const id = await seedMoved(t, userId);
 
     await t.action(internal.admin.backfillSlowedFrom, { ...window, dryRun: false });
     expect(await paceOf(t, id)).toEqual({ checkInterval: "1h", slowedFrom: undefined });

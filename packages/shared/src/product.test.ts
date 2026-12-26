@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { isArticlePage, isComparisonSite, isProductMonitor, isTravellerOnlyShop, productExcerpt, productItem } from "./product";
+import { isArticlePage, isComparisonSite, isProductMonitor, isTravellerOnlyShop, PRODUCT_EXCERPT_MAX, productExcerpt, productItem } from "./product";
 
 describe("productExcerpt", () => {
   // Churn outside the buy box must not change the excerpt, or every check
@@ -103,6 +103,95 @@ describe("productExcerpt", () => {
   test("falls back to the first mention when none has a price after it", () => {
     const page = `Sony WH-1000XM5 ${"x ".repeat(500)} Sony WH-1000XM5 Out of stock`;
     expect(productExcerpt(page, "Sony WH-1000XM5").excerpt.startsWith("Sony WH-1000XM5 x")).toBe(true);
+  });
+
+  // Newegg names the product in a review form above the buy box, with a price
+  // comparison beside it. The first price was not the one to pay.
+  test("prefers the title whose price has a buy button", () => {
+    const title = "Gigabyte RTX 5080 Gaming OC";
+    const page = `Compare from $1,850.00 ${title} rated by 318 buyers, others paid $2,384.99 ${"x ".repeat(500)}${title} $1,999.99 + free shipping Add to cart`;
+    expect(productExcerpt(page, title).excerpt).toContain("$1,999.99 + free shipping Add to cart");
+  });
+
+  // Thomann prints a page of specs between the two, so the read had no price at all.
+  const specs = "Frets 24 Scale 648 mm ".repeat(80);
+  test.each([
+    ["£1,444 In stock Add to Basket", "£1,444 In stock"],
+    ["1.198 € inkl. MwSt. In den Warenkorb", "1.198 € inkl. MwSt. In den Warenkorb"],
+    ["£1,444 Sold out", "£1,444 Sold out"],
+    ["115 € Sofort verfügbar", "115 € Sofort verfügbar"],
+    ["11 490 kr Lägg i varukorg", "11 490 kr Lägg i varukorg"],
+  ])("reaches a buy box far below the title: %j", (box, shown) => {
+    const page = `Home Strandberg Boden Metal ${specs}${box} ${"Shipping and returns ".repeat(60)}Recently viewed: 3`;
+    const { excerpt, matched } = productExcerpt(page, "Strandberg Boden Metal");
+    expect(matched).toBe(true);
+    expect(excerpt).toContain("Strandberg Boden Metal");
+    expect(excerpt).toContain(shown);
+    expect(excerpt.length).toBeLessThanOrEqual(PRODUCT_EXCERPT_MAX);
+    expect(excerpt).not.toContain("Recently viewed");
+  });
+
+  // A wrong price is worse than none: with the product gone, the only price left can be another's.
+  // A strap read as the price of the guitar it was shown below, "in stock".
+  test.each(["You may also like", "Related products", "No longer available.", "Customers also bought"])("does not take the price below %j for a far buy box", (heading) => {
+    const page = `Boden Metal ${"x ".repeat(500)}${heading} Strap £9.99 Add to basket`;
+    expect(productExcerpt(page, "Boden Metal").excerpt).not.toContain("£9.99");
+  });
+
+  test.each(["£1,250 pcm", "RRP £1,250", "Available from £1,250"])("finds the only price a page has, though it is %j", (price) => {
+    const page = `Riverside Flat Leeds ${"x ".repeat(500)} Riverside Flat Leeds ${price}`;
+    expect(productExcerpt(page, "Riverside Flat Leeds").excerpt).toContain("£1,250");
+    expect(productExcerpt(`${"x ".repeat(500)}${price}`, "Riverside Flat Leeds").excerpt).toContain("£1,250");
+  });
+
+  test("does not take a recommended product's price for a far buy box", () => {
+    const cards = ["A", "B", "C"].map((name) => `• [Strap ${name}](https://s.test/${name})\n£9.99\nAdd to basket`).join("\n\n");
+    const page = `Strandberg Boden Metal\n${specs}\n\n${cards}\n\nHelp`;
+    expect(productExcerpt(page, "Strandberg Boden Metal").excerpt).not.toContain("£9.99");
+  });
+
+  // Each stands after the first mention of the title, and none is what it costs.
+  test.each([
+    `\n\n${["A", "B", "C"].map((name) => `• [Strap ${name}](https://s.test/${name})\n£9.99`).join("\n\n")}\n\n`,
+    " goes with [Strap £9.99](https://s.test/a) ",
+    " from £36 per month ",
+    " was £1,600 ",
+    " save £200 ",
+    " deposit £50 ",
+    " earn £20 ",
+    " 3 offers from £900 ",
+  ])("does not start from the title before %j", (aside) => {
+    const page = `Home £5 delivery Boden Metal${aside}${specs}\nBoden Metal £1,444`;
+    expect(productExcerpt(page, "Boden Metal").excerpt).toContain("£1,444");
+  });
+
+  test("takes a price in a link when the page has no other", () => {
+    const page = `Boden Metal ${specs}Boden Metal [Buy for £1,444](https://s.test/buy)`;
+    expect(productExcerpt(page, "Boden Metal").excerpt).toContain("£1,444");
+  });
+
+  // Scan's buy box is one of three boxes side by side, so it is marked as a card.
+  test("takes the price of the card that has the title in it", () => {
+    const page = `Menu\n\n• Boden Metal\n£1,444\nIn stock\n\n• [Strap](https://s.test/a)\n£9.99\nIn stock\n\n${specs}Boden Metal £12 postage`;
+    expect(productExcerpt(page, "Boden Metal").excerpt).toContain("£1,444");
+  });
+
+  test("goes only to a price below the title with a buy button near it", () => {
+    const far = (above: string, below: string) => productExcerpt(`${above} Boden Metal ${specs}${below}`, "Boden Metal").excerpt;
+    expect(far("Strap £9.99 Add to basket", "Help")).not.toContain("…");
+    expect(far("Home", "Spend £50 for free delivery")).not.toContain("£50");
+    expect(far("Home", `£1,444 ${"x".repeat(250)} Add to basket`)).toContain("£1,444");
+    expect(far("Home", `£1,444 ${"x".repeat(350)} Add to basket`)).not.toContain("£1,444");
+  });
+
+  test("reads a page of nothing but links, cards or titles in linear time", () => {
+    const started = performance.now();
+    for (const page of [
+      `Boden Metal ${"[a £1] ".repeat(40_000)}`,
+      `Boden Metal\n\n${"• [a] £1\n\n".repeat(40_000)}`,
+      `${"Boden Metal ".repeat(40_000)}${"£1 ".repeat(40_000)}`,
+    ]) productExcerpt(page, "Boden Metal");
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 
   // An unmatched title must still give the reader something with a price in
