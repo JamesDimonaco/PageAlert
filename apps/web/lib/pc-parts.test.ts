@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { guessAlertOn } from "@prowl/shared";
+import { guessAlertOn, WATCHED_PAGES } from "@prowl/shared";
 import sitemap from "@/app/sitemap";
 import { PLANS } from "@/lib/plans";
 import {
@@ -95,6 +95,15 @@ test("a shop-page template's price target is in the shop's own currency", () => 
     if (t.region === "UK") expect(target.currency, t.id).toBe("GBP");
     else expect(target.symbol, t.id).toBe("$");
     expect(/\bin stock\b/i.test(t.prompt), `${t.id} stock`).toBe(t.alerts.includes("stock"));
+  }
+});
+
+// The template is the "track this" for the price history of the page with its
+// id. On another URL it would watch something other than what the chart shows.
+test("each page with a price history has a template on the same shop page", () => {
+  for (const watched of WATCHED_PAGES) {
+    const t = page(watched.id);
+    expect(t.kind === "page" && t.url, watched.id).toBe(watched.url);
   }
 });
 
