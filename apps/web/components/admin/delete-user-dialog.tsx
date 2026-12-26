@@ -63,7 +63,8 @@ export function DeleteUserDialog({
         <DialogHeader>
           <DialogTitle>Delete {email}</DialogTitle>
           <DialogDescription>
-            Permanently deletes the account, monitors, scan history, and sign-in data. This can&apos;t be undone.
+            Permanently deletes the account, monitors, scan history, and sign-in data, and cancels any Polar
+            subscription at once, with no refund. This can&apos;t be undone.
           </DialogDescription>
         </DialogHeader>
 

@@ -182,10 +182,11 @@ async function grantFromSubscription(ctx: GenericCtx<DataModel>, sub: Subscripti
     ...ordering,
   });
   if (!applied) {
-    // The row already holds a newer event for this subscription. Saying "tier
-    // updated" here would assert a write that did not happen, on the one path
-    // whose logs are what a missed grant gets reconstructed from.
-    console.warn(`[polar] Subscription ${event} dropped as stale for user`, userId, "sub:", sub.id);
+    // The row already holds a newer event for this subscription, or the account
+    // has been deleted. Saying "tier updated" here would assert a write that did
+    // not happen, on the one path whose logs are what a missed grant gets
+    // reconstructed from.
+    console.warn(`[polar] Subscription ${event} not applied (stale, or no such account) for user`, userId, "sub:", sub.id);
     return;
   }
   console.log("[polar] Tier updated to", tier, "for user", userId);
@@ -340,7 +341,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
                 console.log(
                   applied
                     ? `[polar] Tier downgraded to free for user ${userId}`
-                    : `[polar] Revoke for ${sub.id} not applied to ${userId} (stale or superseded)`,
+                    : `[polar] Revoke for ${sub.id} not applied to ${userId} (stale, superseded or no such account)`,
                 );
               }
             },
