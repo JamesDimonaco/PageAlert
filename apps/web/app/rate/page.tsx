@@ -74,8 +74,10 @@ export default function RatePage() {
 
         {alert === null && (
           <div className="text-center">
-            <h1 className="text-2xl font-bold tracking-tight mb-2">This link isn&apos;t valid any more</h1>
-            <p className="text-muted-foreground mb-8">The monitor it was about may have been deleted.</p>
+            <h1 className="text-2xl font-bold tracking-tight mb-2">{link?.token ? "This link isn't valid any more" : "We lost the link"}</h1>
+            <p className="text-muted-foreground mb-8">
+              {link?.token ? "The monitor it was about may have been deleted." : "Open it from your email again."}
+            </p>
           </div>
         )}
 

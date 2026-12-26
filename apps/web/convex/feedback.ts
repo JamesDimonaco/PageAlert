@@ -67,6 +67,9 @@ async function record(
   if (verdict === "bad" && reason === undefined) return;
   const blacklist = monitor.blacklistedItems ?? [];
   const hide = reason === "wrong_item";
+  // The dismiss button hides items too. Only a "good", or taking back a "wrong
+  // item", may show one again.
+  if (!hide && verdict === "bad" && existing?.reason !== "wrong_item") return;
   if (hide === blacklist.includes(itemKey)) return;
   await ctx.db.patch(monitor._id, {
     blacklistedItems: hide ? [...blacklist, itemKey] : blacklist.filter((k) => k !== itemKey),
@@ -245,7 +248,7 @@ export const submitForAlert = mutation({
       source: "email",
     });
     // Someone who answers is still here, so the inactivity pause must see it.
-    await ctx.db.patch(alert._id, { clickedAt: Date.now() });
+    await ctx.db.patch(alert._id, { clickedAt: Date.now(), clickedItem: item });
   },
 });
 

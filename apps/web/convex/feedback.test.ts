@@ -79,6 +79,14 @@ test("the dashboard's thumbs down follows the same rule", async () => {
   expect(await owner.query(api.feedback.forMonitor, { monitorId })).toEqual({ [RAM.key]: { verdict: "bad", reason: "wrong_item" } });
 });
 
+// Only "wrong item" hid it before, so only taking that back may show it again.
+test("saying a dismissed item had sold out leaves it dismissed", async () => {
+  const { t, monitorId, hidden } = await setup();
+  await t.run((ctx) => ctx.db.patch(monitorId, { blacklistedItems: [RAM.key] }));
+  await t.mutation(api.feedback.submitForAlert, { token: "rate-tok", item: 0, verdict: "bad", reason: "sold_out" });
+  expect(await hidden()).toEqual([RAM.key]);
+});
+
 // Shop links also go to Telegram and Discord, where a whole channel can read
 // them, and get shared. Only the owner's own email may vote or hide items.
 test("a shop link's token cannot read the alert or vote on it", async () => {

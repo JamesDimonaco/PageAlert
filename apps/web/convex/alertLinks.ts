@@ -73,8 +73,9 @@ export const recordClick = mutation({
     await ctx.db.patch(alert._id, {
       clickedAt: now,
       clickedItem: item !== undefined && alert.items[item] ? item : undefined,
+      clickCounted: true,
     });
-    if (alert.clickedAt !== undefined) return;
+    if (alert.clickCounted) return;
     await ctx.scheduler.runAfter(0, internal.analytics.capture, {
       distinctId: alert.userId,
       event: "alert_clicked",

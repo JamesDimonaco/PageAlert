@@ -421,9 +421,11 @@ export default defineSchema({
     url: v.string(),
     items: v.array(alertItem),
     sentAt: v.number(),
-    /** The newest click, and the item it opened if it was on one. */
+    /** The newest click or vote, and the item it was on, if any. */
     clickedAt: v.optional(v.number()),
     clickedItem: v.optional(v.number()),
+    /** `alert_clicked` was sent. A vote sets clickedAt too, so that can't say. */
+    clickCounted: v.optional(v.boolean()),
     /** The owner closed the "good match?" card about this alert. */
     askDismissed: v.optional(v.boolean()),
   })

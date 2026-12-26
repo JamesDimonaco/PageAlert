@@ -240,3 +240,18 @@ test("deleting a monitor deletes the alerts it sent", async () => {
   await t.withIdentity({ subject: userId }).mutation(api.monitors.remove, { id: monitorId });
   expect(await t.run((ctx) => ctx.db.query("sentAlerts").collect())).toEqual([]);
 });
+
+// Someone who answers first and then buys is the click we most want to see.
+test("a vote does not hide a later click from the counts", async () => {
+  const { t, monitorId } = await alerted();
+  await t.run(async (ctx) => {
+    const alert = (await ctx.db.query("sentAlerts").first())!;
+    await ctx.db.patch(alert._id, { items: [{ key: "a", title: "A" }] });
+  });
+  const { token, rateToken } = await storedAlert(t);
+  vi.setSystemTime(NOW + 5 * 60_000);
+  await t.mutation(api.feedback.submitForAlert, { token: rateToken!, item: 0, verdict: "good" });
+  await t.mutation(api.alertLinks.recordClick, { token, via: "email" });
+  await t.mutation(api.alertLinks.recordClick, { token, via: "email" });
+  expect(await clicked(t)).toMatchObject([{ channel: "email", monitor_id: monitorId }]);
+});
