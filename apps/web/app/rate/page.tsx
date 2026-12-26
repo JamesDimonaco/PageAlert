@@ -40,7 +40,6 @@ export default function RatePage() {
     const [token = "", verdict] = window.location.hash.slice(1).split(".");
     // PostHog records the address of the page on every click.
     window.history.replaceState(null, "", window.location.pathname);
-    // eslint-disable-next-line react-hooks/set-state-in-effect -- the fragment exists only in the browser
     setLink({ token, verdict: verdict === "good" || verdict === "bad" ? verdict : undefined, openedAt: Date.now() });
   }, []);
 
