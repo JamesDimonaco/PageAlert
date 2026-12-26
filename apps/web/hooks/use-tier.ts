@@ -109,8 +109,9 @@ export function useTier(): TierInfo {
   const convexTier = useQuery(api.tiers.get);
 
   const [polarTier, setPolarTier] = useState<Tier | null>(null);
-  const [polarLoading, setPolarLoading] = useState(false);
+  const [polarLoading, setPolarLoading] = useState(true);
   const [polarChecked, setPolarChecked] = useState(false);
+  const [now, setNow] = useState(Date.now);
 
   // Use the higher of Convex or Polar tier (handles stale Convex before webhook fires)
   const convexValue = convexTier?.tier ?? null;
@@ -122,39 +123,37 @@ export function useTier(): TierInfo {
   const isLoading = convexTier === undefined || polarLoading;
 
   // Fetch tier from Polar as a fallback/fresh read
-  const fetchAndSync = useCallback(async (force = false) => {
-    setPolarLoading(true);
-    try {
-      const result = await fetchPolarTier(force);
+  const sync = useCallback((force = false) => {
+    void fetchPolarTier(force).then((result) => {
       if (result !== undefined) setPolarTier(result);
-    } finally {
       setPolarLoading(false);
       setPolarChecked(true);
-    }
+    });
   }, []);
 
   // Fetch on mount
-  useEffect(() => {
-    fetchAndSync();
-  }, [fetchAndSync]);
+  useEffect(() => sync(), [sync]);
 
   // Stable identity: callers hold refetch in dependency arrays.
-  const refetch = useCallback(() => { void fetchAndSync(true); }, [fetchAndSync]);
+  const refetch = useCallback(() => {
+    setPolarLoading(true);
+    setNow(Date.now());
+    sync(true);
+  }, [sync]);
 
   // Refetch on window focus (user returns from checkout)
   useEffect(() => {
-    function onFocus() { fetchAndSync(true); }
-    window.addEventListener("focus", onFocus);
-    return () => window.removeEventListener("focus", onFocus);
-  }, [fetchAndSync]);
+    window.addEventListener("focus", refetch);
+    return () => window.removeEventListener("focus", refetch);
+  }, [refetch]);
 
   // Refetch on ?upgraded=true
   useEffect(() => {
     if (typeof window !== "undefined" && window.location.search.includes("upgraded=true")) {
-      const timer = setTimeout(() => fetchAndSync(true), 1500);
+      const timer = setTimeout(refetch, 1500);
       return () => clearTimeout(timer);
     }
-  }, [fetchAndSync]);
+  }, [refetch]);
 
   // Sync tier to PostHog user properties whenever it changes
   const prevTierRef = useRef<Tier | null>(null);
@@ -170,15 +169,7 @@ export function useTier(): TierInfo {
   const grantUntil = convexTier?.grantUntil ?? null;
   const grantSource = convexTier?.grantSource ?? null;
 
-  // Compute daysRemaining client-side only to avoid SSR hydration mismatch
-  const [daysRemaining, setDaysRemaining] = useState<number | null>(null);
-  useEffect(() => {
-    if (periodEnd) {
-      setDaysRemaining(Math.max(0, Math.ceil((periodEnd - Date.now()) / (1000 * 60 * 60 * 24))));
-    } else {
-      setDaysRemaining(null);
-    }
-  }, [periodEnd]);
+  const daysRemaining = periodEnd ? Math.max(0, Math.ceil((periodEnd - now) / (1000 * 60 * 60 * 24))) : null;
 
   return {
     tier,

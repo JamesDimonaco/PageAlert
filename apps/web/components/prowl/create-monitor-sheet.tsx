@@ -106,7 +106,6 @@ export function CreateMonitorSheet({
 
   // Timer
   const [elapsed, setElapsed] = useState(0);
-  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   // Guards the background-scan "Scan complete" toast so it fires once per scan
   const toastedRef = useRef(false);
 
@@ -135,16 +134,16 @@ export function CreateMonitorSheet({
   const scanInFlight =
     step === "scanning" && (isScanning || monitor?.status === "scanning");
 
+  const [timing, setTiming] = useState(scanInFlight);
+  if (scanInFlight !== timing) {
+    setTiming(scanInFlight);
+    if (scanInFlight) setElapsed(0);
+  }
+
   useEffect(() => {
-    if (scanInFlight) {
-      setElapsed(0);
-      timerRef.current = setInterval(() => setElapsed((e) => e + 1), 1000);
-    } else {
-      if (timerRef.current) clearInterval(timerRef.current);
-    }
-    return () => {
-      if (timerRef.current) clearInterval(timerRef.current);
-    };
+    if (!scanInFlight) return;
+    const timer = setInterval(() => setElapsed((e) => e + 1), 1000);
+    return () => clearInterval(timer);
   }, [scanInFlight]);
 
   const configuredChannels = useConfiguredChannels();
@@ -158,6 +157,7 @@ export function CreateMonitorSheet({
     if (open && !prevOpenRef.current && !activeMonitorId && !isScanning) {
       const draft = readMonitorDraft();
       if (draft) {
+        // eslint-disable-next-line react-hooks/set-state-in-effect -- once per open, from a draft in localStorage
         setName(draft.name);
         setUrl(draft.url);
         setPrompt(draft.prompt);
@@ -211,6 +211,7 @@ export function CreateMonitorSheet({
   // Pre-populate form when clone defaults are provided
   useEffect(() => {
     if (cloneDefaults && open) {
+      // eslint-disable-next-line react-hooks/set-state-in-effect -- once per clone, and it tells the parent it was used
       setName(cloneDefaults.name);
       setUrl(cloneDefaults.url);
       setPrompt(cloneDefaults.prompt);

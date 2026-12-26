@@ -104,11 +104,9 @@ function orderingStamp(sub: SubscriptionPayload): { subscriptionModifiedAt?: num
  * ctx as a webhook handler actually receives it.
  *
  * GenericCtx's union does not expose runMutation, but at runtime an HTTP route
- * handler's ctx is action-like and has it — hence the `as any` the Polar and
- * onboarding handlers below have used since the first one. Borrowing
- * ActionCtx's signature instead keeps the mutation reference and its arguments
- * type-checked, which on a money path is worth the one extra line. The
- * existing casts are left alone; converting them is not this change's job.
+ * handler's ctx is action-like and has it. Borrowing ActionCtx's signature
+ * rather than casting to `any` keeps the mutation reference and its arguments
+ * type-checked.
  */
 type WebhookCtx = GenericCtx<DataModel> & Pick<ActionCtx, "runMutation" | "runQuery">;
 
@@ -367,7 +365,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
                 return;
               }
 
-              await (ctx as any).runMutation(internal.tiers.grantPass, {
+              await (ctx as WebhookCtx).runMutation(internal.tiers.grantPass, {
                 userId,
                 tier: "sprint" as const,
                 days: SPRINT_DAYS,
@@ -436,11 +434,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
           // is flipped. See PROWL-038 Phase 4.
           after: async (user) => {
             try {
-              // (ctx as any).runMutation — see Polar webhook precedent at
-              // line 102 above. The GenericCtx union doesn't expose
-              // runMutation in the type, but at runtime in HTTP route
-              // handlers ctx is action-like and has it.
-              await (ctx as any).runMutation(internal.onboarding.queueWelcomeSequence, {
+              await (ctx as WebhookCtx).runMutation(internal.onboarding.queueWelcomeSequence, {
                 userId: user.id,
                 email: user.email,
               });

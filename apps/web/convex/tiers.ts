@@ -384,15 +384,14 @@ export const update = internalMutation({
         replacedGrant: !keepGrant && liveGrant && args.tier !== "free" ? existing.grantSource : undefined,
       }, { silent: args.silent });
     } else {
-      const doc: Record<string, unknown> = {
+      await ctx.db.insert("userTiers", {
         userId: args.userId,
         tier: args.tier,
+        polarCustomerId: args.polarCustomerId,
+        polarSubscriptionId: args.polarSubscriptionId,
+        subscriptionModifiedAt: args.subscriptionModifiedAt,
         updatedAt: Date.now(),
-      };
-      if (args.polarCustomerId != null) doc.polarCustomerId = args.polarCustomerId;
-      if (args.polarSubscriptionId != null) doc.polarSubscriptionId = args.polarSubscriptionId;
-      if (args.subscriptionModifiedAt != null) doc.subscriptionModifiedAt = args.subscriptionModifiedAt;
-      await ctx.db.insert("userTiers", doc as any);
+      });
       await restoreIfRaised(ctx, args.userId, "free", args.tier);
       await announce(ctx, args.userId, { before: "free", after: args.tier, keptGrant: false }, { silent: args.silent });
     }

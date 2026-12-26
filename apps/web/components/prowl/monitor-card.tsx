@@ -91,7 +91,7 @@ export function MonitorCard({ monitor, onTogglePause, onDelete, onRescan, onClon
               {pausePending(monitor, now) && <PausePendingBadge />}
               {newMatch && <NewMatchBadge />}
               {priceDrop && <PriceDropBadge drop={priceDrop} />}
-              {(monitor as any).muted && (
+              {monitor.muted && (
                 <Badge variant="outline" className="gap-1 bg-amber-500/10 text-warning border-amber-500/20">
                   <BellOff className="h-3 w-3" />
                   Muted
@@ -142,7 +142,7 @@ export function MonitorCard({ monitor, onTogglePause, onDelete, onRescan, onClon
                   Retrying ({monitor.retryCount}/3)
                 </span>
               )}
-              {!((monitor as any).muted) && (monitor as any).notificationChannels?.length === 0 && (
+              {!monitor.muted && monitor.notificationChannels?.length === 0 && (
                 <span className="flex items-center gap-1 text-warning">
                   <BellOff className="h-3 w-3" />
                   No alerts
@@ -179,7 +179,7 @@ export function MonitorCard({ monitor, onTogglePause, onDelete, onRescan, onClon
               </DropdownMenuItem>
               {onToggleMute && (
                 <DropdownMenuItem onClick={() => onToggleMute(monitor._id)}>
-                  {(monitor as any).muted ? (
+                  {monitor.muted ? (
                     <><Bell className="mr-2 h-4 w-4" /> Unmute</>
                   ) : (
                     <><BellOff className="mr-2 h-4 w-4" /> Mute</>

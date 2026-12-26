@@ -9,12 +9,15 @@
     "build": "turbo build",
     "build:production": "pnpm --filter @prowl/web exec convex deploy --cmd 'turbo build'",
     "lint": "turbo lint",
+    "typecheck": "turbo typecheck",
     "dev:web": "turbo dev --filter=@prowl/web",
     "dev:scraper": "turbo dev --filter=@prowl/scraper",
     "test": "turbo test"
   },
   "devDependencies": {
+    "eslint": "^9.39.5",
     "turbo": "^2.11.17",
-    "typescript": "^5.9.3"
+    "typescript": "^5.9.3",
+    "typescript-eslint": "^8.77.0"
   }
 }

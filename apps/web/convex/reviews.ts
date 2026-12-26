@@ -123,7 +123,7 @@ export const dismiss = mutation({
       .withIndex("by_userId", (q) => q.eq("userId", userId))
       .unique();
     if (record) {
-      await ctx.db.patch(record._id, { reviewDismissed: true } as any);
+      await ctx.db.patch(record._id, { reviewDismissed: true });
     } else {
       // A deleted account has no tier row to patch and must not get a new one.
       if (!(await isLiveAccount(ctx, userId))) return;
@@ -132,7 +132,7 @@ export const dismiss = mutation({
         tier: "free",
         reviewDismissed: true,
         updatedAt: Date.now(),
-      } as any);
+      });
     }
   },
 });
@@ -157,7 +157,7 @@ export const shouldPrompt = query({
       .query("userTiers")
       .withIndex("by_userId", (q) => q.eq("userId", userId))
       .unique();
-    if ((tier as any)?.reviewDismissed) return false;
+    if (tier?.reviewDismissed) return false;
 
     // Has 2+ non-anonymous monitors?
     const monitors = await ctx.db

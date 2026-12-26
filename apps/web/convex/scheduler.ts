@@ -807,9 +807,8 @@ export const runScheduledChecks = internalAction({
           strategyLabel = checkResult.strategy;
 
           // Log successful check — use monitor's last known item count when totalItems is unknown
-          const displayTotalItems = checkResult.totalItems != null
-            ? checkResult.totalItems
-            : (Array.isArray((monitor.schema as any)?.items) ? (monitor.schema as any).items.length : 0);
+          const knownItems = (monitor.schema as { items?: unknown } | undefined)?.items;
+          const displayTotalItems = checkResult.totalItems ?? (Array.isArray(knownItems) ? knownItems.length : 0);
           const strategy = `${strategyLabel}${useProxy ? "+proxy" : ""}`;
           await ctx.runMutation(internal.logs.createInternal, {
             userId: monitor.userId,

@@ -123,11 +123,7 @@ describe("capLogFields", () => {
   });
 
   it("keeps undefined optionals undefined rather than inventing them", () => {
-    const capped = capLogFields({ url: "u", prompt: "p" });
-    expect(capped.error).toBeUndefined();
-    expect(capped.rawResponse).toBeUndefined();
-    expect(capped.aiNotices).toBeUndefined();
-    expect(capped.matchConditions).toBeUndefined();
+    expect(capLogFields({ url: "u", prompt: "p" })).toEqual({ url: "u", prompt: "p" });
   });
 
   it("agrees with the budget the constants add up to", () => {
