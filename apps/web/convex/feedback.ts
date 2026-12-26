@@ -1,17 +1,21 @@
-import { v } from "convex/values";
-import { internalMutation, mutation, query } from "./_generated/server";
-import type { Doc } from "./_generated/dataModel";
+import { itemIdentity } from "@prowl/shared";
+import { v, type Infer } from "convex/values";
+import { internal } from "./_generated/api";
+import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
+import { badMatchReason } from "./schema";
 
 const verdictValidator = v.union(v.literal("good"), v.literal("bad"));
 
 /**
  * Record a verdict and act on it.
  *
- * A thumbs-down that only files a row teaches us something and does nothing
- * for the person who pressed it, so "bad" also blacklists the entry — the
- * same list the dismiss button writes to. "good" clears any blacklisting,
- * which is what undo means here.
+ * "Wrong item" also blacklists the entry — the same list the dismiss button
+ * writes to — so the person who said it never hears about it again. The other
+ * reasons do not: a right item that sold out should alert when it is back.
+ * "good" clears any blacklisting, which is what undo means here. A "bad" with
+ * no reason is the first press, before we have asked, and hides nothing.
  */
 async function record(
   ctx: MutationCtx,
@@ -20,8 +24,9 @@ async function record(
     itemKey: string;
     itemTitle: string;
     verdict: "good" | "bad";
+    reason?: Infer<typeof badMatchReason>;
     matchScore?: number;
-    source: "dashboard" | "telegram";
+    source: "dashboard" | "telegram" | "email";
   }
 ) {
   const { monitor, itemKey, verdict } = args;
@@ -32,6 +37,7 @@ async function record(
       q.eq("monitorId", monitor._id).eq("itemKey", itemKey)
     )
     .unique();
+  const reason = verdict === "bad" ? (args.reason ?? (existing?.verdict === "bad" ? existing.reason : undefined)) : undefined;
 
   const row = {
     userId: monitor.userId,
@@ -39,6 +45,7 @@ async function record(
     itemKey,
     itemTitle: args.itemTitle,
     verdict,
+    reason,
     matchScore: args.matchScore,
     prompt: monitor.prompt,
     source: args.source,
@@ -51,20 +58,23 @@ async function record(
     await ctx.db.insert("matchFeedback", row);
   }
 
+  await ctx.scheduler.runAfter(0, internal.analytics.capture, {
+    distinctId: monitor.userId,
+    event: "match_rated",
+    properties: { verdict, reason: reason ?? "", source: args.source, monitor_id: monitor._id },
+  });
+
+  if (verdict === "bad" && reason === undefined) return;
   const blacklist = monitor.blacklistedItems ?? [];
-  const shouldBlacklist = verdict === "bad";
-  const isBlacklisted = blacklist.includes(itemKey);
-  if (shouldBlacklist && !isBlacklisted) {
-    await ctx.db.patch(monitor._id, {
-      blacklistedItems: [...blacklist, itemKey],
-      updatedAt: Date.now(),
-    });
-  } else if (!shouldBlacklist && isBlacklisted) {
-    await ctx.db.patch(monitor._id, {
-      blacklistedItems: blacklist.filter((k) => k !== itemKey),
-      updatedAt: Date.now(),
-    });
-  }
+  const hide = reason === "wrong_item";
+  // The dismiss button hides items too. Only a "good", or taking back a "wrong
+  // item", may show one again.
+  if (!hide && verdict === "bad" && existing?.reason !== "wrong_item") return;
+  if (hide === blacklist.includes(itemKey)) return;
+  await ctx.db.patch(monitor._id, {
+    blacklistedItems: hide ? [...blacklist, itemKey] : blacklist.filter((k) => k !== itemKey),
+    updatedAt: Date.now(),
+  });
 }
 
 export const submit = mutation({
@@ -73,6 +83,7 @@ export const submit = mutation({
     itemKey: v.string(),
     itemTitle: v.string(),
     verdict: verdictValidator,
+    reason: v.optional(badMatchReason),
     matchScore: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
@@ -128,7 +139,7 @@ export const forMonitor = query({
       .withIndex("by_monitorId", (q) => q.eq("monitorId", args.monitorId))
       .collect();
 
-    return Object.fromEntries(rows.map((r) => [r.itemKey, r.verdict]));
+    return Object.fromEntries(rows.map((r) => [r.itemKey, { verdict: r.verdict, reason: r.reason }]));
   },
 });
 
@@ -146,6 +157,7 @@ export const submitFromTelegram = internalMutation({
     resultId: v.string(),
     index: v.number(),
     verdict: verdictValidator,
+    reason: v.optional(badMatchReason),
   },
   handler: async (ctx, args): Promise<{ ok: boolean; title?: string }> => {
     const setting = await ctx.db
@@ -170,12 +182,7 @@ export const submitFromTelegram = internalMutation({
     const item = (result.matches as Record<string, unknown>[])[args.index];
     if (!item) return { ok: false };
 
-    // Same shape as getItemKey in @prowl/shared, which is what the blacklist
-    // is keyed on — a different key here would file the verdict and still
-    // let the entry alert again.
-    const itemKey = item.url
-      ? String(item.url)
-      : `${String(item.title ?? "")}-${String(item.price ?? "")}`;
+    const itemKey = itemIdentity(item);
     if (!itemKey.trim() || itemKey === "-") return { ok: false };
 
     await record(ctx, {
@@ -183,10 +190,111 @@ export const submitFromTelegram = internalMutation({
       itemKey,
       itemTitle: String(item.title ?? itemKey),
       verdict: args.verdict,
+      reason: args.reason,
       matchScore: typeof item.matchScore === "number" ? item.matchScore : undefined,
       source: "telegram",
     });
 
     return { ok: true, title: String(item.title ?? itemKey) };
+  },
+});
+
+/** The vote filed for one item, if any. */
+const voteFor = (ctx: QueryCtx, monitorId: Id<"monitors">, itemKey: string) =>
+  ctx.db
+    .query("matchFeedback")
+    .withIndex("by_monitor_item", (q) => q.eq("monitorId", monitorId).eq("itemKey", itemKey))
+    .unique();
+
+const byRateToken = (ctx: QueryCtx, token: string) =>
+  ctx.db.query("sentAlerts").withIndex("by_rateToken", (q) => q.eq("rateToken", token)).unique();
+
+/** What the vote page shows. No sign-in: only the owner's email holds this token. */
+export const forAlert = query({
+  args: { token: v.string() },
+  handler: async (ctx, { token }) => {
+    const alert = await byRateToken(ctx, token);
+    const monitor = alert && (await ctx.db.get(alert.monitorId));
+    if (!alert || !monitor) return null;
+    const items = await Promise.all(
+      alert.items.map(async ({ key, title }) => {
+        const vote = await voteFor(ctx, monitor._id, key);
+        return { title, verdict: vote?.verdict, reason: vote?.reason };
+      })
+    );
+    return { monitorName: monitor.name, sentAt: alert.sentAt, items };
+  },
+});
+
+export const submitForAlert = mutation({
+  args: {
+    token: v.string(),
+    item: v.number(),
+    verdict: verdictValidator,
+    reason: v.optional(badMatchReason),
+  },
+  handler: async (ctx, { token, item, verdict, reason }) => {
+    const alert = await byRateToken(ctx, token);
+    const rated = alert?.items[item];
+    const monitor = alert && (await ctx.db.get(alert.monitorId));
+    if (!alert || !rated || !monitor) return;
+    await record(ctx, {
+      monitor,
+      itemKey: rated.key,
+      itemTitle: rated.title,
+      verdict,
+      reason,
+      matchScore: rated.matchScore,
+      source: "email",
+    });
+    // Someone who answers is still here, so the inactivity pause must see it.
+    await ctx.db.patch(alert._id, { clickedAt: Date.now(), clickedItem: item });
+  },
+});
+
+/** Opened alerts looked through for one still to ask about. */
+const ASK_LOOKBACK = 10;
+
+/**
+ * The match the user last opened from an alert and has not rated. The card
+ * decides if it was recent enough: a query's answer is cached, so it can't
+ * depend on the clock.
+ */
+export const toAsk = query({
+  args: {},
+  handler: async (ctx) => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    const opened = await ctx.db
+      .query("sentAlerts")
+      .withIndex("by_userId_clickedAt", (q) => q.eq("userId", identity.subject).gt("clickedAt", 0))
+      .order("desc")
+      .take(ASK_LOOKBACK);
+    for (const alert of opened) {
+      const item = alert.items[alert.clickedItem ?? (alert.items.length === 1 ? 0 : -1)];
+      if (alert.type !== "match" || alert.askDismissed || !item) continue;
+      const monitor = await ctx.db.get(alert.monitorId);
+      if (!monitor || (await voteFor(ctx, monitor._id, item.key))) continue;
+      return {
+        alertId: alert._id,
+        monitorId: monitor._id,
+        monitorName: monitor.name,
+        itemKey: item.key,
+        itemTitle: item.title,
+        matchScore: item.matchScore,
+        clickedAt: alert.clickedAt!,
+      };
+    }
+    return null;
+  },
+});
+
+export const dismissAsk = mutation({
+  args: { alertId: v.id("sentAlerts") },
+  handler: async (ctx, { alertId }) => {
+    const identity = await ctx.auth.getUserIdentity();
+    const alert = await ctx.db.get(alertId);
+    if (!identity || alert?.userId !== identity.subject) throw new Error("Alert not found");
+    await ctx.db.patch(alertId, { askDismissed: true });
   },
 });

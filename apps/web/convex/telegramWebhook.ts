@@ -3,9 +3,14 @@ import type { GenericActionCtx } from "convex/server";
 import type { DataModel } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { v } from "convex/values";
+import { BAD_MATCH_LABELS } from "./shared";
 
 const APP_URL = process.env.SITE_URL ?? "https://pagealert.io";
 const TIMEOUT = 5_000;
+
+/** Reasons as one letter each, to fit Telegram's 64 bytes of callback data. */
+const REASON_CODES = { i: "wrong_item", p: "wrong_price", s: "sold_out", o: "other" } as const;
+const isReasonCode = (code: string): code is keyof typeof REASON_CODES => Object.hasOwn(REASON_CODES, code);
 
 /**
  * Handles incoming Telegram Bot updates (webhook).
@@ -175,7 +180,7 @@ export const getMonitorsByChatId = internalQuery({
 
 
 /**
- * A 👍/👎 pressed on a match alert.
+ * A 👍/👎 pressed on a match alert, or a reason pressed after a 👎.
  *
  * Telegram allows 64 bytes of callback data, so the button carries only the
  * result row and the entry's position in it; the entry itself is read back
@@ -204,13 +209,16 @@ async function handleFeedbackCallback(
   };
 
   const parts = data.split(":");
-  if (parts[0] !== "fb" || parts.length !== 4 || !chatId?.id) {
+  const code = parts[4];
+  const badReason = code !== undefined && !isReasonCode(code);
+  if (parts[0] !== "fb" || parts.length < 4 || parts.length > 5 || badReason || !chatId?.id) {
     await answer("Sorry, that button has expired.");
     return new Response("OK", { status: 200 });
   }
 
   const verdict = parts[1] === "g" ? "good" : parts[1] === "b" ? "bad" : null;
   const index = Number(parts[3]);
+  const reason = code !== undefined ? REASON_CODES[code] : undefined;
   if (!verdict || !Number.isInteger(index) || index < 0) {
     await answer("Sorry, that button has expired.");
     return new Response("OK", { status: 200 });
@@ -221,12 +229,28 @@ async function handleFeedbackCallback(
     resultId: parts[2]!,
     index,
     verdict,
+    ...(reason ? { reason } : {}),
   });
 
   if (!result.ok) {
     await answer("Could not record that — open the monitor in PageAlert instead.");
-  } else if (verdict === "bad") {
+  } else if (reason === "wrong_item") {
     await answer("Thanks — hidden, and it won't alert you again.");
+  } else if (reason) {
+    await answer("Thanks — noted. We'll still tell you if it changes.");
+  } else if (verdict === "bad") {
+    await answer("Thanks. What was wrong?");
+    const button = (c: keyof typeof REASON_CODES) => ({ text: BAD_MATCH_LABELS[REASON_CODES[c]], callback_data: `${data}:${c}` });
+    await fetch(`https://api.telegram.org/bot${token}/sendMessage`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        chat_id: chatId.id,
+        text: `What was wrong with "${result.title}"?`,
+        reply_markup: { inline_keyboard: [[button("i"), button("p")], [button("s"), button("o")]] },
+      }),
+      signal: AbortSignal.timeout(TIMEOUT),
+    }).catch((e) => console.error("[telegram-webhook] could not ask why:", e));
   } else {
     await answer("Thanks — noted as a good match.");
   }

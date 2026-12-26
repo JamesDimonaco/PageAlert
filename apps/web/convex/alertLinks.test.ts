@@ -118,6 +118,15 @@ test("each match in the email and the Telegram alert opens its own page", async 
     expect(to("telegram.org")[0]).toContain(`/go/${alert.token}?via=telegram&item=${i}`);
     expect(await t.query(api.alertLinks.destination, { token: alert.token, item: i })).toBe(alert.items[i]!.url);
   }
+  // The token is in the fragment, so it stays out of request logs, and is not
+  // the one in the shop links that other channels carry.
+  expect(alert.rateToken).toMatch(/^[0-9a-f]{32,}$/);
+  expect(alert.rateToken).not.toBe(alert.token);
+  expect([...to("telegram.org"), ...to("discord.com")].join()).not.toContain(alert.rateToken);
+  expect(emails()[0]!.html).toContain(`/rate#${alert.rateToken}.good`);
+  expect(emails()[0]!.html).toContain(`/rate#${alert.rateToken}.bad`);
+  expect(emails()[0]!.text).toContain(`/rate#${alert.rateToken}`);
+  expect(alert.items.map((i) => i.matchScore)).toEqual([95, 95]);
   // Named, not linked: a link that shows one domain and opens another reads as phishing.
   expect(emails()[0]!.html).toContain("on shop.test.");
 });
@@ -219,8 +228,30 @@ test("an owner who never clicked is still paused", async () => {
   expect(await pause(t, userId, monitorId)).toBe(1);
 });
 
+// The first scan's email names no items, so there is nothing to vote on.
+test("an email that names no match does not ask if it was good", async () => {
+  const { t, userId } = await setup();
+  await firstScan(t, await addMonitor(t, userId));
+  expect(emails()[0]!.html).not.toContain("/rate");
+});
+
 test("deleting a monitor deletes the alerts it sent", async () => {
   const { t, userId, monitorId } = await alerted();
   await t.withIdentity({ subject: userId }).mutation(api.monitors.remove, { id: monitorId });
   expect(await t.run((ctx) => ctx.db.query("sentAlerts").collect())).toEqual([]);
+});
+
+// Someone who answers first and then buys is the click we most want to see.
+test("a vote does not hide a later click from the counts", async () => {
+  const { t, monitorId } = await alerted();
+  await t.run(async (ctx) => {
+    const alert = (await ctx.db.query("sentAlerts").first())!;
+    await ctx.db.patch(alert._id, { items: [{ key: "a", title: "A" }] });
+  });
+  const { token, rateToken } = await storedAlert(t);
+  vi.setSystemTime(NOW + 5 * 60_000);
+  await t.mutation(api.feedback.submitForAlert, { token: rateToken!, item: 0, verdict: "good" });
+  await t.mutation(api.alertLinks.recordClick, { token, via: "email" });
+  await t.mutation(api.alertLinks.recordClick, { token, via: "email" });
+  expect(await clicked(t)).toMatchObject([{ channel: "email", monitor_id: monitorId }]);
 });

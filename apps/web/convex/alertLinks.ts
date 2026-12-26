@@ -24,6 +24,11 @@ export function alertLink(token: string, via: LinkChannel, item?: number): strin
   return `${APP_URL}/go/${token}?via=${via}${item === undefined ? "" : `&item=${item}`}`;
 }
 
+/** The token is in the fragment, which browsers never send: see resumeUrl in emails.ts. */
+export function rateLink(rateToken: string, verdict: "good" | "bad"): string {
+  return `${APP_URL}/rate#${rateToken}.${verdict}`;
+}
+
 const byToken = (ctx: QueryCtx, token: string) =>
   ctx.db.query("sentAlerts").withIndex("by_token", (q) => q.eq("token", token)).unique();
 
@@ -38,7 +43,7 @@ export async function lastClickAt(ctx: QueryCtx, userId: string): Promise<number
 }
 
 export const store = internalMutation({
-  args: { token: v.string(), monitorId: v.id("monitors"), type: alertType, items: v.array(alertItem) },
+  args: { token: v.string(), rateToken: v.string(), monitorId: v.id("monitors"), type: alertType, items: v.array(alertItem) },
   handler: async (ctx, args) => {
     const monitor = await ctx.db.get(args.monitorId);
     if (!monitor) throw new Error("Monitor deleted");
@@ -68,8 +73,9 @@ export const recordClick = mutation({
     await ctx.db.patch(alert._id, {
       clickedAt: now,
       clickedItem: item !== undefined && alert.items[item] ? item : undefined,
+      clickCounted: true,
     });
-    if (alert.clickedAt !== undefined) return;
+    if (alert.clickCounted) return;
     await ctx.scheduler.runAfter(0, internal.analytics.capture, {
       distinctId: alert.userId,
       event: "alert_clicked",

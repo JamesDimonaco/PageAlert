@@ -2,14 +2,21 @@ import { itemIdentity } from "@prowl/shared";
 import type { ActionCtx } from "./_generated/server";
 import type { Doc } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { alertLink, type LinkChannel } from "./alertLinks";
+import { alertLink, rateLink, type LinkChannel } from "./alertLinks";
 import { mintToken, webUrl } from "./shared";
 
 /** Items an alert names and links. The email lists the most. */
 const MAX_ALERT_ITEMS = 5;
 
-/** The link to the page, or to one item. Undefined where that item has no link. */
-export type AlertLinks = { page: string; item: (index: number) => string | undefined };
+/**
+ * The link to the page, or to one item. Undefined where that item has no link.
+ * `rate` asks if the match was good. Email only: anyone in a channel could vote.
+ */
+export type AlertLinks = {
+  page: string;
+  item: (index: number) => string | undefined;
+  rate?: { good: string; bad: string };
+};
 
 /**
  * Which channels an alert goes out on. No list means every channel, except
@@ -51,21 +58,24 @@ export type AlertMessages = {
 async function storeAlert(ctx: ActionCtx, monitor: Doc<"monitors">, alert: AlertMessages) {
   const items = (alert.items ?? []).slice(0, MAX_ALERT_ITEMS).map((i) => {
     const url = webUrl(i.url);
-    return { key: itemIdentity(i), title: String(i.title ?? i.name ?? "Item"), ...(url ? { url } : {}) };
+    return { key: itemIdentity(i), title: String(i.title ?? i.name ?? "Item"), ...(url ? { url } : {}), ...(typeof i.matchScore === "number" ? { matchScore: i.matchScore } : {}) };
   });
-  let token: string | null = null;
+  let tokens: { token: string; rateToken: string } | null = null;
   try {
-    const minted = mintToken();
-    await ctx.runMutation(internal.alertLinks.store, { token: minted, monitorId: monitor._id, type: alert.type, items });
-    token = minted;
+    const minted = { token: mintToken(), rateToken: mintToken() };
+    await ctx.runMutation(internal.alertLinks.store, { ...minted, monitorId: monitor._id, type: alert.type, items });
+    tokens = minted;
   } catch (e) {
     console.error(`[alerts] could not store the alert for ${monitor._id}:`, e instanceof Error ? e.message : e);
   }
   return (via: LinkChannel): AlertLinks => ({
-    page: token ? alertLink(token, via) : monitor.url,
+    page: tokens ? alertLink(tokens.token, via) : monitor.url,
+    ...(tokens && via === "email" && items.length > 0
+      ? { rate: { good: rateLink(tokens.rateToken, "good"), bad: rateLink(tokens.rateToken, "bad") } }
+      : {}),
     item: (index) => {
       const url = items[index]?.url;
-      return url && token ? alertLink(token, via, index) : url;
+      return url && tokens ? alertLink(tokens.token, via, index) : url;
     },
   });
 }
