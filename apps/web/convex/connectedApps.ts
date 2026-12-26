@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { components, internal } from "./_generated/api";
+import { claimUse } from "./admin";
 import { hashOAuthToken } from "./betterAuth/auth";
 
 /**
@@ -90,6 +91,19 @@ export const pruneExpiredTokens = internalMutation({
     }
     if (!finished) await ctx.scheduler.runAfter(0, internal.connectedApps.pruneExpiredTokens, {});
   },
+});
+
+/**
+ * App registrations allowed in a clock hour, across everyone. Registering
+ * needs no sign-in and each one is a row, so something has to bound it. Not
+ * counted per address: Claude and ChatGPT register from shared servers.
+ */
+const REGISTRATIONS_PER_HOUR = 500;
+
+/** Called by the auth hook on /oauth2/register. */
+export const claimRegistration = internalMutation({
+  args: {},
+  handler: (ctx) => claimUse(ctx, "oauthRegister:", REGISTRATIONS_PER_HOUR, 60 * 60_000),
 });
 
 export const listMine = query({

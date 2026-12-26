@@ -2,7 +2,7 @@ import { ConvexError, getDocumentSize, v, type Value } from "convex/values";
 import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { components, internal } from "./_generated/api";
 import { DAY_MS } from "@prowl/shared";
-import { feedbackSlotKey, previewUserPrefix } from "./shared";
+import { feedbackSlotKey, mcpCallPrefix, previewUserPrefix } from "./shared";
 import { deleteOAuthRows } from "./connectedApps";
 import type { Id, TableNames } from "./_generated/dataModel";
 
@@ -133,12 +133,14 @@ export async function deleteAllUserData(
     .withIndex("by_name", (q) => q.eq("name", feedbackSlotKey(userId)))
     .unique();
   if (feedbackSlot) await ctx.db.delete(feedbackSlot._id);
-  // At most today's and one stale row: claimPreviewProxy sweeps older days.
-  const previewCounters = await ctx.db
-    .query("counters")
-    .withIndex("by_name", (q) => q.gte("name", previewUserPrefix(userId)).lt("name", `${previewUserPrefix(userId)}\uffff`))
-    .take(10);
-  for (const row of previewCounters) await ctx.db.delete(row._id);
+  // At most one or two rows each: the next window's first claim sweeps the last one's.
+  for (const prefix of [previewUserPrefix(userId), mcpCallPrefix(userId)]) {
+    const rows = await ctx.db
+      .query("counters")
+      .withIndex("by_name", (q) => q.gte("name", prefix).lt("name", `${prefix}\uffff`))
+      .take(10);
+    for (const row of rows) await ctx.db.delete(row._id);
+  }
 
   // Read before the sweep deletes the row. Queued in this transaction, so the
   // account cannot go without its subscription's revoke going with it. A user

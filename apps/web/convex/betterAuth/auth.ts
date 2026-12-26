@@ -448,10 +448,15 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
     },
     plugins,
     hooks: {
-      // A checkout's options are the ones set above. A request only picks the plan.
-      before: createAuthMiddleware(async (ctx) => {
-        if (ctx.path !== "/checkout") return;
-        if (!ctx.body?.slug || Object.keys(ctx.body).some((key) => key !== "slug")) {
+      before: createAuthMiddleware(async (request) => {
+        // The plugin's own limits count in memory, which Convex does not keep between requests.
+        if (request.path === "/oauth2/register") {
+          if (await (ctx as WebhookCtx).runMutation(internal.connectedApps.claimRegistration, {})) return;
+          throw new APIError("TOO_MANY_REQUESTS", { message: "Too many apps are connecting right now. Try again in an hour." });
+        }
+        // A checkout's options are the ones set above. A request only picks the plan.
+        if (request.path !== "/checkout") return;
+        if (!request.body?.slug || Object.keys(request.body).some((key) => key !== "slug")) {
           throw new APIError("BAD_REQUEST", { message: "A checkout takes only a plan" });
         }
       }),

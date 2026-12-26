@@ -69,6 +69,25 @@ export async function claimSlot(ctx: MutationCtx, key: string, minIntervalMs: nu
   return true;
 }
 
+/**
+ * Counts one use against a limit per clock window. True when it is allowed.
+ * The prefix names what is counted, and starts every counters row it writes.
+ */
+export async function claimUse(ctx: MutationCtx, prefix: string, limit: number, windowMs: number): Promise<boolean> {
+  const name = `${prefix}${Math.floor(Date.now() / windowMs)}`;
+  const row = await ctx.db.query("counters").withIndex("by_name", (q) => q.eq("name", name)).unique();
+  if (row) {
+    if (row.value >= limit) return false;
+    await ctx.db.patch(row._id, { value: row.value + 1 });
+    return true;
+  }
+  await ctx.db.insert("counters", { name, value: 1 });
+  // Earlier windows are never read again, and their names sort before this one.
+  const stale = await ctx.db.query("counters").withIndex("by_name", (q) => q.gte("name", prefix).lt("name", name)).take(10);
+  for (const old of stale) await ctx.db.delete(old._id);
+  return true;
+}
+
 export const claimAlertSlot = internalMutation({
   args: { key: v.string(), minIntervalMs: v.number() },
   handler: (ctx, { key, minIntervalMs }) => claimSlot(ctx, key, minIntervalMs),

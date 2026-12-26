@@ -576,6 +576,13 @@ async function handler(request: Request): Promise<Response> {
     );
   }
 
+  if (owner.limited) {
+    return Response.json(
+      { error: "Too many calls to PageAlert. Wait a minute, then carry on." },
+      { status: 429, headers: { "Retry-After": "60" } }
+    );
+  }
+
   const response = await createMcpHandler((server) => registerTools(server, convex, apiKey, owner.userId), {
     serverInfo: { name: "pagealert", version: "1.0.0" },
     onEvent: (event) => {

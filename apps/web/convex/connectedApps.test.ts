@@ -5,13 +5,14 @@ import schema from "./schema";
 import { api, components, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
 import { hashOAuthToken, withRevocableRefreshTokens } from "./betterAuth/auth";
-import { deleteAuthIdentity } from "./account";
+import { deleteAllUserData, deleteAuthIdentity } from "./account";
 
 const modules = import.meta.glob("./**/*.*s");
 const betterAuthModules = import.meta.glob("./betterAuth/**/*.*s");
 
 const NOW = 1_700_000_000_000;
-const HOUR = 60 * 60 * 1000;
+const MINUTE = 60_000;
+const HOUR = 60 * MINUTE;
 
 beforeEach(() => {
   vi.useFakeTimers();
@@ -133,7 +134,7 @@ test("the route's gate accepts a live token and names its user", async () => {
   const ann = await seedUser(t, "ann@example.com");
   await seedClient(t, "claude", "Claude");
   await connect(t, ann.userId, "claude", "ann-token");
-  expect(await t.mutation(api.apiKeys.verify, { key: "ann-token" })).toEqual({ userId: ann.userId });
+  expect(await t.mutation(api.apiKeys.verify, { key: "ann-token" })).toMatchObject({ userId: ann.userId });
   expect(await t.mutation(api.apiKeys.verify, { key: "not-a-token" })).toBeNull();
 });
 
@@ -322,7 +323,7 @@ test("the daily prune deletes expired tokens and keeps live ones", async () => {
 
   await t.mutation(internal.connectedApps.pruneExpiredTokens, {});
   expect(await rowsLeft(t, "oauthAccessToken", ann.userId)).toBe(1);
-  expect(await t.mutation(api.apiKeys.verify, { key: "live" })).toEqual({ userId: ann.userId });
+  expect(await t.mutation(api.apiKeys.verify, { key: "live" })).toMatchObject({ userId: ann.userId });
   // Their refresh tokens still have 30 days, and deleting one would cut the app off.
   expect(await countRefreshTokens(t)).toBe(203);
 
@@ -331,4 +332,76 @@ test("the daily prune deletes expired tokens and keeps live ones", async () => {
   expect(await countRefreshTokens(t)).toBe(0);
   // The approval is what lists the app in Settings, so it stays.
   expect(await ann.asUser.query(api.connectedApps.listMine, {})).not.toEqual([]);
+});
+
+// Connecting an app must not be a way round the plan the user is on.
+test("an app's token is held to the plan's interval, creation and scan limits", async () => {
+  const t = setup();
+  const ann = await seedUser(t, "ann@example.com");
+  await seedClient(t, "claude", "Claude");
+  await connect(t, ann.userId, "claude", "ann-token");
+  const create = () => t.mutation(api.mcp.createMonitor, { apiKey: "ann-token", ...MONITOR, checkInterval: "5m" });
+  const refusal = (promise: Promise<unknown>) => promise.then(() => null, (e: { data?: unknown }) => e.data);
+
+  const id = await create();
+  await t.mutation(api.mcp.updateMonitor, { apiKey: "ann-token", monitorId: id, checkInterval: "5m" }).catch(() => {});
+  expect((await t.run((ctx) => ctx.db.get(id)))!.checkInterval).toBe("6h");
+
+  await create();
+  await create();
+  expect(await refusal(create())).toMatchObject({ code: "limit_reached", message: expect.stringMatching(/^Creation limit reached/) });
+
+  // Six hours on, the creation window is clear and the plan's three monitors are what stop it.
+  vi.setSystemTime(NOW + 6 * HOUR);
+  await t.mutation(components.betterAuth.adapter.create, {
+    input: {
+      model: "oauthAccessToken",
+      data: { token: await hashOAuthToken("later"), clientId: "claude", userId: ann.userId, scopes: [], expiresAt: NOW + 7 * HOUR },
+    },
+  });
+  expect(await refusal(t.mutation(api.mcp.createMonitor, { apiKey: "later", ...MONITOR }))).toMatchObject({
+    code: "limit_reached",
+    message: expect.stringContaining("allows 3 monitors"),
+  });
+
+  await t.run(async (ctx) => {
+    const row = await ctx.db.query("userTiers").withIndex("by_userId", (q) => q.eq("userId", ann.userId)).unique();
+    await ctx.db.patch(row!._id, { dailyScans: 10, dailyScansDate: new Date().toISOString().slice(0, 10) });
+  });
+  expect(await refusal(t.mutation(api.mcp.consumeScan, { apiKey: "later" }))).toMatchObject({
+    code: "limit_reached",
+    message: expect.stringContaining("all 10 of today's scans"),
+  });
+});
+
+test("an account gets 300 calls a minute, across its keys and apps", async () => {
+  const t = setup();
+  vi.setSystemTime(Math.ceil(NOW / MINUTE) * MINUTE);
+  const ann = await seedUser(t, "ann@example.com");
+  const bob = await seedUser(t, "bob@example.com");
+  await seedClient(t, "claude", "Claude");
+  await connect(t, ann.userId, "claude", "ann-token");
+  await connect(t, bob.userId, "claude", "bob-token");
+  const { key } = await ann.asUser.mutation(api.apiKeys.create, { name: "Script" });
+  const verify = (credential: string) => t.mutation(api.apiKeys.verify, { key: credential });
+
+  for (let i = 0; i < 150; i++) {
+    expect(await verify("ann-token")).toEqual({ userId: ann.userId, limited: false });
+    expect(await verify(key)).toEqual({ userId: ann.userId, limited: false });
+  }
+  expect(await verify("ann-token")).toEqual({ userId: ann.userId, limited: true });
+  expect(await verify(key)).toEqual({ userId: ann.userId, limited: true });
+  // One busy agent must not slow anyone else.
+  expect(await verify("bob-token")).toEqual({ userId: bob.userId, limited: false });
+
+  vi.setSystemTime(Date.now() + MINUTE - 1);
+  expect(await verify("ann-token")).toMatchObject({ limited: true });
+  vi.setSystemTime(Date.now() + 1);
+  expect(await verify("ann-token")).toMatchObject({ limited: false });
+
+  // One row per account, not one per minute, and none once the account is gone.
+  const rows = () => t.run(async (ctx) => (await ctx.db.query("counters").collect()).filter((c) => c.name.includes(ann.userId)));
+  expect(await rows()).toHaveLength(1);
+  await t.run((ctx) => deleteAllUserData(ctx, ann.userId, "ann@example.com"));
+  expect(await rows()).toEqual([]);
 });

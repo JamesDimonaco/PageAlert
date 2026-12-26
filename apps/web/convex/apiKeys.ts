@@ -2,13 +2,21 @@ import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { apiKeyHint, formatApiKey, hashApiKey, looksLikeApiKey } from "@prowl/shared";
 import { isBanned, requireLiveAccount } from "./account";
+import { claimUse } from "./admin";
 import { findTokenOwner } from "./connectedApps";
+import { mcpCallPrefix } from "./shared";
 
 const MAX_NAME_LENGTH = 100;
 /** Every key has to fit on the Settings page, since that is the only place to revoke one. */
 const MAX_KEYS_PER_USER = 20;
 /** lastUsedAt is for "is this key still in use?", so hourly is plenty and saves a write per call. */
 const LAST_USED_RESOLUTION_MS = 60 * 60 * 1000;
+/**
+ * MCP calls one account may make in a clock minute, across all its keys and
+ * apps. It stops a looping agent, not a busy one: what costs money (monitors,
+ * scans, searches) has the plan's own limits.
+ */
+const CALLS_PER_MINUTE = 300;
 
 export type KeyOwner = { userId: string; userEmail: string | undefined };
 
@@ -109,15 +117,20 @@ export const listMine = query({
 });
 
 /**
- * Checks a credential for the MCP route before it runs any tool, and records
- * that a key was used. Null for anything that is not a live key or token.
+ * Checks a credential for the MCP route before it runs any tool, counts the
+ * call, and records that a key was used. Null for anything that is not a live
+ * key or token. `limited` means the account is out of calls for this minute.
  */
 export const verify = mutation({
   args: { key: v.string() },
-  handler: async (ctx, { key }) => {
+  handler: async (ctx, { key }): Promise<{ userId: string; limited: boolean } | null> => {
+    const admit = async (userId: string) => ({
+      userId,
+      limited: !(await claimUse(ctx, mcpCallPrefix(userId), CALLS_PER_MINUTE, 60_000)),
+    });
     if (!looksLikeApiKey(key)) {
       const owner = await findOwner(ctx, key);
-      return owner && { userId: owner.userId };
+      return owner && admit(owner.userId);
     }
     const row = await findKey(ctx, key);
     if (!row) return null;
@@ -125,6 +138,6 @@ export const verify = mutation({
     if (row.lastUsedAt === undefined || now - row.lastUsedAt >= LAST_USED_RESOLUTION_MS) {
       await ctx.db.patch(row._id, { lastUsedAt: now });
     }
-    return { userId: row.userId };
+    return admit(row.userId);
   },
 });
