@@ -1,5 +1,5 @@
 import { expect, test } from "vitest";
-import { describeReturn } from "./oauth-return";
+import { connectLinkExpired, describeReturn } from "./oauth-return";
 
 // An app picks its own name, so this line is all that tells a user who is really asking.
 test.each([
@@ -16,4 +16,12 @@ test.each([
   [null, "an unknown address"],
 ])("%s returns to %s", (uri, shown) => {
   expect(describeReturn(uri)).toBe(shown);
+});
+
+// The server refuses even a right password once the link is too old, so the page has to say why.
+test("a connect link expires just after its own deadline, as it does on the server", () => {
+  const link = (query: string) => new URLSearchParams(query);
+  expect(connectLinkExpired(link("exp=1000"), 1_000_000)).toBe(false);
+  expect(connectLinkExpired(link("exp=1000"), 1_000_001)).toBe(true);
+  expect(connectLinkExpired(link("next=/dashboard"), 1_000_001)).toBe(false);
 });

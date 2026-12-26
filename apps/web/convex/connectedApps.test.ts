@@ -256,6 +256,19 @@ test("lists the caller's connected apps by name, and nobody else's", async () =>
   expect(await t.query(api.connectedApps.listMine, {})).toEqual([]);
 });
 
+test("the newest connections are listed when there are too many to show", async () => {
+  const t = setup();
+  const ann = await seedUser(t, "ann@example.com");
+  for (let i = 0; i <= 50; i++) {
+    vi.setSystemTime(NOW + i);
+    await connect(t, ann.userId, `app-${i}`, `token-${i}`);
+  }
+  // This card is the only place to cut an app off, so the one just approved must be on it.
+  const listed = (await ann.asUser.query(api.connectedApps.listMine, {})).map((a) => a.clientId);
+  expect(listed).toHaveLength(50);
+  expect(listed[0]).toBe("app-50");
+});
+
 test("a banned user's token is refused", async () => {
   const t = setup();
   const ann = await seedUser(t, "ann@example.com");

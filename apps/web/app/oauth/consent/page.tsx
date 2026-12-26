@@ -15,6 +15,7 @@ export default function ConsentPage() {
   const { data: session } = authClient.useSession();
   const [appName, setAppName] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<"approve" | "deny" | null>(null);
+  const [answered, setAnswered] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -35,11 +36,17 @@ export default function ConsentPage() {
     // Better Auth knows which request is being answered. On success the auth
     // client sends the browser on by itself. Do not redirect here as well: the
     // app would get its one-use code twice, and the second time fails.
-    const { data, error: refused } = await authClient.oauth2.consent({ accept });
-    if (refused || !data?.url) {
-      setDeciding(null);
+    try {
+      const { data, error: refused } = await authClient.oauth2.consent({ accept });
+      if (!refused && data?.url) {
+        setAnswered(true);
+        return;
+      }
       setError("That didn't go through. Go back to your AI app and start the connection again.");
+    } catch {
+      setError("We couldn't reach the server. Check your connection and try again.");
     }
+    setDeciding(null);
   }
 
   const name = appName ?? "An AI app";
@@ -79,16 +86,23 @@ export default function ConsentPage() {
                 {error}
               </p>
             )}
-            <div className="grid grid-cols-2 gap-3">
-              <Button variant="outline" onClick={() => decide(false)} disabled={deciding !== null}>
-                {deciding === "deny" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Deny
-              </Button>
-              <Button onClick={() => decide(true)} disabled={deciding !== null}>
-                {deciding === "approve" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                Approve
-              </Button>
-            </div>
+            {/* A link like cursor:// opens the app and leaves this page where it is. */}
+            {answered ? (
+              <p role="status" className="text-center text-sm font-medium">
+                {deciding === "approve" ? "Approved." : "Denied."} You can go back to your app.
+              </p>
+            ) : (
+              <div className="grid grid-cols-2 gap-3">
+                <Button variant="outline" onClick={() => decide(false)} disabled={deciding !== null}>
+                  {deciding === "deny" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Deny
+                </Button>
+                <Button onClick={() => decide(true)} disabled={deciding !== null}>
+                  {deciding === "approve" && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Approve
+                </Button>
+              </div>
+            )}
             <p className="text-center text-xs text-muted-foreground">
               You can disconnect it any time in Settings → Connect AI.
             </p>

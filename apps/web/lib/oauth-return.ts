@@ -12,3 +12,11 @@ export function describeReturn(redirectUri: string | null): string {
   }
   return `an app on this device (${redirectUri})`;
 }
+
+/**
+ * Better Auth gives a connect link 10 minutes, then refuses every sign-in from
+ * that page, even with the right password.
+ */
+export function connectLinkExpired(params: URLSearchParams, now: number): boolean {
+  return params.has("exp") && Number(params.get("exp")) * 1000 < now;
+}

@@ -9,7 +9,7 @@ import { hashOAuthToken } from "./betterAuth/auth";
  * them to check a call's token and to let a user see and cut a connection.
  */
 
-/** Every connection has to fit in the Connect AI card, the only place to remove one. */
+/** Newest first, so past this many the oldest connections drop off the Connect AI card. */
 const MAX_LISTED = 50;
 
 /**
@@ -100,6 +100,7 @@ export const listMine = query({
     const { page } = (await ctx.runQuery(components.betterAuth.adapter.findMany, {
       model: "oauthConsent",
       where: [{ field: "userId", operator: "eq", value: identity.subject }],
+      sortBy: { field: "createdAt", direction: "desc" },
       paginationOpts: { numItems: MAX_LISTED, cursor: null },
     })) as { page: { clientId: string; createdAt?: number | null }[] };
     return Promise.all(

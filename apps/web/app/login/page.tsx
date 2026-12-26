@@ -11,10 +11,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { toast } from "sonner";
+import { connectLinkExpired } from "@/lib/oauth-return";
 import { trackSignUp, trackSignIn, SIGNED_UP_PARAM } from "@/lib/posthog";
 
 /** Better Auth's default minimum, which convex/betterAuth/auth.ts does not change. */
 const MIN_PASSWORD = 8;
+
+const EXPIRED_LINK = "This sign-in link has expired. Go back to your AI app and connect again.";
 
 /**
  * Only honour `?next=` values that point to a same-origin path. Refuse
@@ -47,6 +50,10 @@ export default function LoginPage() {
     e.preventDefault();
     setFormError(null);
     setRefused(false);
+    if (connectingApp && connectLinkExpired(searchParams, Date.now())) {
+      setFormError(EXPIRED_LINK);
+      return;
+    }
     setLoading(true);
 
     try {
@@ -84,17 +91,25 @@ export default function LoginPage() {
   }
 
   async function handleOAuth(provider: "google" | "github") {
+    if (connectingApp && connectLinkExpired(searchParams, Date.now())) {
+      setFormError(EXPIRED_LINK);
+      return;
+    }
     setLoading(true);
     try {
       // Better Auth sends only brand-new accounts to newUserCallbackURL, so the
       // marker never reaches a returning user. PostHogProvider reads it.
       const newUserUrl = new URL(nextUrl, window.location.origin);
       newUserUrl.searchParams.set(SIGNED_UP_PARAM, provider);
-      await authClient.signIn.social({
+      const { error } = await authClient.signIn.social({
         provider,
         callbackURL: nextUrl,
         newUserCallbackURL: `${newUserUrl.pathname}${newUserUrl.search}${newUserUrl.hash}`,
       });
+      if (error) {
+        toast.error(`Failed to sign in with ${provider}`);
+        setLoading(false);
+      }
     } catch {
       toast.error(`Failed to sign in with ${provider}`);
       setLoading(false);
