@@ -65,7 +65,20 @@ export const alertType = v.union(v.literal("match"), v.literal("stock"), v.liter
  * An item named in an alert. `key` is its identity (itemIdentity in
  * @prowl/shared). `url` is left out where the page gave no usable link.
  */
-export const alertItem = v.object({ key: v.string(), title: v.string(), url: v.optional(v.string()) });
+export const alertItem = v.object({
+  key: v.string(),
+  title: v.string(),
+  url: v.optional(v.string()),
+  matchScore: v.optional(v.number()),
+});
+
+/** Why a match was bad. Only "wrong_item" hides it: the others can come right. */
+export const badMatchReason = v.union(
+  v.literal("wrong_item"),
+  v.literal("wrong_price"),
+  v.literal("sold_out"),
+  v.literal("other")
+);
 
 export default defineSchema({
   monitors: defineTable({
@@ -408,6 +421,8 @@ export default defineSchema({
     /** The newest click, and the item it opened if it was on one. */
     clickedAt: v.optional(v.number()),
     clickedItem: v.optional(v.number()),
+    /** The owner closed the "good match?" card about this alert. */
+    askDismissed: v.optional(v.boolean()),
   })
     .index("by_token", ["token"])
     .index("by_monitorId", ["monitorId"])
@@ -424,11 +439,13 @@ export default defineSchema({
     itemKey: v.string(),
     itemTitle: v.string(),
     verdict: v.union(v.literal("good"), v.literal("bad")),
+    /** Absent on a "good", and on a "bad" from someone who did not say why. */
+    reason: v.optional(badMatchReason),
     /** What the judge said at alert time. Absent on entries that were never scored. */
     matchScore: v.optional(v.number()),
     /** The monitor's prompt when the alert fired — it can be edited afterwards. */
     prompt: v.string(),
-    source: v.union(v.literal("dashboard"), v.literal("telegram")),
+    source: v.union(v.literal("dashboard"), v.literal("telegram"), v.literal("email")),
     createdAt: v.number(),
   })
     .index("by_monitorId", ["monitorId"])

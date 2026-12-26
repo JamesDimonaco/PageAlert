@@ -118,6 +118,11 @@ test("each match in the email and the Telegram alert opens its own page", async 
     expect(to("telegram.org")[0]).toContain(`/go/${alert.token}?via=telegram&item=${i}`);
     expect(await t.query(api.alertLinks.destination, { token: alert.token, item: i })).toBe(alert.items[i]!.url);
   }
+  // The token is in the fragment, so it stays out of request logs.
+  expect(emails()[0]!.html).toContain(`/rate#${alert.token}.good`);
+  expect(emails()[0]!.html).toContain(`/rate#${alert.token}.bad`);
+  expect(emails()[0]!.text).toContain(`/rate#${alert.token}`);
+  expect(alert.items.map((i) => i.matchScore)).toEqual([95, 95]);
   // Named, not linked: a link that shows one domain and opens another reads as phishing.
   expect(emails()[0]!.html).toContain("on shop.test.");
 });
@@ -217,6 +222,13 @@ test("an owner who never clicked is still paused", async () => {
   const { t, userId, monitorId } = await alerted();
   expect((await t.query(internal.inactivity.ownerFacts, { userIds: [userId] }))[0]!.lastClickAt).toBeNull();
   expect(await pause(t, userId, monitorId)).toBe(1);
+});
+
+// The first scan's email names no items, so there is nothing to vote on.
+test("an email that names no match does not ask if it was good", async () => {
+  const { t, userId } = await setup();
+  await firstScan(t, await addMonitor(t, userId));
+  expect(emails()[0]!.html).not.toContain("/rate");
 });
 
 test("deleting a monitor deletes the alerts it sent", async () => {

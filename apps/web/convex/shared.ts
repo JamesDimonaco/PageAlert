@@ -388,6 +388,14 @@ export function displayHost(url: string): string {
   }
 }
 
+/** What the user picks after "No, it wasn't a good match", in the order shown. */
+export const BAD_MATCH_LABELS = {
+  wrong_item: "Wrong item",
+  wrong_price: "Wrong price",
+  sold_out: "Sold out",
+  other: "Something else",
+} as const;
+
 /** An http(s) address safe to link to, or undefined. Shop pages can hold any scheme. */
 export function webUrl(url: unknown): string | undefined {
   try {

@@ -886,6 +886,7 @@ export const runScheduledChecks = internalAction({
                     ...base,
                     to,
                     openUrl: links.page,
+                    rate: links.rate,
                     matches: newMatches.map((m, i) => ({ ...m, url: links.item(i) })),
                     ...sprintOfferTo(tier, freshMonitor),
                   }),

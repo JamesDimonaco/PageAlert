@@ -160,6 +160,8 @@ export const sendMatchAlert = internalAction({
      * Optional because a check that began before a deploy calls without it.
      */
     openUrl: v.optional(v.string()),
+    /** The "Good match?" links. */
+    rate: v.optional(v.object({ good: v.string(), bad: v.string() })),
     matchCount: v.number(),
     matches: v.array(v.any()),
     totalItems: v.number(),
@@ -218,6 +220,7 @@ export const sendMatchAlert = internalAction({
           <a href="${esc(safeHref(viewOnSiteUrl))}" style="display:inline-block;background:#4f46e5;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px;margin-right:8px">View on site</a>
           <a href="${APP_URL}/dashboard/monitors/${args.monitorId}" style="display:inline-block;background:#f4f4f5;color:#333;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px">View in PageAlert</a>
         </div>
+        ${args.rate ? `<p style="margin:24px 0 0;color:#666;font-size:14px">Was this a good match? <a href="${esc(args.rate.good)}" style="color:#4f46e5;font-weight:500">Yes</a> &nbsp;·&nbsp; <a href="${esc(args.rate.bad)}" style="color:#4f46e5;font-weight:500">No</a></p>` : ""}
         ${args.offerSprintTo ? `<p style="margin:24px 0 0;color:#666;font-size:14px">${sprintPitch} <a href="${esc(sprintUrl)}" style="color:#4f46e5;font-weight:500">Get a Sprint pass</a></p>` : ""}
       </div>
       <div style="padding:16px 32px;background:#f9fafb;border-top:1px solid #eee">
@@ -240,7 +243,7 @@ export const sendMatchAlert = internalAction({
         return `• ${String(m.title ?? m.name ?? "Item")}${price}${band}`;
       })
       .join("\n");
-    const text = `Match Found — ${args.monitorName}\n\nYour monitor found ${args.matchCount} new match${args.matchCount !== 1 ? "es" : ""}${plainItemsText} on ${safeHostname(args.url)}.\n\n${plainMatches}\n${args.matchCount > 5 ? `+${args.matchCount - 5} more` : ""}${args.stockNote ? `\n${args.stockNote}` : ""}\n\nView on site: ${viewOnSiteUrl}\nView in PageAlert: ${APP_URL}/dashboard/monitors/${args.monitorId}${args.offerSprintTo ? `\n\n${sprintPitch}\nGet a Sprint pass: ${sprintUrl}` : ""}`;
+    const text = `Match Found — ${args.monitorName}\n\nYour monitor found ${args.matchCount} new match${args.matchCount !== 1 ? "es" : ""}${plainItemsText} on ${safeHostname(args.url)}.\n\n${plainMatches}\n${args.matchCount > 5 ? `+${args.matchCount - 5} more` : ""}${args.stockNote ? `\n${args.stockNote}` : ""}\n\nView on site: ${viewOnSiteUrl}\nView in PageAlert: ${APP_URL}/dashboard/monitors/${args.monitorId}${args.rate ? `\n\nWas this a good match?\nYes: ${args.rate.good}\nNo: ${args.rate.bad}` : ""}${args.offerSprintTo ? `\n\n${sprintPitch}\nGet a Sprint pass: ${sprintUrl}` : ""}`;
 
     const sent = await send(ctx, {
       to: args.to,

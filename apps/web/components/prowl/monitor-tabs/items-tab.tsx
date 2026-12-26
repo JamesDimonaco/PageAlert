@@ -32,6 +32,7 @@ import {
 } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ExtractedItem, MatchConditions, ExtractionSchema } from "@prowl/shared";
+import { BadMatchReasons, type BadMatchReason } from "@/components/prowl/bad-match-reasons";
 import { hiddenItems } from "@/lib/hidden-items";
 import { ruledOutReason } from "@/lib/ruled-out";
 import { applyMatchConditions, canonicalUrl, getItemKey, itemIdentity, MATCH_CONFIDENCE_LABEL, matchConfidence } from "@prowl/shared";
@@ -93,7 +94,7 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
   const clearFeedback = useMutation(api.feedback.clear);
   const feedback = useQuery(api.feedback.forMonitor, { monitorId }) ?? {};
 
-  async function rate(item: ExtractedItem, verdict: "good" | "bad") {
+  async function rate(item: ExtractedItem, verdict: "good" | "bad", reason?: BadMatchReason) {
     // Written canonical so the verdict survives the link being re-stamped.
     const key = itemIdentity(item);
     try {
@@ -102,9 +103,12 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
         itemKey: key,
         itemTitle: String(item.title ?? item.name ?? key),
         verdict,
+        reason,
         matchScore: scores[itemIdentity(item)]?.matchScore,
       });
-      toast.success(verdict === "good" ? "Marked as a good match" : "Hidden — it won't alert you again");
+      if (verdict === "good") toast.success("Marked as a good match");
+      else if (reason === "wrong_item") toast.success("Hidden — it won't alert you again");
+      else if (reason) toast.success("Thanks — noted");
     } catch {
       toast.error("Could not save that");
     }
@@ -374,14 +378,14 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
           const judged = scores[identity];
           const score = judged?.matchScore ?? null;
           const reason = judged?.matchReason ?? "";
-          const verdict = feedback[identity];
+          const { verdict, reason: badReason } = feedback[identity] ?? {};
           const origPrice = formatPrice(item.originalPrice, item.currency);
           const ruledOut = isBlacklisted ? null : ruledOutReason(item, conditions);
 
           return (
             <div
               key={`${key}-${i}`}
-              className={`rounded-lg px-3 sm:px-4 py-3 text-sm transition-colors flex flex-col sm:flex-row sm:items-center justify-between gap-2 sm:gap-3 ${
+              className={`rounded-lg px-3 sm:px-4 py-3 text-sm transition-colors flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 sm:gap-3 ${
                 isBlacklisted
                   ? "bg-card/10 opacity-30"
                   : isMatch
@@ -460,6 +464,9 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
                   </Button>
                 ) : null}
               </div>
+              {verdict === "bad" && !badReason && !isBlacklisted && (
+                <BadMatchReasons className="sm:basis-full sm:justify-end" onPick={(r) => rate(item, "bad", r)} />
+              )}
             </div>
           );
         })}

@@ -24,7 +24,12 @@ export function alertLink(token: string, via: LinkChannel, item?: number): strin
   return `${APP_URL}/go/${token}?via=${via}${item === undefined ? "" : `&item=${item}`}`;
 }
 
-const byToken = (ctx: QueryCtx, token: string) =>
+/** The token is in the fragment, which browsers never send: see resumeUrl in emails.ts. */
+export function rateLink(token: string, verdict: "good" | "bad"): string {
+  return `${APP_URL}/rate#${token}.${verdict}`;
+}
+
+export const byToken = (ctx: QueryCtx, token: string) =>
   ctx.db.query("sentAlerts").withIndex("by_token", (q) => q.eq("token", token)).unique();
 
 /** When this user last opened the shop from an alert. */

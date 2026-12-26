@@ -17,6 +17,7 @@ import {
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
 import { EmptyState } from "@/components/prowl/empty-state";
+import { MatchFeedbackPrompt } from "@/components/prowl/match-feedback-prompt";
 import { ReviewPrompt } from "@/components/prowl/review-prompt";
 import { OnboardingChecklist } from "@/components/prowl/onboarding-checklist";
 import { UpgradeBanner } from "@/components/prowl/upgrade-banner";
@@ -466,6 +467,8 @@ export default function DashboardPage() {
           </p>
         )}
       </div>
+
+      <MatchFeedbackPrompt />
 
       <OnboardingChecklist />
 
