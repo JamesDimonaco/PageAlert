@@ -966,6 +966,58 @@ describe("monitorGroups.convertMonitor", () => {
     await expect(as.mutation(api.monitorGroups.convertMonitor, { monitorId: id })).rejects.toThrow(/isn't working/);
   });
 
+  // A site that blocks us on the first scan is where the user most needs
+  // another shop, and it is the one page we know nothing about.
+  const NEVER_READ = {
+    name: "my gpu alert",
+    prompt: "tell me when the RTX 5080 is under £900",
+    schema: undefined,
+    lastSeen: undefined,
+    lastMatchAt: undefined,
+    lastError: "Site is blocking automated access: CAPTCHA challenge",
+    retryCount: 1,
+    nextCheckAt: 30_000,
+  };
+
+  it("takes a page we never managed to read, under the name the user gives, and keeps trying it", async () => {
+    const t = harness();
+    const { as, userId } = await signUp(t, "a@example.test");
+    const id = await seedMonitor(t, userId, NEVER_READ);
+    expect(await as.query(api.monitorGroups.conversionPreview, { monitorId: id })).toMatchObject({ askName: "my gpu alert" });
+
+    const groupId = await as.mutation(api.monitorGroups.convertMonitor, { monitorId: id, name: "  RTX 5080 " });
+    expect(await t.run((ctx) => ctx.db.get(groupId))).toMatchObject({
+      name: "RTX 5080",
+      region: "GB",
+      alertOn: { priceBelow: { amount: 90000, currency: "GBP" } },
+      listings: [{ url: PAGE, state: "watching", monitorId: id }],
+    });
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ groupId, status: "active", retryCount: 1, nextCheckAt: 30_000 });
+    // The typed name is for the search. Reads find the product by the page's
+    // own title, once there is one: "RTX 5080" could match a menu first.
+    expect((await t.run((ctx) => ctx.db.get(id)))!.productTitle).toBeUndefined();
+
+    await as.mutation(api.monitorGroups.updateCriteria, { id: groupId, alertOn: { backInStock: true }, notificationChannels: ["email"], checkInterval: "24h" });
+    expect((await t.run((ctx) => ctx.db.get(id)))!.prompt).toContain("RTX 5080");
+  });
+
+  it("refuses a name too short to search for", async () => {
+    const t = harness();
+    const { as, userId } = await signUp(t, "a@example.test");
+    const id = await seedMonitor(t, userId, NEVER_READ);
+    await expect(as.mutation(api.monitorGroups.convertMonitor, { monitorId: id, name: " x " })).rejects.toThrow(/name/);
+    expect(await t.run((ctx) => ctx.db.query("monitorGroups").collect())).toEqual([]);
+  });
+
+  it("asks for no name, and takes none, when the page gave one", async () => {
+    const t = harness();
+    const { as, userId } = await signUp(t, "a@example.test");
+    const id = await seedMonitor(t, userId);
+    expect(await as.query(api.monitorGroups.conversionPreview, { monitorId: id })).not.toHaveProperty("askName");
+    const groupId = await as.mutation(api.monitorGroups.convertMonitor, { monitorId: id, name: "Something else" });
+    expect((await t.run((ctx) => ctx.db.get(groupId)))!.name).toBe("Sony WH-1000XM5 Headphones");
+  });
+
   it("is offered only for a product page of the user's own that is not in a product yet", async () => {
     const t = harness();
     const { as, userId } = await signUp(t, "a@example.test");

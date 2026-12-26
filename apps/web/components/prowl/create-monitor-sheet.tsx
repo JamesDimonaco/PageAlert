@@ -30,7 +30,7 @@ import { useMonitor } from "@/hooks/use-monitors";
 import { useTier } from "@/hooks/use-tier";
 import type { Id } from "@/convex/_generated/dataModel";
 import { toast } from "sonner";
-import { sessionBoundParams, type GuessedAlertOn } from "@prowl/shared";
+import { convertibleToProduct, sessionBoundParams, type GuessedAlertOn } from "@prowl/shared";
 import { findSeed } from "@/lib/create-defaults";
 import {
   readMonitorDraft,
@@ -39,6 +39,7 @@ import {
 } from "@/lib/monitor-draft";
 import { trackMonitorDraftRestored, trackMonitorDraftCleared } from "@/lib/posthog";
 import { MONITOR_MODES, type MonitorModeId } from "@/lib/monitor-modes";
+import { BlockedStores } from "./find-stores";
 import { ScanStep } from "./scan-step";
 import { FindProductTab } from "./find-product-tab";
 import type { CloneDefaults, ScanStage } from "@/hooks/use-create-monitor";
@@ -265,6 +266,16 @@ export function CreateMonitorSheet({
   const showFloatingIndicator =
     !open && (isScanning || monitor?.status === "scanning" || isInRetry || readyToLand);
   const retryAttempt = monitor?.retryCount ?? 0;
+  const offerStores = monitor && convertibleToProduct(monitor) && (
+    <div className="max-w-sm text-center">
+      <BlockedStores
+        onFind={() => {
+          onOpenChange(false);
+          router.push(`/dashboard/monitors/${monitor._id}?find=1`);
+        }}
+      />
+    </div>
+  );
 
   return (
     <>
@@ -508,6 +519,7 @@ export function CreateMonitorSheet({
                     <Button variant="destructive" onClick={onCancelScan}>
                       Delete & try again
                     </Button>
+                    {offerStores}
                   </>
                 ) : isInRetry ? (
                   <>
@@ -523,6 +535,7 @@ export function CreateMonitorSheet({
                     <p className="text-xs text-muted-foreground mt-4">
                       You can close this panel — we&apos;ll keep retrying in the background.
                     </p>
+                    {offerStores}
                   </>
                 ) : (
                   <>

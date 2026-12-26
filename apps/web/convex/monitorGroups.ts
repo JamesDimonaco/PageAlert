@@ -6,6 +6,7 @@ import {
   convertibleToProduct,
   guessAlertOn,
   isArticlePage,
+  neverRead,
   isComparisonSite,
   isSearchRegion,
   productItem,
@@ -335,7 +336,7 @@ export async function updateCriteriaForUser(
   const notificationChannels = args.notificationChannels && allowedChannels(plan, args.notificationChannels);
   const monitors = await groupMonitors(ctx, group._id);
   for (const m of monitors) {
-    const prompt = productPrompt(m.productTitle ?? m.name, args.alertOn);
+    const prompt = productPrompt(m.productTitle ?? group.name, args.alertOn);
     await updateMonitorForUser(
       ctx,
       userId,
@@ -390,8 +391,10 @@ function criteriaFor(monitor: Doc<"monitors">, currency: string): AlertOn {
 /**
  * What converting this monitor would make, or a refusal. Shared by the
  * preview and the conversion so the dialog shows what actually happens.
+ * `name` is what the user calls the product, used only when no scan has
+ * worked and so the page gave no title to search for.
  */
-async function planConversion(ctx: QueryCtx, monitorId: Id<"monitors">) {
+async function planConversion(ctx: QueryCtx, monitorId: Id<"monitors">, name?: string) {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) throw new ConvexError("Sign in to manage your products.");
   const userId = identity.subject;
@@ -403,26 +406,30 @@ async function planConversion(ctx: QueryCtx, monitorId: Id<"monitors">) {
   // findMore searches by the product's name, so it takes the page's own
   // product title rather than the label the user gave the monitor.
   const item = productItem(monitor.schema, monitor.url);
+  const askName = neverRead(monitor);
   const title =
     (typeof item?.title === "string" ? item.title.trim() : "").slice(0, MAX_NAME_LENGTH) ||
-    monitor.name.trim().slice(0, MAX_NAME_LENGTH);
+    ((askName ? name : undefined) ?? monitor.name).trim().slice(0, MAX_NAME_LENGTH);
   // findListings refuses anything shorter.
   if (title.length < 2) throw new ConvexError("This product has no name to search for. Give the monitor a name first.");
   const region = regionForPage(monitor.lastSeen?.currency, (await activityRow(ctx, userId))?.searchRegion ?? null, monitor.url);
   const regionCurrency = SEARCH_REGIONS.find((r) => r.code === region)!.currency;
   const alertOn = criteriaFor(monitor, monitor.lastSeen?.currency ?? regionCurrency);
   requireCriteria(alertOn);
-  return { userId, monitor, title, region, alertOn };
+  return { userId, monitor, title, askName, region, alertOn };
 }
 
-/** The alerts a converted monitor would get, and the prompt they replace. */
+/**
+ * The alerts a converted monitor would get, and the prompt they replace.
+ * `askName` is set when the user has to say what the product is.
+ */
 export const conversionPreview = query({
   args: { monitorId: v.id("monitors") },
   handler: async (ctx, { monitorId }) => {
     // A refusal comes back as data: a query that throws breaks the page.
     try {
-      const { monitor, alertOn } = await planConversion(ctx, monitorId);
-      return { alertOn, oldPrompt: monitor.prompt };
+      const { monitor, alertOn, title, askName } = await planConversion(ctx, monitorId);
+      return { alertOn, oldPrompt: monitor.prompt, ...(askName ? { askName: title } : {}) };
     } catch (err) {
       if (err instanceof ConvexError) return { refusal: String(err.data) };
       throw err;
@@ -438,9 +445,9 @@ export const conversionPreview = query({
  * price only. "Find other stores" runs this, then findMore.
  */
 export const convertMonitor = mutation({
-  args: { monitorId: v.id("monitors") },
-  handler: async (ctx, { monitorId }): Promise<Id<"monitorGroups">> => {
-    const { userId, monitor, title, region, alertOn } = await planConversion(ctx, monitorId);
+  args: { monitorId: v.id("monitors"), name: v.optional(v.string()) },
+  handler: async (ctx, { monitorId, name }): Promise<Id<"monitorGroups">> => {
+    const { userId, monitor, title, askName, region, alertOn } = await planConversion(ctx, monitorId, name);
     // The store search runs next. Converting when it would be refused leaves
     // a one-shop product, and there is no way back.
     await requireSearchAllowed(ctx, userId);
@@ -465,7 +472,9 @@ export const convertMonitor = mutation({
     await updateMonitorForUser(ctx, userId, monitorId, { alertOn, ...(prompt !== monitor.prompt ? { prompt } : {}) });
     // The schema's match conditions came from the old prompt. Zero makes the
     // drift refresh due, so the next check re-reads under the new one.
-    await ctx.db.patch(monitorId, { groupId, productTitle: title, folderId: undefined, lastAiExtractAt: 0 });
+    // A typed name is not kept as the title to find on the page: the page's
+    // own is, once it has been read (see productTitle in scheduler.ts).
+    await ctx.db.patch(monitorId, { groupId, ...(askName ? {} : { productTitle: title }), folderId: undefined, lastAiExtractAt: 0 });
     // The listing takes the reading the update kept, not the one it reset.
     const { inStock, price, currency } = (await ctx.db.get(monitorId))?.lastSeen ?? {};
     await ctx.db.patch(groupId, {

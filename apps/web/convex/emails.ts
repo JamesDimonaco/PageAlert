@@ -500,12 +500,19 @@ export const sendMonitorStoppedAlert = internalAction({
     /** Why checks stopped, from the park in scheduler.ts. */
     reason: v.string(),
     telegramConnected: v.boolean(),
+    /** The page may be a product other shops sell: see convertibleToProduct. */
+    offerStores: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const safeName = esc(args.monitorName);
     const safeHost = esc(safeHostname(args.url));
     const safeReason = esc(args.reason);
     const monitorHref = `${APP_URL}/dashboard/monitors/${args.monitorId}`;
+    const storesHref = `${monitorHref}?find=1`;
+    const otherPageHref = `${APP_URL}/dashboard?clone=${args.monitorId}`;
+    // Mail to the sending address reaches nobody.
+    const replyTo = process.env.ADMIN_EMAIL;
+    const buttonStyle = "display:inline-block;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px";
 
     const telegramNudge = args.telegramConnected
       ? ""
@@ -535,7 +542,12 @@ export const sendMonitorStoppedAlert = internalAction({
           You won't get any more alerts for this monitor until you start it again. If the site has
           changed, or you have a different URL to try, hit Retry.
         </p>
-        <a href="${monitorHref}" style="display:inline-block;background:#4f46e5;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px">Retry this monitor</a>
+        ${args.offerStores ? `<p style="margin:0 0 16px;color:#333;font-size:14px">Is it something you can buy? We can look for other shops that sell it.</p>
+        <a href="${storesHref}" style="${buttonStyle};background:#4f46e5;color:#fff;margin:0 8px 8px 0">Find other stores</a>` : ""}
+        <a href="${monitorHref}" style="${buttonStyle};${args.offerStores ? "border:1px solid #d4d4d8;color:#333" : "background:#4f46e5;color:#fff"}">Retry this monitor</a>
+        <p style="margin:24px 0 0;color:#555;font-size:14px">
+          A different page on the same site sometimes works. <a href="${otherPageHref}" style="color:#4f46e5">Try another page</a>.${replyTo ? " Or reply to this email and we'll take a look." : ""}
+        </p>
       </div>
       ${telegramNudge}
       <div style="padding:16px 32px;background:#f9fafb;border-top:1px solid #eee">
@@ -554,7 +566,8 @@ export const sendMonitorStoppedAlert = internalAction({
       to: args.to,
       subject: `Checks stopped: ${args.monitorName}`,
       html,
-      text: `Checks stopped — ${args.monitorName}\n\nWe've stopped checking ${safeHostname(args.url)}. ${args.reason}\n\nYou won't get any more alerts for this monitor until you start it again.\n\nRetry: ${monitorHref}${textNudge}`,
+      text: `Checks stopped — ${args.monitorName}\n\nWe've stopped checking ${safeHostname(args.url)}. ${args.reason}\n\nYou won't get any more alerts for this monitor until you start it again.${args.offerStores ? `\n\nIs it something you can buy? Find other stores: ${storesHref}` : ""}\n\nRetry: ${monitorHref}\n\nA different page on the same site sometimes works. Try another page: ${otherPageHref}${replyTo ? "\n\nOr reply to this email and we'll take a look." : ""}${textNudge}`,
+      replyTo,
       kind: "monitor-stopped",
       monitorId: args.monitorId,
     });

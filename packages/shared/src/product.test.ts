@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { isArticlePage, isComparisonSite, isProductMonitor, isTravellerOnlyShop, PRODUCT_EXCERPT_MAX, productExcerpt, productItem } from "./product";
+import { convertibleToProduct, isArticlePage, isComparisonSite, isProductMonitor, isTravellerOnlyShop, neverRead, PRODUCT_EXCERPT_MAX, productExcerpt, productItem } from "./product";
 
 describe("productExcerpt", () => {
   // Churn outside the buy box must not change the excerpt, or every check
@@ -332,5 +332,27 @@ describe("isArticlePage", () => {
     ]) {
       expect(isArticlePage(url), url).toBe(false);
     }
+  });
+});
+
+describe("a page that has never been read", () => {
+  const blocked = { url: "https://shop.test/gpu", lastError: "Site is blocking automated access: HTTP 403" };
+
+  test("can become a product, since only the user knows what is on it", () => {
+    expect(neverRead(blocked)).toBe(true);
+    expect(convertibleToProduct(blocked)).toBe(true);
+  });
+
+  test("is not offered before the first scan has failed, or for an article, a comparison site or a listing", () => {
+    expect(convertibleToProduct({ url: blocked.url })).toBe(false);
+    expect(convertibleToProduct({ ...blocked, url: "https://shop.test/blog/best-gpus" })).toBe(false);
+    expect(convertibleToProduct({ ...blocked, url: "https://www.idealo.co.uk/compare/1/gpu.html" })).toBe(false);
+    expect(convertibleToProduct({ ...blocked, groupId: "g1" })).toBe(false);
+  });
+
+  test("does not mean one that was read once, however the last check went", () => {
+    const schema = { items: [{ title: "A", url: "https://shop.test/a" }, { title: "B", url: "https://shop.test/b" }] };
+    expect(neverRead({ ...blocked, schema })).toBe(false);
+    expect(convertibleToProduct({ ...blocked, schema })).toBe(false);
   });
 });

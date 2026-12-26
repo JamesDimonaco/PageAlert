@@ -9,6 +9,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { AiInsightsCard } from "@/components/prowl/ai-insights";
 import { IntervalSelector } from "@/components/prowl/interval-selector";
+import { BlockedStores } from "@/components/prowl/find-stores";
 import { MonitorChannelNudge } from "@/components/prowl/channel-coverage";
 import { ChannelSelector, defaultChannels, useConfiguredChannels, type Channel } from "@/components/prowl/channel-selector";
 import { AlertOnFields, alertOnFromFields, targetText, type PriceChoice } from "@/components/prowl/alert-on-fields";
@@ -78,6 +79,8 @@ interface OverviewTabProps {
   now: number;
   onRescan?: (id: Id<"monitors">) => Promise<void>;
   onToggleMute?: () => Promise<unknown>;
+  /** Set while the page has never been read, when another shop may be the way through. */
+  onFindStores?: () => void;
   settingsOpen: boolean;
   onSettingsOpenChange: (open: boolean) => void;
   onAdjustFilters: () => void;
@@ -103,7 +106,7 @@ const RETRY_LIMIT = 3;
 const RETRY_WINDOW_MS = 60 * 60 * 1000; // 1 hour
 const ROWS_SHOWN = 8;
 
-export function OverviewTab({ monitorId, monitor, matches, items, conditions, results, scores, now, onRescan, onToggleMute, settingsOpen, onSettingsOpenChange, onAdjustFilters, onViewItems, displayInterval }: OverviewTabProps) {
+export function OverviewTab({ monitorId, monitor, matches, items, conditions, results, scores, now, onRescan, onToggleMute, onFindStores, settingsOpen, onSettingsOpenChange, onAdjustFilters, onViewItems, displayInterval }: OverviewTabProps) {
   const totalItems = items.length;
   const itemsWord = totalItems === 1 ? "item" : "items";
   // From the items as last seen, so "now £1,449" is not a fortnight old.
@@ -327,6 +330,7 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
                 <p className="text-sm text-muted-foreground mt-2">
                   The last check failed. We&apos;ll try again {timeUntil(monitor.nextCheckAt) || "soon"}. You don&apos;t need to do anything.
                 </p>
+                {onFindStores && <BlockedStores onFind={onFindStores} />}
               </div>
             </div>
           </CardContent>
@@ -365,6 +369,7 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
                     You&apos;ve used {RETRY_LIMIT} retries this hour. Try again later{isParked ? "" : ", or wait for the next automatic check"}.
                   </p>
                 )}
+                {onFindStores && <BlockedStores onFind={onFindStores} />}
               </div>
               {onRescan && (
                 <Button

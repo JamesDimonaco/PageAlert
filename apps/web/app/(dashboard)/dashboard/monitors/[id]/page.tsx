@@ -47,7 +47,7 @@ import { useTier } from "@/hooks/use-tier";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { isProxyFirstHost, isProxyFloored } from "@/convex/shared";
-import { applyMatchConditions, convertibleToProduct, currentItems } from "@prowl/shared";
+import { applyMatchConditions, convertibleToProduct, currentItems, neverRead } from "@prowl/shared";
 import { hiddenItems } from "@/lib/hidden-items";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ExtractedItem, ExtractionSchema } from "@prowl/shared";
@@ -84,7 +84,7 @@ export default function MonitorDetailPage({
   const [justCreated] = useState(() => searchParams.get("new") === "1");
   const atLimit = monitors.length >= maxMonitors;
   const scores = useQuery(api.monitors.latestScores, { monitorId }) ?? {};
-  const findStores = useFindStores(monitorId, monitor?.url ?? "", "detail");
+  const findStores = useFindStores(monitorId, monitor?.url ?? "", "detail", searchParams.get("find") === "1");
   const product = useQuery(api.monitorGroups.get, monitor?.groupId ? { id: monitor.groupId } : "skip");
   const saveScanResult = useMutation(api.monitors.saveScanResult);
   const saveScanError = useMutation(api.monitors.saveScanError);
@@ -207,6 +207,8 @@ export default function MonitorDetailPage({
 
   const canConvert = convertibleToProduct(monitor);
   const soldOut = showOutOfStock(monitor);
+  // A failing page's banner holds the button instead. A paused one has no banner.
+  const findInBanner = canConvert && neverRead(monitor) && monitor.status !== "paused";
 
   return (
     <div className="space-y-6">
@@ -297,7 +299,7 @@ export default function MonitorDetailPage({
           )}
         </div>
         <div className="shrink-0 flex items-center gap-2">
-          {canConvert && !soldOut && <FindStoresButton onClick={findStores.open} />}
+          {canConvert && !soldOut && !findInBanner && <FindStoresButton onClick={findStores.open} />}
           <a
             href={monitor.url}
             target="_blank"
@@ -404,6 +406,7 @@ export default function MonitorDetailPage({
             scores={scores}
             now={now}
             onRescan={handleRescan}
+            onFindStores={findInBanner ? findStores.open : undefined}
             onToggleMute={handleToggleMute}
             settingsOpen={settingsOpen}
             onSettingsOpenChange={setSettingsOpen}
