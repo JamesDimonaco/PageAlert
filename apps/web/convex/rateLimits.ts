@@ -17,12 +17,13 @@ type Limit = { max: number; windowMs: number };
 
 const EMAILS_PER_INBOX: Limit = { max: 3, windowMs: HOUR_MS };
 
-const AUTH_LIMITS: Record<string, { perVisitor: Limit; perInbox?: Limit }> = {
-  "/sign-in/email": { perVisitor: { max: 10, windowMs: 15 * MINUTE_MS } },
+const AUTH_LIMITS: Record<string, { perVisitor: Limit; perEmail?: Limit }> = {
+  "/sign-in/email": { perVisitor: { max: 10, windowMs: 15 * MINUTE_MS }, perEmail: { max: 50, windowMs: HOUR_MS } },
+  "/change-password": { perVisitor: { max: 10, windowMs: 15 * MINUTE_MS } },
   "/sign-up/email": { perVisitor: { max: 5, windowMs: HOUR_MS } },
-  "/request-password-reset": { perVisitor: { max: 5, windowMs: HOUR_MS }, perInbox: EMAILS_PER_INBOX },
+  "/request-password-reset": { perVisitor: { max: 5, windowMs: HOUR_MS }, perEmail: EMAILS_PER_INBOX },
   "/reset-password": { perVisitor: { max: 10, windowMs: HOUR_MS } },
-  "/send-verification-email": { perVisitor: { max: 5, windowMs: HOUR_MS }, perInbox: EMAILS_PER_INBOX },
+  "/send-verification-email": { perVisitor: { max: 5, windowMs: HOUR_MS }, perEmail: EMAILS_PER_INBOX },
 };
 
 /**
@@ -40,7 +41,7 @@ function visitorOf(headers: Headers | undefined): string {
   return "direct";
 }
 
-/** Counts this auth request, and refuses it once its visitor or its inbox has had enough. */
+/** Counts this auth request, and refuses it once its visitor or its email address has had enough. */
 export async function limitAuthRequest(
   ctx: Pick<ActionCtx, "runMutation">,
   request: { path: string; headers?: Headers; body?: unknown }
@@ -49,8 +50,8 @@ export async function limitAuthRequest(
   if (!limits) return;
   const counts = [{ key: `${request.path}|${visitorOf(request.headers)}`, ...limits.perVisitor }];
   const email = (request.body as { email?: unknown } | undefined)?.email;
-  if (limits.perInbox && typeof email === "string") {
-    counts.push({ key: `${request.path}|${email.toLowerCase()}`, ...limits.perInbox });
+  if (limits.perEmail && typeof email === "string") {
+    counts.push({ key: `${request.path}|${email.toLowerCase()}`, ...limits.perEmail });
   }
   for (const count of counts) {
     const waitMs = await ctx.runMutation(internal.rateLimits.take, count);
