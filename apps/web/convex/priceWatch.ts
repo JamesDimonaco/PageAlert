@@ -12,20 +12,31 @@ import { priceCardValidator } from "./schema";
 const READ_GAP_MS = 20_000;
 /** Once a day. Under 24 hours, or a read quicker than yesterday's would miss its turn. */
 const ALERT_GAP_MS = 23 * 60 * 60_000;
+/** Long enough for a scraper deploy to finish. */
+const RETRY_MS = 10 * 60_000;
+
+/** What this file uses of a quick check's answer. */
+interface QuickCheck {
+  accessible: boolean;
+  blockReason?: string;
+  scrapedAt: string;
+  candidates: Parameters<typeof readCards>[1];
+}
 
 export const startRound = internalMutation({
   args: {},
   handler: async (ctx) => {
+    if (!process.env.SCRAPER_URL) return;
     for (const [i, page] of WATCHED_PAGES.entries()) {
       await ctx.scheduler.runAfter(i * READ_GAP_MS, internal.priceWatch.readPage, { pageId: page.id });
     }
   },
 });
 
-/** Read one page. A failed read waits for the next round, and James hears once a day. */
+/** Read one page. A failed read is tried once more, then waits for the next round, and James hears once a day. */
 export const readPage = internalAction({
-  args: { pageId: v.string() },
-  handler: async (ctx, { pageId }) => {
+  args: { pageId: v.string(), isRetry: v.optional(v.boolean()) },
+  handler: async (ctx, { pageId, isRetry }) => {
     const page = WATCHED_PAGES.find((p) => p.id === pageId);
     if (!page) return;
     try {
@@ -36,11 +47,12 @@ export const readPage = internalAction({
         signal: AbortSignal.timeout(90_000),
       });
       if (!res.ok) throw new Error(`scraper answered ${res.status}: ${(await res.text()).slice(0, 200)}`);
-      const result = await res.json();
+      const result: QuickCheck = await res.json();
       if (!result.accessible) throw new Error(result.blockReason ?? "the page came back empty");
       const cards = readCards(page, result.candidates);
-      // A wall or a new layout, not a shop with nothing to sell.
-      if (!cards.some((c) => c.price !== undefined || c.buyable === false)) throw new Error("no prices or stock on the page");
+      // With no price anywhere, only a page where every card is sold out is believable. Else it is a wall or a new layout.
+      const soldOut = cards.length > 0 && cards.every((c) => c.buyable === false);
+      if (!soldOut && !cards.some((c) => c.price !== undefined)) throw new Error("no prices or stock on the page");
       await ctx.runMutation(internal.priceWatch.record, {
         pageId,
         currency: page.currency,
@@ -50,9 +62,14 @@ export const readPage = internalAction({
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[price-watch] ${pageId}: ${message}`);
-      const send = await ctx.runMutation(internal.admin.claimAlertSlot, { key: `admin:price-watch:${pageId}`, minIntervalMs: ALERT_GAP_MS });
+      if (!isRetry) {
+        await ctx.scheduler.runAfter(RETRY_MS, internal.priceWatch.readPage, { pageId, isRetry: true });
+        return;
+      }
+      // One slot for every page: they share a shop and a scraper, so they tend to fail together.
+      const send = await ctx.runMutation(internal.admin.claimAlertSlot, { key: "admin:price-watch", minIntervalMs: ALERT_GAP_MS });
       if (send) {
-        await ctx.runAction(internal.admin.notify, { text: `PageAlert: price history has a gap. ${pageId} could not be read: ${message}` });
+        await ctx.runAction(internal.admin.notify, { text: `PageAlert: price history has a gap. ${pageId} could not be read, and maybe others: ${message}` });
       }
     }
   },

@@ -53,7 +53,9 @@ afterEach(() => {
 const rows = (t: ReturnType<typeof convexTest>) => t.run((ctx) => ctx.db.query("priceSnapshots").collect());
 
 test("a round reads every watched page once and stores its cards", async () => {
-  stubScraper(() => Response.json({ accessible: true, scrapedAt: SCRAPED_AT, candidates: [card] }));
+  // One card that is on every page, or the others would fail and be read again.
+  const onEveryPage = { ...card, title: "RTX 5080, RTX 5070 Ti, RX 9070 XT, 32GB (2x16GB) 6000, 2TB" };
+  stubScraper(() => Response.json({ accessible: true, scrapedAt: SCRAPED_AT, candidates: [onEveryPage] }));
   const t = convexTest(schema, modules);
   await t.mutation(internal.priceWatch.startRound, {});
   await t.finishAllScheduledFunctions(vi.runAllTimers);
@@ -64,7 +66,7 @@ test("a round reads every watched page once and stores its cards", async () => {
     {
       currency: "GBP",
       readAt: Date.parse(SCRAPED_AT),
-      cards: [{ title: card.title, url: card.url, price: 158498, buyable: true }],
+      cards: [{ title: onEveryPage.title, url: card.url, price: 158498, buyable: true }],
     },
   ]);
 });
@@ -88,6 +90,11 @@ test.each([
   ["blocks us", () => Response.json({ accessible: false, blocked: true, blockReason: "CAPTCHA challenge" })],
   ["has none of the cards", () => Response.json({ accessible: true, scrapedAt: SCRAPED_AT, candidates: [] })],
   ["has cards with no prices", () => Response.json({ accessible: true, scrapedAt: SCRAPED_AT, candidates: [{ ...card, price: null }] })],
+  // Scan always lists some sold-out cards, so those alone must not pass a page whose prices did not load.
+  ["lost its prices but shows a sold-out card", () => Response.json({ accessible: true, scrapedAt: SCRAPED_AT, candidates: [
+    { ...card, price: null, snippet: "Free delivery on your entire basket" },
+    { ...card, price: null, snippet: "NOTIFY ME when available" },
+  ] })],
   ["fails in the scraper", () => new Response("down", { status: 502 })],
 ])("a page that %s stores nothing and tells James, once a day", async (_what, respond) => {
   stubScraper(respond);
@@ -107,6 +114,42 @@ test.each([
   vi.advanceTimersByTime(6 * 60 * 60_000 - 80_000);
   await read();
   expect(telegrams).toHaveLength(2);
+});
+
+// All five pages share one shop and one scraper, so one outage fails them all.
+test("a whole round that fails sends one message, not five", async () => {
+  stubScraper(() => new Response("down", { status: 502 }));
+  const t = convexTest(schema, modules);
+  await t.mutation(internal.priceWatch.startRound, {});
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(telegrams).toHaveLength(1);
+});
+
+// A scraper deploy takes a minute or two. Without a second try that is a hole
+// in the history, and a false alarm.
+test("a read that fails once is tried again, and nobody is told", async () => {
+  let calls = 0;
+  stubScraper(() =>
+    ++calls === 1
+      ? new Response("restarting", { status: 502 })
+      : Response.json({ accessible: true, scrapedAt: SCRAPED_AT, candidates: [card] })
+  );
+  const t = convexTest(schema, modules);
+  await t.action(internal.priceWatch.readPage, { pageId: PAGE.id });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await rows(t)).toHaveLength(1);
+  expect(telegrams).toEqual([]);
+});
+
+// The shared dev deployment runs this cron too. It must not report gaps in production's history.
+test("a deployment with no scraper reads nothing and says nothing", async () => {
+  vi.stubEnv("SCRAPER_URL", undefined);
+  stubScraper(() => new Response("down", { status: 502 }));
+  const t = convexTest(schema, modules);
+  await t.mutation(internal.priceWatch.startRound, {});
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(requests).toEqual([]);
+  expect(telegrams).toEqual([]);
 });
 
 // The page promises a price read four times a day, and Scan sees this rate.
