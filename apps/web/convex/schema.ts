@@ -410,7 +410,10 @@ export default defineSchema({
   // is often the only sign that someone still uses their alerts, and the
   // inactivity pause counts it as a visit.
   sentAlerts: defineTable({
+    /** In the shop links, which other channels carry and people share. It only opens the shop. */
     token: v.string(),
+    /** In the owner's email only. It can read the alert and vote on its items. */
+    rateToken: v.optional(v.string()),
     userId: v.string(),
     monitorId: v.id("monitors"),
     type: alertType,
@@ -425,6 +428,7 @@ export default defineSchema({
     askDismissed: v.optional(v.boolean()),
   })
     .index("by_token", ["token"])
+    .index("by_rateToken", ["rateToken"])
     .index("by_monitorId", ["monitorId"])
     .index("by_userId_clickedAt", ["userId", "clickedAt"]),
 

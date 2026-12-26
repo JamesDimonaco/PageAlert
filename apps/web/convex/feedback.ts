@@ -4,7 +4,6 @@ import { internal } from "./_generated/api";
 import { internalMutation, mutation, query, type QueryCtx } from "./_generated/server";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
-import { byToken } from "./alertLinks";
 import { badMatchReason } from "./schema";
 
 const verdictValidator = v.union(v.literal("good"), v.literal("bad"));
@@ -204,11 +203,14 @@ const voteFor = (ctx: QueryCtx, monitorId: Id<"monitors">, itemKey: string) =>
     .withIndex("by_monitor_item", (q) => q.eq("monitorId", monitorId).eq("itemKey", itemKey))
     .unique();
 
-/** What the vote page shows. No sign-in: whoever holds the token was sent the alert. */
+const byRateToken = (ctx: QueryCtx, token: string) =>
+  ctx.db.query("sentAlerts").withIndex("by_rateToken", (q) => q.eq("rateToken", token)).unique();
+
+/** What the vote page shows. No sign-in: only the owner's email holds this token. */
 export const forAlert = query({
   args: { token: v.string() },
   handler: async (ctx, { token }) => {
-    const alert = await byToken(ctx, token);
+    const alert = await byRateToken(ctx, token);
     const monitor = alert && (await ctx.db.get(alert.monitorId));
     if (!alert || !monitor) return null;
     const items = await Promise.all(
@@ -229,7 +231,7 @@ export const submitForAlert = mutation({
     reason: v.optional(badMatchReason),
   },
   handler: async (ctx, { token, item, verdict, reason }) => {
-    const alert = await byToken(ctx, token);
+    const alert = await byRateToken(ctx, token);
     const rated = alert?.items[item];
     const monitor = alert && (await ctx.db.get(alert.monitorId));
     if (!alert || !rated || !monitor) return;

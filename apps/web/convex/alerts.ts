@@ -10,7 +10,7 @@ const MAX_ALERT_ITEMS = 5;
 
 /**
  * The link to the page, or to one item. Undefined where that item has no link.
- * `rate` asks if the match was good, where the alert names one.
+ * `rate` asks if the match was good. Email only: anyone in a channel could vote.
  */
 export type AlertLinks = {
   page: string;
@@ -61,16 +61,17 @@ async function storeAlert(ctx: ActionCtx, monitor: Doc<"monitors">, alert: Alert
     return { key: itemIdentity(i), title: String(i.title ?? i.name ?? "Item"), ...(url ? { url } : {}), ...(typeof i.matchScore === "number" ? { matchScore: i.matchScore } : {}) };
   });
   let token: string | null = null;
+  const rateToken = mintToken();
   try {
     const minted = mintToken();
-    await ctx.runMutation(internal.alertLinks.store, { token: minted, monitorId: monitor._id, type: alert.type, items });
+    await ctx.runMutation(internal.alertLinks.store, { token: minted, rateToken, monitorId: monitor._id, type: alert.type, items });
     token = minted;
   } catch (e) {
     console.error(`[alerts] could not store the alert for ${monitor._id}:`, e instanceof Error ? e.message : e);
   }
   return (via: LinkChannel): AlertLinks => ({
     page: token ? alertLink(token, via) : monitor.url,
-    ...(token && items.length > 0 ? { rate: { good: rateLink(token, "good"), bad: rateLink(token, "bad") } } : {}),
+    ...(token && via === "email" && items.length > 0 ? { rate: { good: rateLink(rateToken, "good"), bad: rateLink(rateToken, "bad") } } : {}),
     item: (index) => {
       const url = items[index]?.url;
       return url && token ? alertLink(token, via, index) : url;

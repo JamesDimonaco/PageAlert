@@ -118,10 +118,14 @@ test("each match in the email and the Telegram alert opens its own page", async 
     expect(to("telegram.org")[0]).toContain(`/go/${alert.token}?via=telegram&item=${i}`);
     expect(await t.query(api.alertLinks.destination, { token: alert.token, item: i })).toBe(alert.items[i]!.url);
   }
-  // The token is in the fragment, so it stays out of request logs.
-  expect(emails()[0]!.html).toContain(`/rate#${alert.token}.good`);
-  expect(emails()[0]!.html).toContain(`/rate#${alert.token}.bad`);
-  expect(emails()[0]!.text).toContain(`/rate#${alert.token}`);
+  // The token is in the fragment, so it stays out of request logs, and is not
+  // the one in the shop links that other channels carry.
+  expect(alert.rateToken).toMatch(/^[0-9a-f]{32,}$/);
+  expect(alert.rateToken).not.toBe(alert.token);
+  expect([...to("telegram.org"), ...to("discord.com")].join()).not.toContain(alert.rateToken);
+  expect(emails()[0]!.html).toContain(`/rate#${alert.rateToken}.good`);
+  expect(emails()[0]!.html).toContain(`/rate#${alert.rateToken}.bad`);
+  expect(emails()[0]!.text).toContain(`/rate#${alert.rateToken}`);
   expect(alert.items.map((i) => i.matchScore)).toEqual([95, 95]);
   // Named, not linked: a link that shows one domain and opens another reads as phishing.
   expect(emails()[0]!.html).toContain("on shop.test.");

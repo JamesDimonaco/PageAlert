@@ -28,7 +28,7 @@ async function setup(items = [RAM], extra: { type?: "match" | "stock"; clickedAt
   const alert = (token: string, more = {}) =>
     t.run((ctx) =>
       ctx.db.insert("sentAlerts", {
-        token, userId: "u1", monitorId, type: "match", url: "https://shop.test", items, sentAt: NOW, ...extra, ...more,
+        token, rateToken: `rate-${token}`, userId: "u1", monitorId, type: "match", url: "https://shop.test", items, sentAt: NOW, ...extra, ...more,
       })
     );
   await alert("tok");
@@ -46,7 +46,7 @@ test.each([
   [undefined, []],
 ] as const)("a bad match because of %s hides %j", async (reason, expected) => {
   const { t, hidden, votes } = await setup();
-  await t.mutation(api.feedback.submitForAlert, { token: "tok", item: 0, verdict: "bad", reason });
+  await t.mutation(api.feedback.submitForAlert, { token: "rate-tok", item: 0, verdict: "bad", reason });
   expect(await hidden()).toEqual(expected);
   expect(await votes()).toMatchObject([
     { userId: "u1", itemKey: RAM.key, itemTitle: RAM.title, verdict: "bad", source: "email", prompt: "ddr5 under £100", matchScore: 91 },
@@ -57,7 +57,7 @@ test.each([
 test("changing the reason from wrong item brings the item back, and so does a yes", async () => {
   const { t, hidden, votes } = await setup();
   const vote = (v: { verdict: "good" | "bad"; reason?: "wrong_item" | "sold_out" }) =>
-    t.mutation(api.feedback.submitForAlert, { token: "tok", item: 0, ...v });
+    t.mutation(api.feedback.submitForAlert, { token: "rate-tok", item: 0, ...v });
   await vote({ verdict: "bad", reason: "wrong_item" });
   await vote({ verdict: "bad", reason: "sold_out" });
   expect(await hidden()).toEqual([]);
@@ -79,24 +79,33 @@ test("the dashboard's thumbs down follows the same rule", async () => {
   expect(await owner.query(api.feedback.forMonitor, { monitorId })).toEqual({ [RAM.key]: { verdict: "bad", reason: "wrong_item" } });
 });
 
+// Shop links also go to Telegram and Discord, where a whole channel can read
+// them, and get shared. Only the owner's own email may vote or hide items.
+test("a shop link's token cannot read the alert or vote on it", async () => {
+  const { t } = await setup();
+  expect(await t.query(api.feedback.forAlert, { token: "tok" })).toBeNull();
+  await t.mutation(api.feedback.submitForAlert, { token: "tok", item: 0, verdict: "bad", reason: "wrong_item" });
+  expect(await t.run((ctx) => ctx.db.query("matchFeedback").collect())).toEqual([]);
+});
+
 test("the vote page shows what was in the alert, and nothing for a bad token", async () => {
   const { t } = await setup([RAM, SSD]);
-  await t.mutation(api.feedback.submitForAlert, { token: "tok", item: 1, verdict: "good" });
-  expect(await t.query(api.feedback.forAlert, { token: "tok" })).toEqual({
+  await t.mutation(api.feedback.submitForAlert, { token: "rate-tok", item: 1, verdict: "good" });
+  expect(await t.query(api.feedback.forAlert, { token: "rate-tok" })).toEqual({
     monitorName: "RAM",
     sentAt: NOW,
     items: [{ title: RAM.title }, { title: SSD.title, verdict: "good" }],
   });
   expect(await t.query(api.feedback.forAlert, { token: "nope" })).toBeNull();
   await t.mutation(api.feedback.submitForAlert, { token: "nope", item: 0, verdict: "good" });
-  await t.mutation(api.feedback.submitForAlert, { token: "tok", item: 9, verdict: "good" });
-  expect((await t.query(api.feedback.forAlert, { token: "tok" }))!.items[0]).toEqual({ title: RAM.title });
+  await t.mutation(api.feedback.submitForAlert, { token: "rate-tok", item: 9, verdict: "good" });
+  expect((await t.query(api.feedback.forAlert, { token: "rate-tok" }))!.items[0]).toEqual({ title: RAM.title });
 });
 
 // Someone who answers us is still here, whatever the dashboard last saw.
 test("a vote counts as using the alert", async () => {
   const { t } = await setup();
-  await t.mutation(api.feedback.submitForAlert, { token: "tok", item: 0, verdict: "good" });
+  await t.mutation(api.feedback.submitForAlert, { token: "rate-tok", item: 0, verdict: "good" });
   expect((await t.query(internal.inactivity.ownerFacts, { userIds: ["u1"] }))[0]!.lastClickAt).toBe(NOW);
 });
 
@@ -106,7 +115,7 @@ test("the dashboard asks about the item last opened, until it is answered", asyn
   const { owner, t } = await setup([SSD, RAM], { clickedAt: NOW, clickedItem: 1 });
   expect(await owner.query(api.feedback.toAsk, {})).toMatchObject(asked);
   expect(await t.withIdentity({ subject: "u2" }).query(api.feedback.toAsk, {})).toBeNull();
-  await t.mutation(api.feedback.submitForAlert, { token: "tok", item: 1, verdict: "good" });
+  await t.mutation(api.feedback.submitForAlert, { token: "rate-tok", item: 1, verdict: "good" });
   expect(await owner.query(api.feedback.toAsk, {})).toBeNull();
 });
 
