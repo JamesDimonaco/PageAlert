@@ -10,7 +10,8 @@ import { priceCardValidator } from "./schema";
 
 /** Gap between reads, so one shop is not asked for every page at once. */
 const READ_GAP_MS = 20_000;
-const DAY_MS = 24 * 60 * 60_000;
+/** Once a day. Under 24 hours, or a read quicker than yesterday's would miss its turn. */
+const ALERT_GAP_MS = 23 * 60 * 60_000;
 
 export const startRound = internalMutation({
   args: {},
@@ -39,7 +40,7 @@ export const readPage = internalAction({
       if (!result.accessible) throw new Error(result.blockReason ?? "the page came back empty");
       const cards = readCards(page, result.candidates);
       // A wall or a new layout, not a shop with nothing to sell.
-      if (!cards.some((c) => c.price !== undefined)) throw new Error("no prices on the page");
+      if (!cards.some((c) => c.price !== undefined || c.buyable === false)) throw new Error("no prices or stock on the page");
       await ctx.runMutation(internal.priceWatch.record, {
         pageId,
         currency: page.currency,
@@ -49,7 +50,7 @@ export const readPage = internalAction({
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       console.error(`[price-watch] ${pageId}: ${message}`);
-      const send = await ctx.runMutation(internal.admin.claimAlertSlot, { key: `admin:price-watch:${pageId}`, minIntervalMs: DAY_MS });
+      const send = await ctx.runMutation(internal.admin.claimAlertSlot, { key: `admin:price-watch:${pageId}`, minIntervalMs: ALERT_GAP_MS });
       if (send) {
         await ctx.runAction(internal.admin.notify, { text: `PageAlert: price history has a gap. ${pageId} could not be read: ${message}` });
       }

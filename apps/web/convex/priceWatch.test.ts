@@ -69,6 +69,18 @@ test("a round reads every watched page once and stores its cards", async () => {
   ]);
 });
 
+// Scan prints no price on a card it cannot sell. All of them so is news for
+// the chart, and a gap there would hide it.
+test("a part that is sold out everywhere is stored, not reported as a failure", async () => {
+  const soldOut = { ...card, price: null, snippet: "NOTIFY ME when available" };
+  stubScraper(() => Response.json({ accessible: true, scrapedAt: SCRAPED_AT, candidates: [soldOut] }));
+  const t = convexTest(schema, modules);
+  await t.action(internal.priceWatch.readPage, { pageId: PAGE.id });
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  expect(await rows(t)).toMatchObject([{ cards: [{ title: card.title, buyable: false }] }]);
+  expect(telegrams).toEqual([]);
+});
+
 // A wall or a changed layout reads as a page with no cards. Stored, it would
 // say the shop had nothing for sale. Said to nobody, the gap in the chart
 // shows up weeks later, when it can no longer be filled.
@@ -85,13 +97,14 @@ test.each([
     await t.finishAllScheduledFunctions(vi.runAllTimers);
   };
   await read();
-  vi.advanceTimersByTime(23 * 60 * 60_000);
+  vi.advanceTimersByTime(18 * 60 * 60_000);
   await read();
   expect(await rows(t)).toEqual([]);
   expect(telegrams).toHaveLength(1);
   expect(telegrams[0]).toContain(PAGE.id);
 
-  vi.advanceTimersByTime(60 * 60_000);
+  // The fourth round on. It can fail faster than the first one did.
+  vi.advanceTimersByTime(6 * 60 * 60_000 - 80_000);
   await read();
   expect(telegrams).toHaveLength(2);
 });

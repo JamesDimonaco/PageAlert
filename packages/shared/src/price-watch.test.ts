@@ -46,6 +46,13 @@ test("a priced card with no stock wording is unknown, not sold out", () => {
   expect(card).toEqual({ title: cut.title, url: cut.url, price: 158498 });
 });
 
+// With no price on any card, the scraper hands each card every price on the
+// page. "Free delivery over £50" would then be the cheapest RTX 5080 ever.
+test("a price the card does not print is not the card's price", () => {
+  const [card] = readCards(page("rtx-5080-scan"), [{ ...notifyMe, price: 50 }]);
+  expect(card).toEqual({ title: notifyMe.title, url: notifyMe.url, buyable: false });
+});
+
 // These listings sit on the same pages. One of them in the line would be the
 // wrong product's price, and usually the cheapest.
 test.each([
@@ -63,6 +70,9 @@ test.each([
   ["rtx-5070-ti-scan", "PALIT NVIDIA GeForce RTX 5070 Ti GamingPro-S OC 16GB"],
   ["rx-9070-xt-scan", "PowerColor Radeon RX 9070 XT REAPER 16GB"],
   ["ddr5-32gb-scan", "32GB(2x16GB) CORSAIR DDR5 Vengeance RGB, Grey, PC5-48000 (6000), Non-ECC"],
+  ["rtx-5070-ti-scan", "MSI RTX 5070Ti VENTUS 3X"],
+  ["rx-9070-xt-scan", "Sapphire RX 9070XT PULSE"],
+  ["ddr5-32gb-scan", "32GB (2x16GB) Kingston FURY DDR5 6000MT/s CL30"],
   ["nvme-2tb-scan", "2TB Kingston NV3 M.2 (2280) PCIe 4.0 (x4) NVMe SSD"],
 ])("%s keeps %s", (id, title) => {
   expect(readCards(page(id), [{ ...buyable, title }])).toHaveLength(1);
