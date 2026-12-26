@@ -509,7 +509,7 @@ export const sendMonitorStoppedAlert = internalAction({
     const safeReason = esc(args.reason);
     const monitorHref = `${APP_URL}/dashboard/monitors/${args.monitorId}`;
     const storesHref = `${monitorHref}?find=1`;
-    const otherPageHref = `${APP_URL}/dashboard?clone=${args.monitorId}`;
+    const otherPageHref = `${APP_URL}/dashboard?clone=${args.monitorId}&paste=1`;
     // Mail to the sending address reaches nobody.
     const replyTo = process.env.ADMIN_EMAIL;
     const buttonStyle = "display:inline-block;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px";

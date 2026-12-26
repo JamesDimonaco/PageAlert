@@ -336,7 +336,7 @@ export async function updateCriteriaForUser(
   const notificationChannels = args.notificationChannels && allowedChannels(plan, args.notificationChannels);
   const monitors = await groupMonitors(ctx, group._id);
   for (const m of monitors) {
-    const prompt = productPrompt(m.productTitle ?? group.name, args.alertOn);
+    const prompt = productPrompt(m.productTitle ?? m.name, args.alertOn);
     await updateMonitorForUser(
       ctx,
       userId,
@@ -412,7 +412,9 @@ async function planConversion(ctx: QueryCtx, monitorId: Id<"monitors">, name?: s
     ((askName ? name : undefined) ?? monitor.name).trim().slice(0, MAX_NAME_LENGTH);
   // findListings refuses anything shorter.
   if (title.length < 2) throw new ConvexError("This product has no name to search for. Give the monitor a name first.");
-  const region = regionForPage(monitor.lastSeen?.currency, (await activityRow(ctx, userId))?.searchRegion ?? null, monitor.url);
+  // The prompt's currency stands in for a page that never showed one.
+  const currency = monitor.lastSeen?.currency ?? (askName ? guessAlertOn(monitor.prompt).priceBelow?.currency : null) ?? undefined;
+  const region = regionForPage(currency, (await activityRow(ctx, userId))?.searchRegion ?? null, monitor.url);
   const regionCurrency = SEARCH_REGIONS.find((r) => r.code === region)!.currency;
   const alertOn = criteriaFor(monitor, monitor.lastSeen?.currency ?? regionCurrency);
   requireCriteria(alertOn);
@@ -469,11 +471,15 @@ export const convertMonitor = mutation({
     // Through the update path, so new stock or price alerts reset the stored
     // reading to a baseline rather than firing on it.
     const prompt = productPrompt(title, alertOn);
-    await updateMonitorForUser(ctx, userId, monitorId, { alertOn, ...(prompt !== monitor.prompt ? { prompt } : {}) });
+    await updateMonitorForUser(ctx, userId, monitorId, {
+      alertOn,
+      ...(prompt !== monitor.prompt ? { prompt } : {}),
+      // Only a fallback for finding the product on the page: the page's own
+      // title comes first, once it has been read (see productTitle in scheduler.ts).
+      ...(askName ? { name: title } : {}),
+    });
     // The schema's match conditions came from the old prompt. Zero makes the
     // drift refresh due, so the next check re-reads under the new one.
-    // A typed name is not kept as the title to find on the page: the page's
-    // own is, once it has been read (see productTitle in scheduler.ts).
     await ctx.db.patch(monitorId, { groupId, ...(askName ? {} : { productTitle: title }), folderId: undefined, lastAiExtractAt: 0 });
     // The listing takes the reading the update kept, not the one it reset.
     const { inStock, price, currency } = (await ctx.db.get(monitorId))?.lastSeen ?? {};

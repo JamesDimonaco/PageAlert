@@ -84,7 +84,7 @@ export default function MonitorDetailPage({
   const [justCreated] = useState(() => searchParams.get("new") === "1");
   const atLimit = monitors.length >= maxMonitors;
   const scores = useQuery(api.monitors.latestScores, { monitorId }) ?? {};
-  const findStores = useFindStores(monitorId, monitor?.url ?? "", "detail", searchParams.get("find") === "1");
+  const findStores = useFindStores(monitorId, monitor?.url ?? "", "detail");
   const product = useQuery(api.monitorGroups.get, monitor?.groupId ? { id: monitor.groupId } : "skip");
   const saveScanResult = useMutation(api.monitors.saveScanResult);
   const saveScanError = useMutation(api.monitors.saveScanError);
@@ -93,6 +93,14 @@ export default function MonitorDetailPage({
   useEffect(() => {
     if (justCreated) router.replace(`/dashboard/monitors/${id}`, { scroll: false });
   }, [justCreated, id, router]);
+  // ?find=1 opens "Find other stores". The create sheet and the "checks
+  // stopped" email link here.
+  const openFindStores = findStores.open;
+  useEffect(() => {
+    if (searchParams.get("find") !== "1") return;
+    openFindStores();
+    router.replace(`/dashboard/monitors/${id}`, { scroll: false });
+  }, [searchParams, openFindStores, id, router]);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [tab, setTab] = useState<"overview" | "items" | "history">("overview");
@@ -207,8 +215,9 @@ export default function MonitorDetailPage({
 
   const canConvert = convertibleToProduct(monitor);
   const soldOut = showOutOfStock(monitor);
-  // A failing page's banner holds the button instead. A paused one has no banner.
-  const findInBanner = canConvert && neverRead(monitor) && monitor.status !== "paused";
+  // The overview's failure banner holds the button instead, while it shows.
+  const failureShown = monitor.status === "error" || (monitor.status === "active" && (monitor.retryCount ?? 0) > 0);
+  const findInBanner = canConvert && neverRead(monitor) && failureShown;
 
   return (
     <div className="space-y-6">

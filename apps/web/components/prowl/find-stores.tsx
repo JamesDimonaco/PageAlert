@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useCallback, useState } from "react";
 import { useMutation, useQuery } from "convex/react";
 import { useRouter } from "next/navigation";
 import { Loader2, Store } from "lucide-react";
@@ -24,10 +24,10 @@ type Source = "card" | "detail";
  * `dialog` must be rendered once. Every button for the monitor shares it, so
  * they share one busy state too.
  */
-export function useFindStores(monitorId: Id<"monitors">, url: string, source: Source, startOpen = false) {
-  const [open, setOpen] = useState(startOpen);
+export function useFindStores(monitorId: Id<"monitors">, url: string, source: Source) {
+  const [open, setOpen] = useState(false);
   return {
-    open: () => setOpen(true),
+    open: useCallback(() => setOpen(true), []),
     dialog: <FindStoresDialog monitorId={monitorId} url={url} source={source} open={open} onOpenChange={setOpen} />,
   };
 }

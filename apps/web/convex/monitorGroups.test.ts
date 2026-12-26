@@ -995,10 +995,20 @@ describe("monitorGroups.convertMonitor", () => {
     expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ groupId, status: "active", retryCount: 1, nextCheckAt: 30_000 });
     // The typed name is for the search. Reads find the product by the page's
     // own title, once there is one: "RTX 5080" could match a menu first.
+    expect(await t.run((ctx) => ctx.db.get(id))).toMatchObject({ name: "RTX 5080" });
     expect((await t.run((ctx) => ctx.db.get(id)))!.productTitle).toBeUndefined();
 
     await as.mutation(api.monitorGroups.updateCriteria, { id: groupId, alertOn: { backInStock: true }, notificationChannels: ["email"], checkInterval: "24h" });
     expect((await t.run((ctx) => ctx.db.get(id)))!.prompt).toContain("RTX 5080");
+  });
+
+  it("searches where a page we never read is priced, going by the prompt", async () => {
+    const t = harness();
+    const { as, userId } = await signUp(t, "a@example.test");
+    const id = await seedMonitor(t, userId, { ...NEVER_READ, url: "https://www.brand.test/gpu" });
+    const groupId = await as.mutation(api.monitorGroups.convertMonitor, { monitorId: id });
+    // A pound target on US shops could never fire.
+    expect(await t.run((ctx) => ctx.db.get(groupId))).toMatchObject({ region: "GB", alertOn: { priceBelow: { currency: "GBP" } } });
   });
 
   it("refuses a name too short to search for", async () => {

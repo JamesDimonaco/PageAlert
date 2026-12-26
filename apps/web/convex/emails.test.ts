@@ -113,7 +113,7 @@ test("the 'checks stopped' email offers other stores for a page that may be a pr
 test("the 'checks stopped' email offers another page on the site, and a reply that reaches someone", async () => {
   const t = await setup();
   await t.action(internal.emails.sendMonitorStoppedAlert, STOPPED);
-  expect(sent[0]!.text).toContain("/dashboard?clone=m_1");
+  expect(sent[0]!.text).toContain("/dashboard?clone=m_1&paste=1");
   // alerts@ is not read, so nothing asks for a reply until there is somewhere for it to go.
   expect(sent[0]!.text).not.toMatch(/reply/i);
 

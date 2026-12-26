@@ -59,7 +59,7 @@ export default function DashboardPage() {
   const router = useRouter();
   const atLimit = monitors.length >= maxMonitors;
 
-  function handleClone(source: { name: string; url: string; prompt: string }) {
+  function handleClone(source: { name: string; url: string; prompt: string }, pasteUrl = false) {
     if (atLimit) {
       toast.error("Monitor limit reached", { description: "Upgrade your plan to add more monitors." });
       return false;
@@ -69,7 +69,7 @@ export default function DashboardPage() {
       url: source.url,
       prompt: source.prompt,
       // A clone of a clone is "X (copy) (copy)"; the search wants just X.
-      searchTerm: source.name.replace(/( \(copy\))+$/, ""),
+      searchTerm: pasteUrl ? undefined : source.name.replace(/( \(copy\))+$/, ""),
     });
     return true;
   }
@@ -86,7 +86,8 @@ export default function DashboardPage() {
     const source = monitors.find((m) => m._id === cloneId);
     if (!source) return; // Still loading — wait for monitors to populate
     lastHandledCloneRef.current = cloneId;
-    handleClone(source);
+    // &paste=1, from the "checks stopped" email, opens the form on the address.
+    handleClone(source, searchParams.get("paste") === "1");
     router.replace("/dashboard", { scroll: false });
   }, [searchParams, monitors, openWithDefaults, router, atLimit]);
 
