@@ -229,6 +229,52 @@ describe("scrapeUrl through the fallback proxy", () => {
   });
 });
 
+// Prod, 26/11 to 26/12/2026: 82 proxied fetches were cut off at 45s, with
+// successes still arriving right up to it. Scrapfly runs a dropped fetch to
+// its end and bills it, so each one was paid for, lost, and paid for again.
+describe("scrapeUrl when the fallback proxy is slow", () => {
+  it("waits 75s for a proxied page", async () => {
+    vi.stubEnv("SCRAPFLY_API_KEY", "test");
+    const limit = vi.spyOn(AbortSignal, "timeout");
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ result: { success: true, status_code: 200, content: "<p>page</p>" } })));
+    try {
+      await scrapeUrl("https://shop.test/slow", { useProxy: true });
+      expect(limit).toHaveBeenCalledExactlyOnceWith(75_000);
+    } finally {
+      limit.mockRestore();
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  // The headers can arrive in time and the page not. Prod reported that as
+  // "Fallback provider error: HTTP 200" and told the operator Scrapfly was failing.
+  it("reports a page cut off half way as slow, not as a provider fault", async () => {
+    vi.stubEnv("SCRAPFLY_API_KEY", "test");
+    const body = new ReadableStream({ start: (c) => c.error(new DOMException("The operation was aborted due to timeout", "TimeoutError")) });
+    vi.stubGlobal("fetch", vi.fn(async () => new Response(body, { status: 200 })));
+    try {
+      const failure = scrapeUrl("https://shop.test/slow", { useProxy: true });
+      await expect(failure).rejects.toThrow("aborted due to timeout");
+      await expect(failure).rejects.not.toThrow("Fallback provider error");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it("still names the provider when its answer is not JSON", async () => {
+    vi.stubEnv("SCRAPFLY_API_KEY", "test");
+    vi.stubGlobal("fetch", vi.fn(async () => new Response("<html>Bad gateway</html>", { status: 502 })));
+    try {
+      await expect(scrapeUrl("https://shop.test/down", { useProxy: true })).rejects.toThrow("Fallback provider error: HTTP 502");
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
 describe("scrapeUrl block detection by page content", () => {
   // Matching "captcha" anywhere in the source failed real shops in seconds
   // and parked monitors that would have worked.

@@ -123,8 +123,8 @@ export async function POST(request: Request) {
 }
 
 function callScraper(scraperUrl: string, scraperKey: string, payload: { url: string; useProxy?: boolean }) {
-  // The proxied call spends up to 45s at Scrapfly before rendering starts.
-  // 55s direct plus 60s proxied stays inside maxDuration.
+  // 55s direct plus 60s proxied stays inside maxDuration. The scraper waits up
+  // to 75s for the proxy, so a slow first scan is left to the background retries.
   return fetch(`${scraperUrl}/api/scrape`, {
     method: "POST",
     headers: {

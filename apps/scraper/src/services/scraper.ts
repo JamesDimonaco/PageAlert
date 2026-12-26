@@ -105,7 +105,12 @@ async function launchBrowser(): Promise<LaunchedBrowser> {
   }
 }
 
-const UNBLOCKER_TIMEOUT_MS = 45_000;
+/**
+ * Scrapfly runs a fetch we drop to its end and bills it, so waiting costs
+ * less than asking again. At 45s, 3% of fetches were dropped. 75s leaves room
+ * to read the page inside the scheduler's 90s budget.
+ */
+const UNBLOCKER_TIMEOUT_MS = 75_000;
 
 /** Prefix for failures of the fallback provider itself, as opposed to the site blocking us. */
 export const FALLBACK_PROVIDER_ERROR = "Fallback provider error";
@@ -141,15 +146,18 @@ async function fetchViaUnblocker(url: string): Promise<string | null> {
     return null;
   }
   // asp=true lets Scrapfly escalate the proxy pool only when a site needs it,
-  // so a plain page costs 6 credits and a protected one up to 30.
+  // so a plain page costs 6 credits. The average was 34 in December 2026.
   const params = new URLSearchParams({ key, url, render_js: "true", asp: "true" });
   // Its own budget, not the page timeout: callers rarely pass one, and the
-  // 30s default cut off anti-bot passes that take 30–45s. 45s still leaves
-  // room for extraction inside the scheduler's 90s budget.
+  // 30s default is too short for an anti-bot pass.
   const res = await fetch(`https://api.scrapfly.io/scrape?${params}`, {
     signal: AbortSignal.timeout(UNBLOCKER_TIMEOUT_MS),
   });
-  const body = (await res.json().catch(() => null)) as ScrapflyResponse | null;
+  const body = (await res.json().catch((error: unknown) => {
+    // Our own cut-off, half way through the page, is not an unreadable answer.
+    if (error instanceof Error && error.name === "TimeoutError") throw error;
+    return null;
+  })) as ScrapflyResponse | null;
   const result = body?.result;
   // Scrapfly got through and the shop answered "gone", whether Scrapfly
   // calls that a failure or passes the page on. Not a provider fault.
