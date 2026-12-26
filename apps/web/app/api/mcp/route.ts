@@ -115,6 +115,14 @@ function afterFailedScan(error: string) {
     : { status: "error", next: "The first scan failed. The user can fix the monitor or retry it from the dashboard." };
 }
 
+// What an AI app may do without asking the user. Claude and ChatGPT need all
+// three on every tool before they list the server in their directories.
+const READS = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+/** Takes any URL or searches the web, and spends an allowance or adds a monitor. */
+const ADDS = { readOnlyHint: false, destructiveHint: false, openWorldHint: true };
+/** Overwrites or deletes something the user saved. */
+const CHANGES = { readOnlyHint: false, destructiveHint: true, openWorldHint: false };
+
 function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: string, userId: string) {
   server.registerTool(
     "preview_page",
@@ -129,6 +137,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         "If the site blocks the read, it tries once through a proxy, up to 5 times a day per user, " +
         "while the service's hourly proxy allowance lasts.",
       inputSchema: z.object({ url, prompt }),
+      annotations: ADDS,
     },
     async (args) => {
       const rejection = await urlRejection(args.url);
@@ -197,6 +206,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         alertOn: alertOn.optional().describe("Stock and price alerts. Left out, the first scan of a product page sets them from the prompt."),
         folderId: folderId.optional(),
       }),
+      annotations: ADDS,
     },
     async (args) => {
       const rejection = await urlRejection(args.url);
@@ -263,7 +273,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         "a product's shop pages: pass it to get_product. neverSucceeded means PageAlert has never read the page " +
         "successfully, which usually means the monitor needs fixing.",
       inputSchema: z.object({}),
-      annotations: { readOnlyHint: true },
+      annotations: READS,
     },
     async () => {
       try {
@@ -291,7 +301,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
           .optional()
           .describe(`How many to return. Defaults to ${DEFAULT_AGENT_MATCHES}.`),
       }),
-      annotations: { readOnlyHint: true },
+      annotations: READS,
     },
     async (args) => {
       try {
@@ -321,7 +331,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
           .optional()
           .describe(`How many to return. Defaults to ${DEFAULT_AGENT_MATCHES}.`),
       }),
-      annotations: { readOnlyHint: true },
+      annotations: READS,
     },
     async (args) => {
       try {
@@ -352,7 +362,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
           .optional()
           .describe(`How many to return. Defaults to ${DEFAULT_AGENT_MATCHES}.`),
       }),
-      annotations: { readOnlyHint: true },
+      annotations: READS,
     },
     async (args) => {
       try {
@@ -382,7 +392,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         folderId: folderId.nullable().optional().describe("A folder id from create_folder, or null to take it out of its folder."),
         url: z.string().optional().describe("Not allowed. Present only so the refusal can say why."),
       }),
-      annotations: { idempotentHint: true },
+      annotations: { ...CHANGES, idempotentHint: true },
     },
     async (args) => {
       try {
@@ -408,9 +418,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         query: z.string().min(2).max(200).describe("The product's name, e.g. 'Sony WH-1000XM5'."),
         region: region.describe("Country to search in."),
       }),
-      // Not read-only: each call spends one of the user's daily searches, and
-      // clients skip asking the user before a read-only tool.
-      annotations: { readOnlyHint: false },
+      annotations: ADDS,
     },
     async (args) => {
       try {
@@ -439,6 +447,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         checkInterval: intervals.optional().describe("How often to check. Defaults to 1h, or 6h on the free plan."),
         folderId: folderId.optional(),
       }),
+      annotations: ADDS,
     },
     async (args) => {
       const rejections = await Promise.all(args.urls.map(urlRejection));
@@ -464,7 +473,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         "when PageAlert has its prices: a range covers only that time. " +
         "Prices are in minor units. null means not read yet, or the page did not show it.",
       inputSchema: z.object({ productId: z.string().describe("The productId from create_product or list_monitors.") }),
-      annotations: { readOnlyHint: true },
+      annotations: READS,
     },
     async (args) => {
       try {
@@ -498,7 +507,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         addUrls: z.array(url).max(8).optional().describe("Shop pages to add. One already in the product is left as it is."),
         removeMonitorIds: z.array(z.string()).max(24).optional().describe("Listings to stop watching, by monitorId from get_product."),
       }),
-      annotations: { idempotentHint: true },
+      annotations: { ...CHANGES, openWorldHint: true, idempotentHint: true },
     },
     async (args) => {
       const rejections = await Promise.all((args.addUrls ?? []).map(urlRejection));
@@ -521,7 +530,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         "If the user already has a folder with this name, returns that one. Pass its id as folderId to " +
         "create_monitor, create_product, update_monitor or update_product. A folder holds no settings.",
       inputSchema: z.object({ name: z.string().min(1).max(100) }),
-      annotations: { idempotentHint: true },
+      annotations: { ...ADDS, openWorldHint: false, idempotentHint: true },
     },
     async (args) => {
       try {
@@ -536,9 +545,9 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
     "delete_monitor",
     {
       title: "Delete a monitor",
-      description: "Delete a monitor and its history for good. Confirm with the user first.",
+      description: "Delete a monitor and its history for good. It can't be undone.",
       inputSchema: z.object({ monitorId }),
-      annotations: { destructiveHint: true },
+      annotations: CHANGES,
     },
     async (args) => {
       try {

@@ -34,7 +34,14 @@ export function HeroCTA() {
         onClick={() => trackEvent("homepage_cta_clicked", { cta: "example_link_hero" })}
         className="text-sm text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4 decoration-muted-foreground/30 hover:decoration-foreground"
       >
-        Or see a sample monitor first &rarr;
+        See a sample monitor first &rarr;
+      </Link>
+      <Link
+        href="/connect"
+        onClick={() => trackEvent("homepage_cta_clicked", { cta: "connect_ai_hero" })}
+        className="text-sm text-muted-foreground hover:text-foreground transition-colors underline underline-offset-4 decoration-muted-foreground/30 hover:decoration-foreground"
+      >
+        Or ask Claude to watch it for you &rarr;
       </Link>
     </div>
   );
