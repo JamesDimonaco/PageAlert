@@ -233,13 +233,17 @@ describe("scrapeUrl through the fallback proxy", () => {
 // successes still arriving right up to it. Scrapfly runs a dropped fetch to
 // its end and bills it, so each one was paid for, lost, and paid for again.
 describe("scrapeUrl when the fallback proxy is slow", () => {
-  it("waits 75s for a proxied page", async () => {
+  // First scans and previews have someone waiting, and time limits built round 45s.
+  it.each([
+    ["45s", undefined, 45_000],
+    ["as long as the caller asks", 75_000, 75_000],
+  ])("waits %s for a proxied page", async (_name, proxyTimeout, expected) => {
     vi.stubEnv("SCRAPFLY_API_KEY", "test");
     const limit = vi.spyOn(AbortSignal, "timeout");
     vi.stubGlobal("fetch", vi.fn(async () => Response.json({ result: { success: true, status_code: 200, content: "<p>page</p>" } })));
     try {
-      await scrapeUrl("https://shop.test/slow", { useProxy: true });
-      expect(limit).toHaveBeenCalledExactlyOnceWith(75_000);
+      await scrapeUrl("https://shop.test/slow", { useProxy: true, proxyTimeout });
+      expect(limit).toHaveBeenCalledExactlyOnceWith(expected);
     } finally {
       limit.mockRestore();
       vi.unstubAllGlobals();

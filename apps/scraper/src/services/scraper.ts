@@ -105,12 +105,8 @@ async function launchBrowser(): Promise<LaunchedBrowser> {
   }
 }
 
-/**
- * Scrapfly runs a fetch we drop to its end and bills it, so waiting costs
- * less than asking again. At 45s, 3% of fetches were dropped. 75s leaves room
- * to read the page inside the scheduler's 90s budget.
- */
-const UNBLOCKER_TIMEOUT_MS = 75_000;
+/** How long to wait for the proxy, unless the caller can wait longer. */
+const UNBLOCKER_TIMEOUT_MS = 45_000;
 
 /** Prefix for failures of the fallback provider itself, as opposed to the site blocking us. */
 export const FALLBACK_PROVIDER_ERROR = "Fallback provider error";
@@ -139,7 +135,7 @@ type ScrapflyResponse = {
  * protection and returns rendered HTML. Null when no key is configured so
  * the caller falls back to a direct fetch. Docs: docs/research/unblocker-providers.md
  */
-async function fetchViaUnblocker(url: string): Promise<string | null> {
+async function fetchViaUnblocker(url: string, timeout: number): Promise<string | null> {
   const key = process.env.SCRAPFLY_API_KEY;
   if (!key) {
     console.warn("[scraper] Fallback requested but SCRAPFLY_API_KEY not set, using direct connection");
@@ -151,7 +147,7 @@ async function fetchViaUnblocker(url: string): Promise<string | null> {
   // Its own budget, not the page timeout: callers rarely pass one, and the
   // 30s default is too short for an anti-bot pass.
   const res = await fetch(`https://api.scrapfly.io/scrape?${params}`, {
-    signal: AbortSignal.timeout(UNBLOCKER_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeout),
   });
   const body = (await res.json().catch((error: unknown) => {
     // Our own cut-off, half way through the page, is not an unreadable answer.
@@ -186,7 +182,7 @@ function withBaseHref(html: string, url: string): string {
 
 export async function scrapeUrl(
   url: string,
-  options?: { timeout?: number; waitFor?: string; retryAttempt?: number; useProxy?: boolean }
+  options?: { timeout?: number; waitFor?: string; retryAttempt?: number; useProxy?: boolean; proxyTimeout?: number }
 ): Promise<ScrapeResponse> {
   // SSRF protection: validate URL before making any request
   await validateUrlForScraping(url);
@@ -206,7 +202,7 @@ export async function scrapeUrl(
   if (useProxy) await browser();
 
   // Fetched before taking a browser slot: the wait is pure HTTP
-  const unblockedHtml = useProxy ? await fetchViaUnblocker(url) : null;
+  const unblockedHtml = useProxy ? await fetchViaUnblocker(url, options?.proxyTimeout ?? UNBLOCKER_TIMEOUT_MS) : null;
 
   // Resource exhaustion protection: limit concurrent contexts
   await acquireContextSlot();

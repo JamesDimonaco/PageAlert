@@ -30,6 +30,13 @@ const MAX_STRING_ARRAY_ITEMS = 20;
  */
 const MAX_HANDOFF_TEXT_LENGTH = 250_000;
 
+/**
+ * How long a routine check waits for the proxy. Scrapfly runs a fetch we drop
+ * to its end and bills it, so waiting costs less than asking again: at 45s, 3%
+ * were dropped. The scheduler gives this route 90s, page reading included.
+ */
+const PROXY_WAIT_MS = 75_000;
+
 const quickCheckSchema = z.object({
   url: z.string().url().max(MAX_URL_LENGTH),
   matchConditions: z.object({
@@ -102,7 +109,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
   const { url, matchConditions, timeout, retryAttempt, useProxy, productTitle, includeText } = c.req.valid("json");
 
   try {
-    const scraped = await scrapeUrl(url, { timeout, retryAttempt, useProxy });
+    const scraped = await scrapeUrl(url, { timeout, retryAttempt, useProxy, proxyTimeout: PROXY_WAIT_MS });
 
     const text = scraped.text;
 

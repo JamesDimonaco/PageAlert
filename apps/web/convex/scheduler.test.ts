@@ -1754,6 +1754,18 @@ async function operatorAlerts(t: ReturnType<typeof convexTest>, saying: RegExp):
     .filter((text) => saying.test(text));
 }
 
+// The scraper's words for a slow page say "blocking", so the owner's log called
+// it a block, and never a timeout.
+test("a slow page is logged as a timeout, and a refusal as a block", async () => {
+  const slow = await checkAgainst(async () =>
+    Response.json({ error: "check_failed", message: "Page took too long to load. The site may be slow or blocking automated access." }, { status: 504 })
+  );
+  expect(slow.logs).toMatchObject([{ status: "timeout" }]);
+  expect(slow.logs[0]!.blocked).toBeUndefined();
+  const refused = await checkAgainst(async () => Response.json({ accessible: false, blocked: true, blockReason: "HTTP 403" }));
+  expect(refused.logs).toMatchObject([{ status: "error", blocked: true }]);
+});
+
 // A redeploy or a Railway outage makes every due check fail at once. Counted
 // against the monitors, fifteen minutes of that walked each one up its retry
 // ladder into "error", emailed its owner about our fault, and left it waiting
