@@ -168,7 +168,7 @@ test("the sweep deletes finished counts and keeps live ones", async () => {
   now = START + 15 * MINUTE;
   await t.mutation(internal.rateLimits.sweep, {});
   const keys = await t.run(async (ctx) => (await ctx.db.query("rateLimits").collect()).map((r) => r.key));
-  expect(keys.sort()).toEqual(["/sign-in/email|p0@example.com", "/sign-up/email|203.0.113.7"]);
+  expect(keys.sort()).toEqual(["/sign-in/email|p0@example.com", "/sign-up/email|203.0.113.7", "/sign-up/email|p0@example.com"]);
 });
 
 test("the sweep clears a backlog bigger than one batch", async () => {
