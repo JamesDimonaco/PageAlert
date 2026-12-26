@@ -409,6 +409,16 @@ describe("password reset", () => {
     expect(emailsTo("victim@example.com").filter((e) => e.subject.startsWith("Welcome"))).toHaveLength(1);
   });
 
+  // Better Auth ends the sessions after our clean-up. In between, the stranger
+  // could put back what it removed, so it ends them itself.
+  test("the clean-up of an unconfirmed account ends its sessions in the same step", async () => {
+    const app = setup();
+    const { cookie } = await app.signUp("victim@example.com");
+    const { _id } = await app.user("victim@example.com");
+    await app.t.mutation(internal.account.confirmEmailByReset, { userId: _id, email: "victim@example.com" });
+    expect((await app.request("/get-session", { cookie })).json).toBeNull();
+  });
+
   // A Convex token outlives its session by up to 15 minutes, and an API key made
   // with it would last for good.
   test("a token from before the reset cannot make an API key or add a channel", async () => {

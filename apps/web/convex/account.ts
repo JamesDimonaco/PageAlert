@@ -99,6 +99,8 @@ export const confirmEmailByReset = internalMutation({
     await ctx.runMutation(components.betterAuth.adapter.updateOne, {
       input: { model: "user", where: [{ field: "_id", operator: "eq", value: userId }], update: { emailVerified: true } },
     });
+    // Better Auth ends them too, but after this, and in between they could put things back.
+    await deleteAllAuthRows(ctx, { model: "session", where: [{ field: "userId", operator: "eq", value: userId }] });
     for (const table of ["apiKeys", "notificationSettings", "pushSubscriptions"] as const) {
       const rows = await ctx.db
         .query(table)
