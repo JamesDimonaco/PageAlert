@@ -99,8 +99,8 @@ test("with no shared key set, an empty key header is not taken for our site", as
   expect(await post("/sign-in/email", body("/sign-in/email", 10), headers(10))).toBe(429);
 });
 
-// These two send an email, so many visitors together could fill one stranger's inbox.
-test.each(["/request-password-reset", "/send-verification-email"])(
+// These send an email, so many visitors together could fill one stranger's inbox.
+test.each(["/sign-up/email", "/request-password-reset", "/send-verification-email"])(
   "%s: one inbox gets 3 an hour, however many visitors ask",
   async (path) => {
     const { post } = setup();

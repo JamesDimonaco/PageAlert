@@ -37,7 +37,7 @@ export async function isBanned(ctx: QueryCtx | MutationCtx, userId: string): Pro
  * a notification setting puts the deleted address straight back in the
  * database; an activity stamp makes the erasure audit cry wolf. Reads and
  * edits of the user's own rows need no guard: the rows are gone, so they
- * find nothing.
+ * find nothing. Deleting the account asks too, because it cannot be undone.
  *
  * Mutations behind a button call requireLiveAccount and throw. The ones the
  * dashboard fires on its own on every load check this directly and write
@@ -118,6 +118,11 @@ export const confirmEmailByReset = internalMutation({
         if (on?.length && !on.includes("email")) await ctx.db.patch(_id, { notificationChannels: [...on, "email"] });
       }
     }
+    const rollouts = await ctx.db
+      .query("channelRollouts")
+      .withIndex("by_userId_and_channel", (q) => q.eq("userId", userId))
+      .collect();
+    for (const row of rollouts) await ctx.db.delete(row._id);
     await deleteOAuthRows(ctx, userId);
     // A Google or GitHub sign-in the stranger made it with would still open it.
     await ctx.runMutation(components.betterAuth.adapter.deleteMany, {
@@ -137,7 +142,7 @@ export const confirmEmailByReset = internalMutation({
 /**
  * Refuses a caller whose account has been deleted (see isLiveAccount) or whose
  * session has ended. A password reset ends sessions to get someone out, and
- * their token must not make an API key or a channel that outlives it.
+ * their token must not delete the account, or make an API key or a channel that outlives it.
  */
 export async function requireLiveAccount(ctx: MutationCtx, userId: string): Promise<void> {
   if (!(await isLiveAccount(ctx, userId))) throw new ConvexError("This account no longer exists.");

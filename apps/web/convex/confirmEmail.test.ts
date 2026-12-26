@@ -421,9 +421,13 @@ describe("password reset", () => {
       ids[name] = await addMonitor(app, name === "theirs" ? "someone-else" : _id);
       await app.t.run((ctx) => ctx.db.patch(ids[name], { notificationChannels: channels && [...channels] }));
     }
-    await app.t.run(async (ctx) => {
+    const product = await app.t.run(async (ctx) => {
+      await ctx.db.insert("channelRollouts", { userId: _id, channel: "telegram", at: START });
       await ctx.db.insert("channelClaims", { channel: "telegram", target: "chat", userId: _id, claimedAt: START });
       await ctx.db.insert("phoneVerifications", { userId: _id, phone: "+447700900000", code: "123456", expiresAt: START, attempts: 0 });
+      return ctx.db.insert("monitorGroups", {
+        userId: _id, name: "Switch", region: "UK", alertOn: {}, notificationChannels: ["telegram"], checkInterval: "24h", listings: [], createdAt: START, updatedAt: START,
+      });
     });
     await app.t.mutation(internal.account.confirmEmailByReset, { userId: _id, email: "ann@example.com" });
 
@@ -432,6 +436,10 @@ describe("password reset", () => {
     expect(await channels("everything")).toBeUndefined();
     expect(await channels("silent")).toEqual([]);
     expect(await channels("theirs")).toEqual(["telegram"]);
+    // A shop added to the product later copies its channels.
+    expect((await app.t.run((ctx) => ctx.db.get(product)))?.notificationChannels).toEqual(["telegram", "email"]);
+    // Left behind, it would stop their own Telegram being turned on when they connect it.
+    expect(await app.t.run((ctx) => ctx.db.query("channelRollouts").collect())).toEqual([]);
     expect(await app.t.run((ctx) => ctx.db.query("channelClaims").collect())).toEqual([]);
     expect(await app.t.run((ctx) => ctx.db.query("phoneVerifications").collect())).toEqual([]);
   });
