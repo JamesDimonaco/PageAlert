@@ -23,12 +23,15 @@ export const captureError = (error: unknown, distinctId?: string, properties?: R
 const isTracked = () => Boolean(posthog && process.env.ANTHROPIC_API_KEY);
 
 /**
- * Per-call PostHog fields, so a generation counts against the user who caused
- * it. Without one the wrapper already skips creating a person. Only the
- * wrapped client strips these fields, so the plain client must not receive them.
+ * PostHog fields every AI call must carry. Privacy mode sends the cost and
+ * leaves out the text: prompts and pages belong to the person watching them.
+ * It is set per call because @posthog/ai 7 ignores the client's own setting.
+ * The user id counts a generation against whoever caused it; without one the
+ * wrapper already skips creating a person. Only the wrapped client strips
+ * these fields, so the plain client must not receive them.
  */
 export const trackingParams = (userId?: string) =>
-  isTracked() && userId ? { posthogDistinctId: userId } : {};
+  isTracked() ? { posthogPrivacyMode: true, ...(userId ? { posthogDistinctId: userId } : {}) } : {};
 
 export const getClient = (): AnthropicOriginal => {
   const apiKey = process.env.ANTHROPIC_API_KEY;

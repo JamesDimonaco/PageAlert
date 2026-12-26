@@ -342,6 +342,16 @@ async function onUnchangedPage(reads: Stock[]) {
   return { ...seeded, check, scoreCalls: () => scoreCalls };
 }
 
+// The scraper may wait 75s for the proxy, then has 30s to load the page. Giving
+// up sooner throws away a read that is already paid for, and pays for another.
+test.each([[true, 135_000], [false, 90_000]])("a check through the proxy (%s) is given %i ms", async (proxyPreferred, limit) => {
+  const timeout = vi.spyOn(AbortSignal, "timeout");
+  const { t, id, check } = await onUnchangedPage([{ inStock: true, price: 29900, currency: "GBP" }]);
+  await t.run((ctx) => ctx.db.patch(id, { proxyPreferred }));
+  await check();
+  expect(timeout.mock.calls[0]).toEqual([limit]);
+});
+
 // The second read that confirms a big drop has to happen even when the page
 // has not changed since. If the held read advanced the fingerprint, the
 // unchanged-page gate would skip every later read and the drop would never

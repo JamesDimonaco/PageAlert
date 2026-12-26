@@ -584,7 +584,7 @@ export default defineSchema({
     .index("by_userId", ["userId"])
     .index("by_status", ["status"]),
 
-  // When each user was last in the app, stamped by the dashboard itself.
+  // When each user was last here, stamped by the dashboard and by tools their AI app uses.
   //
   // Better Auth's session table looks like the natural place to read this, and
   // the admin dashboard does, but it deletes a session row on sign-out and
@@ -592,7 +592,7 @@ export default defineSchema({
   // who returns after their cookie lapsed and bounces off the login page,
   // leaves no trace at all. The inactivity reaper pauses monitors on the
   // strength of this number, so it needs one nothing else can delete.
-  // Throttled to one write an hour per user; see account.touchLastSeen.
+  // Throttled to one write an hour per user; see account.recordVisit.
   userActivity: defineTable({
     userId: v.string(),
     lastSeenAt: v.number(),

@@ -6,7 +6,6 @@ import { feedbackSlotKey, mcpCallPrefix, previewUserPrefix } from "./shared";
 import { deleteOAuthRows } from "./connectedApps";
 import type { Id, TableNames } from "./_generated/dataModel";
 
-/** Is this user currently banned? Shared by every mutation that gates on ban status. */
 /** The user's one userActivity row, or null if they have none yet. */
 export function activityRow(ctx: QueryCtx | MutationCtx, userId: string) {
   return ctx.db
@@ -15,6 +14,7 @@ export function activityRow(ctx: QueryCtx | MutationCtx, userId: string) {
     .unique();
 }
 
+/** Is this user currently banned? Shared by every mutation that gates on ban status. */
 export async function isBanned(ctx: QueryCtx | MutationCtx, userId: string): Promise<boolean> {
   const row = await ctx.db
     .query("bannedUsers")
@@ -589,8 +589,8 @@ export const auditErasure = internalMutation({
 });
 
 /**
- * Record that this user is here right now, from a dashboard load or a call by
- * their AI app; the inactivity reaper reads it to decide whether anybody is
+ * Record that this user is here right now, from a dashboard load or a tool
+ * their AI app used; the inactivity reaper reads it to decide whether anybody is
  * still there. See the userActivity comment in schema.ts for why
  * the Better Auth session table cannot answer that on its own.
  *
@@ -605,10 +605,7 @@ export const RETURN_AFTER_MS = 3 * DAY_MS;
 
 export async function recordVisit(ctx: MutationCtx, userId: string, email: string | undefined): Promise<void> {
   const now = Date.now();
-  const row = await ctx.db
-    .query("userActivity")
-    .withIndex("by_userId", (q) => q.eq("userId", userId))
-    .unique();
+  const row = await activityRow(ctx, userId);
   if (!row) {
     // Fires on every navigation, so a dead session gets silence, not an error.
     if (!(await isLiveAccount(ctx, userId))) return;

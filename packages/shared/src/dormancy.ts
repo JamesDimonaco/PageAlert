@@ -76,7 +76,7 @@ export type DormancyInput = {
  * was reading an alert last week "never seen since signup".
  */
 export function lastSeenFrom(signals: {
-  /** Our own stamp, written when the dashboard loads. The only one nothing deletes. */
+  /** Our own stamp, written when the dashboard loads or their AI app uses a tool. The only one nothing deletes. */
   touchedAt?: number;
   /** Newest Better Auth session.updatedAt, i.e. last opened the app. */
   sessionAt?: number;

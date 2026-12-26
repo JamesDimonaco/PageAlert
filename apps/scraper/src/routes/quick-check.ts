@@ -33,7 +33,7 @@ const MAX_HANDOFF_TEXT_LENGTH = 250_000;
 /**
  * How long a routine check waits for the proxy. Scrapfly runs a fetch we drop
  * to its end and bills it, so waiting costs less than asking again: at 45s, 3%
- * were dropped. The scheduler gives this route 90s, page reading included.
+ * were dropped. The scheduler gives a proxied check 135s, page reading included.
  */
 const PROXY_WAIT_MS = 75_000;
 

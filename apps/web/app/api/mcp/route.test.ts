@@ -45,9 +45,18 @@ test("a call past the account's limit is told to slow down, not to sign in again
 
 test("a batch is counted as every call in it, and the body still reaches the tools", async () => {
   expect((await call()).status).toBe(200);
-  expect(convex.countCalls).toHaveBeenLastCalledWith({ key: "a-token", calls: 1 });
+  expect(convex.countCalls).toHaveBeenLastCalledWith({ key: "a-token", calls: 1, usesTool: false });
   expect((await call([PING, { ...PING, id: 2 }])).status).toBe(200);
-  expect(convex.countCalls).toHaveBeenLastCalledWith({ key: "a-token", calls: 2 });
+  expect(convex.countCalls).toHaveBeenLastCalledWith({ key: "a-token", calls: 2, usesTool: false });
+});
+
+// Only a tool shows that a person is there. See countCalls.
+test("a call to a tool is marked as one, alone or in a batch", async () => {
+  const tool = { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "no_such_tool", arguments: {} } };
+  await call(tool);
+  expect(convex.countCalls).toHaveBeenLastCalledWith({ key: "a-token", calls: 1, usesTool: true });
+  await call([PING, tool]);
+  expect(convex.countCalls).toHaveBeenLastCalledWith({ key: "a-token", calls: 2, usesTool: true });
 });
 
 // Calls made at the same moment can collide on the count. That is not the agent's fault.

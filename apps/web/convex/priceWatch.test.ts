@@ -17,11 +17,15 @@ const card = {
   snippet: "£1,584.98 PAYPAL Add To Basket",
 };
 
+/** Its title fits every watched page. */
+const onEveryPage = { ...card, title: "RTX 5080, RTX 5070 Ti, RX 9070 XT, 32GB (2x16GB) 6000, 2TB" };
+const HOUR = 60 * 60_000;
+
 let telegrams: string[];
 let requests: { url: string; body: Record<string, unknown> }[];
 
 /** Answer every quick check with `respond`, and catch what goes to Telegram. */
-function stubScraper(respond: () => Response) {
+function stubScraper(respond: (pageUrl: string) => Response) {
   vi.stubGlobal("fetch", async (url: string, init: RequestInit) => {
     const body = JSON.parse(String(init.body)) as Record<string, unknown>;
     if (url.startsWith("https://api.telegram.org/")) {
@@ -29,7 +33,7 @@ function stubScraper(respond: () => Response) {
       return Response.json({ ok: true });
     }
     requests.push({ url, body });
-    return respond();
+    return respond(String(body.url));
   });
 }
 
@@ -50,11 +54,19 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+async function roundAt(t: ReturnType<typeof convexTest>, time: number) {
+  vi.setSystemTime(time);
+  await t.mutation(internal.priceWatch.startRound, {});
+  // Not finishAllScheduledFunctions: it moves the clock on during a read, so the report would run too soon.
+  while (vi.getTimerCount() > 0) {
+    vi.advanceTimersToNextTimer();
+    await t.finishInProgressScheduledFunctions();
+  }
+}
+
 const rows = (t: ReturnType<typeof convexTest>) => t.run((ctx) => ctx.db.query("priceSnapshots").collect());
 
 test("a round reads every watched page once and stores its cards", async () => {
-  // One card that is on every page, or the others would fail and be read again.
-  const onEveryPage = { ...card, title: "RTX 5080, RTX 5070 Ti, RX 9070 XT, 32GB (2x16GB) 6000, 2TB" };
   stubScraper(() => Response.json({ accessible: true, scrapedAt: SCRAPED_AT, candidates: [onEveryPage] }));
   const t = convexTest(schema, modules);
   await t.mutation(internal.priceWatch.startRound, {});
@@ -74,12 +86,11 @@ test("a round reads every watched page once and stores its cards", async () => {
 // Scan prints no price on a card it cannot sell. All of them so is news for
 // the chart, and a gap there would hide it.
 test("a part that is sold out everywhere is stored, not reported as a failure", async () => {
-  const soldOut = { ...card, price: null, snippet: "NOTIFY ME when available" };
+  const soldOut = { ...onEveryPage, price: null, snippet: "NOTIFY ME when available" };
   stubScraper(() => Response.json({ accessible: true, scrapedAt: SCRAPED_AT, candidates: [soldOut] }));
   const t = convexTest(schema, modules);
-  await t.action(internal.priceWatch.readPage, { pageId: PAGE.id });
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await rows(t)).toMatchObject([{ cards: [{ title: card.title, buyable: false }] }]);
+  await roundAt(t, Date.now());
+  expect((await rows(t)).filter((r) => r.pageId === PAGE.id)).toMatchObject([{ cards: [{ title: onEveryPage.title, buyable: false }] }]);
   expect(telegrams).toEqual([]);
 });
 
@@ -99,30 +110,38 @@ test.each([
 ])("a page that %s stores nothing and tells James, once a day", async (_what, respond) => {
   stubScraper(respond);
   const t = convexTest(schema, modules);
-  const read = async () => {
-    await t.action(internal.priceWatch.readPage, { pageId: PAGE.id });
-    await t.finishAllScheduledFunctions(vi.runAllTimers);
-  };
-  await read();
-  vi.advanceTimersByTime(18 * 60 * 60_000);
-  await read();
+  const start = Date.now();
+  await roundAt(t, start);
+  await roundAt(t, start + 18 * HOUR);
   expect(await rows(t)).toEqual([]);
+  // All five pages share one shop and one scraper, so one outage fails them all.
   expect(telegrams).toHaveLength(1);
-  expect(telegrams[0]).toContain(PAGE.id);
+  for (const page of WATCHED_PAGES) expect(telegrams[0]).toContain(page.id);
 
-  // The fourth round on. It can fail faster than the first one did.
-  vi.advanceTimersByTime(6 * 60 * 60_000 - 80_000);
-  await read();
+  await roundAt(t, start + 24 * HOUR);
   expect(telegrams).toHaveLength(2);
 });
 
-// All five pages share one shop and one scraper, so one outage fails them all.
-test("a whole round that fails sends one message, not five", async () => {
-  stubScraper(() => new Response("down", { status: 502 }));
+// One page whose layout changed for good must not hide the next one to break, even for a day.
+test("a page that breaks later the same day is still reported, and only that page", async () => {
+  let broken = [PAGE.url];
+  stubScraper((url) =>
+    broken.includes(url)
+      ? new Response("down", { status: 502 })
+      : Response.json({ accessible: true, scrapedAt: SCRAPED_AT, candidates: [onEveryPage] })
+  );
   const t = convexTest(schema, modules);
-  await t.mutation(internal.priceWatch.startRound, {});
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(telegrams).toHaveLength(1);
+  const start = Date.now();
+  await roundAt(t, start);
+  expect(telegrams[0]).toContain(PAGE.id);
+  expect(telegrams[0]).not.toContain("nvme-2tb-scan");
+
+  broken = [PAGE.url, WATCHED_PAGES.find((p) => p.id === "nvme-2tb-scan")!.url];
+  await roundAt(t, start + 6 * HOUR);
+  expect(telegrams).toHaveLength(2);
+  expect(telegrams[1]).toContain("nvme-2tb-scan");
+  expect(telegrams[1]).not.toContain(PAGE.id);
+  expect(telegrams[1]).not.toContain("ddr5-32gb-scan");
 });
 
 // A scraper deploy takes a minute or two. Without a second try that is a hole
@@ -132,12 +151,11 @@ test("a read that fails once is tried again, and nobody is told", async () => {
   stubScraper(() =>
     ++calls === 1
       ? new Response("restarting", { status: 502 })
-      : Response.json({ accessible: true, scrapedAt: SCRAPED_AT, candidates: [card] })
+      : Response.json({ accessible: true, scrapedAt: SCRAPED_AT, candidates: [onEveryPage] })
   );
   const t = convexTest(schema, modules);
-  await t.action(internal.priceWatch.readPage, { pageId: PAGE.id });
-  await t.finishAllScheduledFunctions(vi.runAllTimers);
-  expect(await rows(t)).toHaveLength(1);
+  await roundAt(t, Date.now());
+  expect(await rows(t)).toHaveLength(WATCHED_PAGES.length);
   expect(telegrams).toEqual([]);
 });
 

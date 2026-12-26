@@ -587,8 +587,10 @@ async function handler(request: Request): Promise<Response> {
 
   // Null for a body that is not JSON, which the handler below answers.
   const body: unknown = await request.clone().json().catch(() => null);
+  const calls: unknown[] = Array.isArray(body) ? body : [body];
+  const usesTool = calls.some((c) => (c as { method?: unknown } | null)?.method === "tools/call");
   const allowed = await convex
-    .mutation(api.apiKeys.countCalls, { key: apiKey, calls: Array.isArray(body) ? body.length : 1 })
+    .mutation(api.apiKeys.countCalls, { key: apiKey, calls: calls.length, usesTool })
     .catch((e: unknown) => {
       logger.warn("mcp: call not counted", { userId: owner.userId, error: String(e) });
       return true;
