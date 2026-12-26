@@ -25,7 +25,7 @@ export default function TermsPage() {
 
       <main id="main" className="mx-auto max-w-4xl px-6 py-16">
         <h1 className="text-3xl font-bold tracking-tight mb-2">Terms of Service</h1>
-        <p className="text-sm text-muted-foreground mb-12">Last updated: 14 December 2026</p>
+        <p className="text-sm text-muted-foreground mb-12">Last updated: 26 December 2026</p>
 
         <div className="prose prose-invert prose-sm max-w-none space-y-8 text-muted-foreground [&_h2]:text-foreground [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:mt-10 [&_h2]:mb-4 [&_strong]:text-foreground">
           <h2>Agreement</h2>
