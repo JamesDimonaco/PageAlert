@@ -62,6 +62,9 @@ export const feedbackSlotKey = (userId: string) => `contact:${userId}`;
 /** Start of a user's daily preview proxy counter names. Account deletion removes their rows by it. */
 export const previewUserPrefix = (userId: string) => `previewProxy:${userId}:`;
 
+/** Start of a user's MCP call counter names. Account deletion removes their row by it. */
+export const mcpCallPrefix = (userId: string) => `mcpCalls:${userId}:`;
+
 /** Maximum retry attempts before marking a monitor as error */
 export const MAX_RETRIES = 3;
 

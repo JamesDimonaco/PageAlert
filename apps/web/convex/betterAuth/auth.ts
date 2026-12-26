@@ -6,8 +6,9 @@ import type { BetterAuthOptions } from "better-auth";
 import { betterAuth } from "better-auth";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { admin } from "better-auth/plugins";
+import { oauthProvider } from "@better-auth/oauth-provider";
 import { polar, checkout, portal, webhooks } from "@polar-sh/better-auth";
-import { grantsAccess, periodEndMs, productTier, TIER_RANK } from "@prowl/shared";
+import { grantsAccess, hashApiKey, periodEndMs, productTier, TIER_RANK } from "@prowl/shared";
 
 // Polyfill Buffer for Convex runtime — @polar-sh/sdk/webhooks uses
 // Buffer.from() for webhook signature verification which isn't available
@@ -213,6 +214,35 @@ async function grantFromSubscription(ctx: GenericCtx<DataModel>, sub: Subscripti
   }
 }
 
+/** The MCP endpoint, as the user pastes it into an AI app. Tokens are issued for this URL only. */
+export function mcpResource(): string {
+  return `${process.env.SITE_URL ?? "https://pagealert.io"}/api/mcp`;
+}
+
+type AuthAdapterFactory = ReturnType<typeof authComponent.adapter>;
+
+/**
+ * Writes `revoked: null` on each new refresh token. The provider rotates one
+ * by updating the row "where revoked is null", and the Convex adapter in
+ * @convex-dev/better-auth 0.12 does not match an unset field against null, so
+ * without this every refresh fails and an app is cut off after an hour.
+ * 0.13 fixes the match but needs Better Auth 1.7: drop this with that upgrade.
+ */
+export function withRevocableRefreshTokens(factory: AuthAdapterFactory): AuthAdapterFactory {
+  return (options) => {
+    const adapter = factory(options);
+    const create = adapter.create;
+    adapter.create = ((input) =>
+      create(
+        input.model === "oauthRefreshToken" ? { ...input, data: { ...input.data, revoked: null } } : input
+      )) as typeof create;
+    return adapter;
+  };
+}
+
+/** How an OAuth token is stored. Shared with the lookup in connectedApps.ts, so the two cannot drift. */
+export const hashOAuthToken = (token: string): Promise<string> => hashApiKey(token);
+
 export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
   const plugins: BetterAuthOptions["plugins"] = [
     convex({ authConfig }),
@@ -221,6 +251,24 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
     // SUPER_ADMIN_EMAILS; unset means nobody.
     admin({
       adminUserIds: (process.env.SUPER_ADMIN_USER_IDS ?? "").split(",").map((id) => id.trim()).filter(Boolean),
+    }),
+    // Lets the Claude and ChatGPT apps connect to /api/mcp: they cannot send
+    // a pasted key, so they register themselves and the user signs in.
+    oauthProvider({
+      loginPage: "/login",
+      consentPage: "/oauth/consent",
+      allowDynamicClientRegistration: true,
+      // Those apps register before anyone has signed in. Such a client is
+      // public: it gets no secret and must use PKCE.
+      allowUnauthenticatedClientRegistration: true,
+      grantTypes: ["authorization_code", "refresh_token"],
+      // No identity scopes: a token is only good for the MCP tools.
+      scopes: ["offline_access"],
+      validAudiences: [mcpResource()],
+      // Tokens stay opaque rows, so convex/connectedApps.ts can check each call
+      // against the table and a revoked one stops at once.
+      disableJwtPlugin: true,
+      storeTokens: { hash: hashOAuthToken },
     }),
   ];
 
@@ -384,7 +432,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
     appName: "PageAlert",
     baseURL: process.env.SITE_URL,
     secret: process.env.BETTER_AUTH_SECRET,
-    database: authComponent.adapter(ctx),
+    database: withRevocableRefreshTokens(authComponent.adapter(ctx)),
     emailAndPassword: {
       enabled: true,
     },
@@ -400,10 +448,24 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
     },
     plugins,
     hooks: {
-      // A checkout's options are the ones set above. A request only picks the plan.
-      before: createAuthMiddleware(async (ctx) => {
-        if (ctx.path !== "/checkout") return;
-        if (!ctx.body?.slug || Object.keys(ctx.body).some((key) => key !== "slug")) {
+      before: createAuthMiddleware(async (request) => {
+        // The plugin's own limits count in memory, which Convex does not keep between requests.
+        if (request.path === "/oauth2/register") {
+          // Refused by the endpoint, so it adds no row.
+          if (!request.body?.redirect_uris) return;
+          const allowed = await (ctx as WebhookCtx)
+            .runMutation(internal.connectedApps.claimRegistration, {})
+            .catch((e: unknown) => {
+              // Registrations at the same moment can collide on the count.
+              console.warn("[oauth] registration not counted:", e);
+              return true;
+            });
+          if (allowed) return;
+          throw new APIError("TOO_MANY_REQUESTS", { message: "Too many apps are connecting right now. Try again later." });
+        }
+        // A checkout's options are the ones set above. A request only picks the plan.
+        if (request.path !== "/checkout") return;
+        if (!request.body?.slug || Object.keys(request.body).some((key) => key !== "slug")) {
           throw new APIError("BAD_REQUEST", { message: "A checkout takes only a plan" });
         }
       }),

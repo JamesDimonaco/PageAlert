@@ -39,7 +39,7 @@ export const FAQ: FaqEntry[] = [
   },
   {
     q: "Can my AI assistant set up monitors for me?",
-    a: "Yes. PageAlert has an MCP server, the standard way AI tools connect to apps. Generate a key in Settings under Connect AI, then add it to Claude Code, Claude Desktop or Cursor. Your assistant can then create and change monitors, find a product across shops and read your matches.",
+    a: "Yes. PageAlert has an MCP server, the standard way AI tools connect to apps. Add https://pagealert.io/api/mcp to Claude, ChatGPT, Claude Code or Cursor, then sign in to PageAlert. No key needed. Settings has the steps for each app under Connect AI. Your assistant can then create and change monitors, find a product across shops and read your matches.",
   },
   {
     q: "What do you do with my data?",

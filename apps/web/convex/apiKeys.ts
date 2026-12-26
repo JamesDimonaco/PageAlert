@@ -1,15 +1,24 @@
 import { ConvexError, v } from "convex/values";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { apiKeyHint, formatApiKey, hashApiKey, looksLikeApiKey } from "@prowl/shared";
-import { isBanned, requireLiveAccount } from "./account";
+import { isBanned, isLiveAccount, requireLiveAccount } from "./account";
+import { claimUse } from "./admin";
+import { findTokenOwner } from "./connectedApps";
+import { mcpCallPrefix } from "./shared";
 
 const MAX_NAME_LENGTH = 100;
 /** Every key has to fit on the Settings page, since that is the only place to revoke one. */
 const MAX_KEYS_PER_USER = 20;
 /** lastUsedAt is for "is this key still in use?", so hourly is plenty and saves a write per call. */
 const LAST_USED_RESOLUTION_MS = 60 * 60 * 1000;
+/**
+ * MCP calls one account may make in a clock minute, across all its keys and
+ * apps. It stops a looping agent, not a busy one: what costs money (monitors,
+ * scans, searches) has the plan's own limits.
+ */
+const CALLS_PER_MINUTE = 300;
 
-export type KeyOwner = { keyId: string; userId: string; userEmail: string | undefined };
+export type KeyOwner = { userId: string; userEmail: string | undefined };
 
 async function findKey(ctx: QueryCtx, key: string) {
   if (!looksLikeApiKey(key)) return null;
@@ -22,14 +31,26 @@ async function findKey(ctx: QueryCtx, key: string) {
   return row;
 }
 
+/** A pasted key, or the OAuth token of a connected app. */
+async function findOwner(ctx: QueryCtx, credential: string): Promise<KeyOwner | null> {
+  if (looksLikeApiKey(credential)) {
+    const row = await findKey(ctx, credential);
+    return row && { userId: row.userId, userEmail: row.userEmail };
+  }
+  const owner = await findTokenOwner(ctx, credential);
+  if (!owner || (await isBanned(ctx, owner.userId))) return null;
+  return owner;
+}
+
 /**
- * The account an MCP call acts for. The key is the whole credential, the same
- * way a session is for the web app, so every MCP function starts here.
+ * The account an MCP call acts for. The credential is the whole proof, the
+ * same way a session is for the web app, so every MCP function starts here
+ * and none takes a user id from its caller.
  */
-export async function requireKeyOwner(ctx: QueryCtx, key: string): Promise<KeyOwner> {
-  const row = await findKey(ctx, key);
-  if (!row) throw new ConvexError("Invalid API key");
-  return { keyId: row._id, userId: row.userId, userEmail: row.userEmail };
+export async function requireKeyOwner(ctx: QueryCtx, credential: string): Promise<KeyOwner> {
+  const owner = await findOwner(ctx, credential);
+  if (!owner) throw new ConvexError("Invalid API key");
+  return owner;
 }
 
 async function requireUser(ctx: QueryCtx) {
@@ -96,12 +117,16 @@ export const listMine = query({
 });
 
 /**
- * Checks a key for the MCP route before it runs any tool, and records that the
- * key was used. Null for anything that is not a live key.
+ * Checks a credential for the MCP route before it runs any tool, and records
+ * that a key was used. Null for anything that is not a live key or token.
  */
 export const verify = mutation({
   args: { key: v.string() },
   handler: async (ctx, { key }) => {
+    if (!looksLikeApiKey(key)) {
+      const owner = await findOwner(ctx, key);
+      return owner && { userId: owner.userId };
+    }
     const row = await findKey(ctx, key);
     if (!row) return null;
     const now = Date.now();
@@ -109,5 +134,21 @@ export const verify = mutation({
       await ctx.db.patch(row._id, { lastUsedAt: now });
     }
     return { userId: row.userId };
+  },
+});
+
+/**
+ * Counts a request's calls. False when the account is out of them for this
+ * minute. Kept out of verify: calls made at the same moment collide on the
+ * count and some throw, which the route lets through.
+ */
+export const countCalls = mutation({
+  args: { key: v.string(), calls: v.number() },
+  handler: async (ctx, { key, calls }): Promise<boolean> => {
+    if (!Number.isInteger(calls) || calls < 1) throw new ConvexError("Invalid call count");
+    const { userId } = await requireKeyOwner(ctx, key);
+    // A deleted account's key can outlive the sweep of its counters.
+    if (!(await isLiveAccount(ctx, userId))) return true;
+    return claimUse(ctx, mcpCallPrefix(userId), CALLS_PER_MINUTE, 60_000, calls);
   },
 });

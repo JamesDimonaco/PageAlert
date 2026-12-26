@@ -11,10 +11,13 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { authClient } from "@/lib/auth-client";
 import { toast } from "sonner";
+import { connectLinkExpired } from "@/lib/oauth-return";
 import { trackSignUp, trackSignIn, SIGNED_UP_PARAM } from "@/lib/posthog";
 
 /** Better Auth's default minimum, which convex/betterAuth/auth.ts does not change. */
 const MIN_PASSWORD = 8;
+
+const EXPIRED_LINK = "This sign-in link has expired. Go back to your AI app and connect again.";
 
 /**
  * Only honour `?next=` values that point to a same-origin path. Refuse
@@ -39,11 +42,18 @@ export default function LoginPage() {
   const searchParams = useSearchParams();
   const nextUrl = safeNext(searchParams.get("next"));
   const [isSignUp, setIsSignUp] = useState(searchParams.get("mode") === "signup");
+  // An AI app sent the user here to connect. Better Auth signs that request
+  // into the URL, and after sign-in it sends the browser on to the approval page.
+  const connectingApp = searchParams.has("sig") && searchParams.has("client_id");
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setFormError(null);
     setRefused(false);
+    if (connectingApp && connectLinkExpired(searchParams, Date.now())) {
+      setFormError(EXPIRED_LINK);
+      return;
+    }
     setLoading(true);
 
     try {
@@ -72,7 +82,7 @@ export default function LoginPage() {
       }
       if (isSignUp) trackSignUp({ method: "email" });
       else trackSignIn({ method: "email" });
-      router.push(nextUrl);
+      if (!connectingApp) router.push(nextUrl);
     } catch {
       setFormError("We couldn't reach the server. Check your connection and try again.");
     } finally {
@@ -81,17 +91,25 @@ export default function LoginPage() {
   }
 
   async function handleOAuth(provider: "google" | "github") {
+    if (connectingApp && connectLinkExpired(searchParams, Date.now())) {
+      setFormError(EXPIRED_LINK);
+      return;
+    }
     setLoading(true);
     try {
       // Better Auth sends only brand-new accounts to newUserCallbackURL, so the
       // marker never reaches a returning user. PostHogProvider reads it.
       const newUserUrl = new URL(nextUrl, window.location.origin);
       newUserUrl.searchParams.set(SIGNED_UP_PARAM, provider);
-      await authClient.signIn.social({
+      const { error } = await authClient.signIn.social({
         provider,
         callbackURL: nextUrl,
         newUserCallbackURL: `${newUserUrl.pathname}${newUserUrl.search}${newUserUrl.hash}`,
       });
+      if (error) {
+        toast.error(`Failed to sign in with ${provider}`);
+        setLoading(false);
+      }
     } catch {
       toast.error(`Failed to sign in with ${provider}`);
       setLoading(false);
@@ -118,7 +136,11 @@ export default function LoginPage() {
           <CardHeader className="text-center pb-2 px-8 pt-8">
             <h1 className="text-xl font-bold tracking-tight">{isSignUp ? "Create account" : "Welcome back"}</h1>
             <CardDescription className="mt-1.5 text-sm">
-              {isSignUp ? "Sign up to start monitoring" : "Sign in to your account"}
+              {connectingApp
+                ? "Sign in to connect your AI app to PageAlert"
+                : isSignUp
+                  ? "Sign up to start monitoring"
+                  : "Sign in to your account"}
             </CardDescription>
           </CardHeader>
           <CardContent className="px-8 pb-8 pt-6 space-y-6">
