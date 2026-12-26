@@ -278,6 +278,15 @@ test("a proxy-first site that fails through the proxy is not paid for twice", as
   expect(fetches).toEqual(["proxy"]);
 });
 
+// The page was read direct. Only the AI refused it, in words that sound like a block.
+test("an AI error on a re-probe that got in is not taken for the shop's refusal", async () => {
+  const t = setup();
+  const ai = () => Response.json({ error: "extract_failed", message: "AI service error 400: Output blocked by content filtering policy" }, { status: 500 });
+  const { fetches } = await reprobePass(t, { direct: ai, proxy: PAGE });
+  expect(fetches).toEqual(["direct"]);
+  expect(await counter(t, "fallback:calls:")).toBe(0);
+});
+
 test("a re-probe's proxy call is handed back when the scraper faults on it", async () => {
   const t = setup();
   const fault = () => Response.json({ error: "check_failed", message: "fault", fault: "service" }, { status: 503 });

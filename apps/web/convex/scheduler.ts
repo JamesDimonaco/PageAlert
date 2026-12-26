@@ -806,8 +806,11 @@ export const runScheduledChecks = internalAction({
               // A refused re-probe only says the site still needs the proxy.
               // Counted as a failure, it told the owner of a working monitor
               // that the site was blocking us.
-              const refused = e instanceof Error && (isBlockedError(e.message) || isEmptyPageError(e.message));
+              // By how the message starts: an AI error can say "blocked" too.
+              const reason = e instanceof Error ? e.message : "";
+              const refused = reason.startsWith("Site is blocking automated access") || isSlowLoadError(reason) || isEmptyPageError(reason);
               if (!reprobeDirect || !refused || !(await claimProxy())) throw e;
+              console.log(`[scheduler] Re-probe of ${monitor._id} refused, using the proxy: ${reason.slice(0, 100)}`);
               useProxy = true;
               return runQuickCheck(ctx, monitor, scraperUrl, scraperKey, retryCount, useProxy);
             });
