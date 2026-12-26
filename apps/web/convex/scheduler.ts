@@ -8,6 +8,7 @@ import {
   currencyFits,
   formatMinorUnits,
   formatSmsPrice,
+  convertibleToProduct,
   fromMinorUnits,
   isProductMonitor,
   listingCurrency,
@@ -1122,6 +1123,7 @@ export const runScheduledChecks = internalAction({
                     url: freshErrMonitor.url,
                     reason: parkReason ?? PARK_REASON_PROXY_BLOCKED,
                     telegramConnected,
+                    offerStores: convertibleToProduct(freshErrMonitor),
                   }).catch(() => {});
                 } else {
                   await ctx.runAction(internal.emails.sendErrorAlert, {

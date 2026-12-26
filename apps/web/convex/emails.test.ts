@@ -91,3 +91,34 @@ test("a match email with no known currency shows no symbol, rather than a guess"
   expect(sent[0]?.text).toContain("RTX 5080 — 1,449");
   expect(sent[0]?.html).not.toContain("$1,449");
 });
+
+const STOPPED = {
+  to: MATCH.to,
+  monitorName: "RTX 5080",
+  monitorId: "m_1",
+  url: "https://www.shop.test/gpu",
+  reason: "This site blocks automated access.",
+  telegramConnected: true,
+};
+
+// The email used to say only that we had given up.
+test("the 'checks stopped' email offers other stores for a page that may be a product", async () => {
+  const t = await setup();
+  await t.action(internal.emails.sendMonitorStoppedAlert, { ...STOPPED, offerStores: true });
+  await t.action(internal.emails.sendMonitorStoppedAlert, STOPPED);
+  for (const body of [sent[0]!.html, sent[0]!.text]) expect(body).toContain("/dashboard/monitors/m_1?find=1");
+  for (const body of [sent[1]!.html, sent[1]!.text]) expect(body).not.toContain("find=1");
+});
+
+test("the 'checks stopped' email offers another page on the site, and a reply that reaches someone", async () => {
+  const t = await setup();
+  await t.action(internal.emails.sendMonitorStoppedAlert, STOPPED);
+  expect(sent[0]!.text).toContain("/dashboard?clone=m_1&paste=1");
+  // alerts@ is not read, so nothing asks for a reply until there is somewhere for it to go.
+  expect(sent[0]!.text).not.toMatch(/reply/i);
+
+  vi.stubEnv("ADMIN_EMAIL", "ops@example.test");
+  await t.action(internal.emails.sendMonitorStoppedAlert, STOPPED);
+  expect(sent[1]!.text).toMatch(/reply to this email/i);
+  expect((sent[1] as unknown as { reply_to?: string }).reply_to).toBe("ops@example.test");
+});

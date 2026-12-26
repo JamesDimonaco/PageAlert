@@ -90,13 +90,27 @@ export function isProductMonitor(monitor: { schema?: unknown; groupId?: string; 
   return monitor.groupId !== undefined || productItem(monitor.schema, monitor.url) !== null;
 }
 
+/** Whether every scan so far has failed, so nothing is known about the page. */
+export function neverRead(monitor: { schema?: unknown; lastError?: string }): boolean {
+  return monitor.schema === undefined && monitor.lastError !== undefined;
+}
+
 /**
  * Whether "Find other stores" can turn this monitor into a product: it is on a
- * page showing one product, and not in a product already. Anonymous monitors
- * belong to nobody who could manage a product.
+ * page showing one product, or one we have never managed to read and the user
+ * can name, and not in a product already. Anonymous monitors belong to nobody
+ * who could manage a product.
  */
-export function convertibleToProduct(monitor: { schema?: unknown; groupId?: string; url: string; isAnonymous?: boolean }): boolean {
-  return monitor.groupId === undefined && monitor.isAnonymous !== true && !isArticlePage(monitor.url) && productItem(monitor.schema, monitor.url) !== null;
+export function convertibleToProduct(monitor: {
+  schema?: unknown;
+  lastError?: string;
+  groupId?: string;
+  url: string;
+  isAnonymous?: boolean;
+}): boolean {
+  if (monitor.groupId !== undefined || monitor.isAnonymous === true || isArticlePage(monitor.url)) return false;
+  if (neverRead(monitor)) return !isComparisonSite(monitor.url);
+  return productItem(monitor.schema, monitor.url) !== null;
 }
 
 /** Text kept before the title, for "Sold out" badges that sit above it. */

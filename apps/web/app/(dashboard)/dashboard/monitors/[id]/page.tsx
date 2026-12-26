@@ -47,7 +47,7 @@ import { useTier } from "@/hooks/use-tier";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { isProxyFirstHost, isProxyFloored } from "@/convex/shared";
-import { applyMatchConditions, convertibleToProduct, currentItems } from "@prowl/shared";
+import { applyMatchConditions, convertibleToProduct, currentItems, neverRead } from "@prowl/shared";
 import { hiddenItems } from "@/lib/hidden-items";
 import type { Id } from "@/convex/_generated/dataModel";
 import type { ExtractedItem, ExtractionSchema } from "@prowl/shared";
@@ -93,6 +93,14 @@ export default function MonitorDetailPage({
   useEffect(() => {
     if (justCreated) router.replace(`/dashboard/monitors/${id}`, { scroll: false });
   }, [justCreated, id, router]);
+  // ?find=1 opens "Find other stores". The create sheet and the "checks
+  // stopped" email link here.
+  const openFindStores = findStores.open;
+  useEffect(() => {
+    if (searchParams.get("find") !== "1") return;
+    openFindStores();
+    router.replace(`/dashboard/monitors/${id}`, { scroll: false });
+  }, [searchParams, openFindStores, id, router]);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
   const [tab, setTab] = useState<"overview" | "items" | "history">("overview");
@@ -207,6 +215,9 @@ export default function MonitorDetailPage({
 
   const canConvert = convertibleToProduct(monitor);
   const soldOut = showOutOfStock(monitor);
+  // The overview's failure banner holds the button instead, while it shows.
+  const failureShown = monitor.status === "error" || (monitor.status === "active" && (monitor.retryCount ?? 0) > 0);
+  const findInBanner = canConvert && neverRead(monitor) && failureShown;
 
   return (
     <div className="space-y-6">
@@ -297,7 +308,7 @@ export default function MonitorDetailPage({
           )}
         </div>
         <div className="shrink-0 flex items-center gap-2">
-          {canConvert && !soldOut && <FindStoresButton onClick={findStores.open} />}
+          {canConvert && !soldOut && !findInBanner && <FindStoresButton onClick={findStores.open} />}
           <a
             href={monitor.url}
             target="_blank"
@@ -404,6 +415,7 @@ export default function MonitorDetailPage({
             scores={scores}
             now={now}
             onRescan={handleRescan}
+            onFindStores={findInBanner ? findStores.open : undefined}
             onToggleMute={handleToggleMute}
             settingsOpen={settingsOpen}
             onSettingsOpenChange={setSettingsOpen}
