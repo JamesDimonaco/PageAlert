@@ -409,6 +409,33 @@ describe("password reset", () => {
     expect(emailsTo("victim@example.com").filter((e) => e.subject.startsWith("Welcome"))).toHaveLength(1);
   });
 
+  // The reset takes their channels away. A monitor set to one of those alone
+  // would then alert nobody, and nothing would say so.
+  test("on an account nobody confirmed, monitors that never emailed start to", async () => {
+    const app = setup();
+    await app.signUp("ann@example.com");
+    const { _id } = await app.user("ann@example.com");
+    const channelsOf = { telegram: ["telegram"], everything: undefined, silent: [], theirs: ["telegram"] } as const;
+    const ids: Record<string, Awaited<ReturnType<typeof addMonitor>>> = {};
+    for (const [name, channels] of Object.entries(channelsOf)) {
+      ids[name] = await addMonitor(app, name === "theirs" ? "someone-else" : _id);
+      await app.t.run((ctx) => ctx.db.patch(ids[name], { notificationChannels: channels && [...channels] }));
+    }
+    await app.t.run(async (ctx) => {
+      await ctx.db.insert("channelClaims", { channel: "telegram", target: "chat", userId: _id, claimedAt: START });
+      await ctx.db.insert("phoneVerifications", { userId: _id, phone: "+447700900000", code: "123456", expiresAt: START, attempts: 0 });
+    });
+    await app.t.mutation(internal.account.confirmEmailByReset, { userId: _id, email: "ann@example.com" });
+
+    const channels = async (name: string) => (await app.t.run((ctx) => ctx.db.get(ids[name])))?.notificationChannels;
+    expect(await channels("telegram")).toEqual(["telegram", "email"]);
+    expect(await channels("everything")).toBeUndefined();
+    expect(await channels("silent")).toEqual([]);
+    expect(await channels("theirs")).toEqual(["telegram"]);
+    expect(await app.t.run((ctx) => ctx.db.query("channelClaims").collect())).toEqual([]);
+    expect(await app.t.run((ctx) => ctx.db.query("phoneVerifications").collect())).toEqual([]);
+  });
+
   // Better Auth ends the sessions after our clean-up. In between, the stranger
   // could put back what it removed, so it ends them itself.
   test("the clean-up of an unconfirmed account ends its sessions in the same step", async () => {
@@ -421,7 +448,7 @@ describe("password reset", () => {
 
   // A Convex token outlives its session by up to 15 minutes, and an API key made
   // with it would last for good.
-  test("a token from before the reset cannot make an API key or add a channel", async () => {
+  test("a token from before the reset cannot make an API key, add a channel or delete the account", async () => {
     const app = setup();
     const id = await oldAccount(app, "old@example.com");
     const tokenFor = async (cookie: string) => {
@@ -434,6 +461,7 @@ describe("password reset", () => {
     await app.request("/reset-password", { body: { token: tokenIn(sent[0], "reset-password"), newPassword: "a brand new password" } });
 
     await expect(before.mutation(api.apiKeys.create, { name: "Theirs" })).rejects.toThrow("signed out");
+    await expect(before.mutation(api.account.deleteAccount, {})).rejects.toThrow("signed out");
     await expect(
       before.mutation(api.notificationSettings.upsert, { channel: "telegram", enabled: true, target: "12345" })
     ).rejects.toThrow("signed out");

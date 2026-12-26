@@ -101,12 +101,22 @@ export const confirmEmailByReset = internalMutation({
     });
     // Better Auth ends them too, but after this, and in between they could put things back.
     await deleteAllAuthRows(ctx, { model: "session", where: [{ field: "userId", operator: "eq", value: userId }] });
-    for (const table of ["apiKeys", "notificationSettings", "pushSubscriptions"] as const) {
+    for (const table of ["apiKeys", "notificationSettings", "channelClaims", "phoneVerifications", "pushSubscriptions"] as const) {
       const rows = await ctx.db
         .query(table)
         .withIndex("by_userId", (q) => q.eq("userId", userId))
         .collect();
       for (const row of rows) await ctx.db.delete(row._id);
+    }
+    // One set to a channel that just went would alert nobody. An empty list is a choice.
+    for (const table of ["monitors", "monitorGroups"] as const) {
+      const rows = await ctx.db
+        .query(table)
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .collect();
+      for (const { _id, notificationChannels: on } of rows) {
+        if (on?.length && !on.includes("email")) await ctx.db.patch(_id, { notificationChannels: [...on, "email"] });
+      }
     }
     await deleteOAuthRows(ctx, userId);
     // A Google or GitHub sign-in the stranger made it with would still open it.
@@ -628,6 +638,7 @@ export const deleteAccount = mutation({
     if (await isBanned(ctx, identity.subject)) {
       throw new Error("This account is suspended. Email us to have it deleted.");
     }
+    await requireLiveAccount(ctx, identity.subject);
 
     await deleteAllUserData(ctx, identity.subject, identity.email);
 

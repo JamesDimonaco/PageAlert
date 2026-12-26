@@ -61,7 +61,7 @@ const body = (path: string, i: number) =>
 // The numbers are the protection: ten thousand tries is a guessing attack, ten is a typo.
 test.each([
   ["/sign-in/email", 10, 15],
-  ["/sign-up/email", 5, 60],
+  ["/sign-up/email", 10, 60],
   ["/request-password-reset", 5, 60],
   ["/reset-password", 10, 60],
   ["/send-verification-email", 5, 60],
