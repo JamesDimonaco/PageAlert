@@ -43,7 +43,7 @@ export function ConfirmEmailBanner() {
         <p>
           <span className="font-medium">Confirm your email to get alerts.</span>{" "}
           <span className="text-muted-foreground">
-            Open the link we sent to <span className="break-all">{email}</span>. Until then we can&apos;t email you.
+            Open the link we sent to <span className="break-words">{email}</span>. Until then we can&apos;t email you.
           </span>
         </p>
       </div>

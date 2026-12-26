@@ -303,7 +303,7 @@ export function NotificationSettings() {
             <div className="space-y-3">
               <p className="text-sm text-muted-foreground leading-relaxed">
                 We can&apos;t email you alerts until you open the link we sent to{" "}
-                <strong className="break-all">{email}</strong>. If you can&apos;t see it, check your spam folder.
+                <strong className="break-words">{email}</strong>. If you can&apos;t see it, check your spam folder.
               </p>
               <ResendConfirmButton email={email} />
             </div>

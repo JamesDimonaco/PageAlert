@@ -37,7 +37,7 @@ export function ForgotPasswordForm() {
     return (
       <AuthCard
         title="Check your email"
-        description={<>If <span className="break-all">{email}</span> has an account, we&apos;ve sent it a link. The link works for 1 hour. If you can&apos;t see it, check your spam folder.</>}
+        description={<>If <span className="break-words">{email}</span> has an account, we&apos;ve sent it a link. The link works for 1 hour. If you can&apos;t see it, check your spam folder.</>}
       >
         {back}
       </AuthCard>
