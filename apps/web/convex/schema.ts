@@ -608,6 +608,15 @@ export default defineSchema({
     value: v.number(),
   }).index("by_name", ["name"]),
 
+  // Tries made in the current window, one row per limit and caller. See rateLimits.ts.
+  rateLimits: defineTable({
+    key: v.string(),
+    count: v.number(),
+    endsAt: v.number(),
+  })
+    .index("by_key", ["key"])
+    .index("by_endsAt", ["endsAt"]),
+
   // Log of every monitor creation, kept even after the monitor is deleted —
   // powers the rolling creation-rate limit so delete-and-remake can't bypass it
   monitorCreations: defineTable({

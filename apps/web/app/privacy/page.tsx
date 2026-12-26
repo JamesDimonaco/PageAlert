@@ -26,7 +26,7 @@ export default function PrivacyPage() {
 
       <main id="main" className="mx-auto max-w-4xl px-6 py-16">
         <h1 className="text-3xl font-bold tracking-tight mb-2">Privacy Policy</h1>
-        <p className="text-sm text-muted-foreground mb-12">Last updated: 10 December 2026</p>
+        <p className="text-sm text-muted-foreground mb-12">Last updated: 26 December 2026</p>
 
         <div className="prose prose-invert prose-sm max-w-none space-y-8 text-muted-foreground [&_h2]:text-foreground [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:mt-10 [&_h2]:mb-4 [&_strong]:text-foreground">
           <h2>Who we are</h2>
@@ -48,7 +48,7 @@ export default function PrivacyPage() {
             <li><strong>To run the service</strong> — checking your pages, sending alerts by email and any channel you connect, and taking payment. This is needed to provide what you signed up for.</li>
             <li><strong>To email you about your account</strong> — a welcome email when you sign up, a notice if we pause your monitors, and the occasional account-wide notice. Same basis.</li>
             <li><strong>To improve the product</strong> — the analytics above. Our legitimate interest in understanding how the app is used. You can turn this off; see Cookies and analytics below.</li>
-            <li><strong>To prevent abuse</strong> — a limit on how fast monitors can be created, one Telegram chat or Discord webhook per free account, and suspending accounts that break the terms. Our legitimate interest in keeping the service running for everyone.</li>
+            <li><strong>To prevent abuse</strong> — a limit on how fast monitors can be created, a limit on sign-in tries, which counts them by IP address and email address and deletes each count about an hour after it ends, one Telegram chat or Discord webhook per free account, and suspending accounts that break the terms. Our legitimate interest in keeping the service running for everyone.</li>
             <li><strong>To know whether our emails arrive</strong> — the delivery records above. Same legitimate interest.</li>
           </ul>
           <p>If you stop using the app and are on the free plan, we pause your monitors — after 30 days if an alert has gone unread, or after 90 days otherwise — and email you a link to restart them. This is so we are not checking pages nobody is reading.</p>

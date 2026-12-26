@@ -39,6 +39,7 @@ import type * as productSearch from "../productSearch.js";
 import type * as pulse from "../pulse.js";
 import type * as push from "../push.js";
 import type * as pushSubscriptions from "../pushSubscriptions.js";
+import type * as rateLimits from "../rateLimits.js";
 import type * as reviews from "../reviews.js";
 import type * as scheduler from "../scheduler.js";
 import type * as shared from "../shared.js";
@@ -88,6 +89,7 @@ declare const fullApi: ApiFromModules<{
   pulse: typeof pulse;
   push: typeof push;
   pushSubscriptions: typeof pushSubscriptions;
+  rateLimits: typeof rateLimits;
   reviews: typeof reviews;
   scheduler: typeof scheduler;
   shared: typeof shared;
