@@ -1,0 +1,384 @@
+page	url	find	printed	minor	currency	stock
+scan-list	scan.co.uk/products/asus-rog-astral-nvidia-geforce-rtx-5090-gaming-oc-32gb-gddr7-ray-tracing-graphics-card-21760-core-26	5090	£6,989.99	698999	GBP	in
+scan-list	scan.co.uk/products/gigabyte-nvidia-geforce-rtx-5080-windforce-oc-sff-16gb-gddr7-ray-tracing-graphics-card-10752-cores-2	5080	£2,039.99	203999	GBP	in
+scan-list	scan.co.uk/products/gigabyte-nvidia-geforce-rtx-5060-ti-windforce-oc-16gb-gddr7-ray-tracing-graphics-card-dlss-4-4608	5060	£742.99	74299	GBP	out
+scan-list	scan.co.uk/products/ek-quantum-vector3-tuf-rtx-5090-plexi	5090	£199.99	19999	GBP	in
+scan-list	scan.co.uk/products/razer-core-x-v2-egpu-enclosure-and-850w-corsair-rm850e-2025-atx-psu-bundle-thunderbolt-5-pcie-40-x16	Razer	£479.99	47999	GBP	in
+ocuk-list	overclockers.co.uk/asrock-radeon-rx-9070-gre-challenger-12gb-gddr6-pci-express-graphics-card/GRA-ASR-09782.html	9070	£689.99	68999	GBP	in
+ocuk-list	overclockers.co.uk/asus-geforce-rtx-5070-dual-oc-12gb-gddr7-pci-express-graphics-card/GRA-ASU-05205.html	5070	£839.99	83999	GBP	in
+ocuk-list	overclockers.co.uk/xfx-mercury-radeon-rx-9070-xt-oc-gaming-edition-rgb-16gb-gddr6-pci-express-graphics-card/GRA-XFX-05448.html	9070	£949.99	94999	GBP	in
+ocuk-list	overclockers.co.uk/gigabyte-geforce-rtx-5090-gaming-oc-32gb-gddr7-pci-express-graphics-card/GRA-GIG-04417.html	5090	£6,989.99	698999	GBP	in
+ocuk-list	overclockers.co.uk/zotac-geforce-rtx-5060-ti-twin-edge-oc-16gb-gddr7-pci-express-graphics-card/GRA-ZTC-04915.html	5060	£716.99	71699	GBP	in
+amzus-list	amazon.com/ASUS-SFF-Ready-Graphics-2-5-Slot-Axial-tech/dp/B0FFKWFMYM	5070	GBP 722.24	72224	GBP	in
+amzus-list	amazon.com/GIGABYTE-Radeon-Graphics-GV-R9070XTGAMING-OC-16GD/dp/B0DS2QG2KW	9070	GBP 816.75	81675	GBP	in
+amzus-list	amazon.com/ASUS-Graphics-2-5-slot-Axial-tech-Dual-ball/dp/B0GZPV8T9Q	9070	GBP 620.18	62018	GBP	in
+newegg-list	newegg.com/msi-rtx-3060-ventus-2x-12g-oc-geforce-rtx-3060-12gb-graphics-card-double-fans/p/N82E16814982013	3060	$399.99	39999	USD	in
+newegg-list	newegg.com/sapphire-tech-pulse-11350-03-20g-radeon-rx-9060-xt-16gb-graphics-card-double-fans/p/N82E16814202457	9060	$749.99	74999	USD	in
+newegg-list	newegg.com/msi-rtx-3050-ventus-2x-6g-oc-geforce-rtx-3050-6gb-graphics-card-double-fans/p/N82E16814137878	3050	$259.99	25999	USD	in
+newegg-list	newegg.com/zotac-rtx-5060-amp-geforce-rtx-5060-8gb-graphics-card-double-fans/p/N82E16814500658	5060	$519.99	51999	USD	in
+newegg-list	newegg.com/asus-rog-astral-rog-astral-rtx5090-o32g-gaming-geforce-rtx-5090-32gb-graphics-card-triple-fans/p/N82E16814126751	5090	$7,499.99	749999	USD	out
+bh-list	bhphotovideo.com/c/product/1895189-REG/nvidia_900_5g153_2200_000_rtx_pro_6000_blackwell.html	6000	$16,299.99	1629999	USD	in
+bh-list	bhphotovideo.com/c/product/1892222-REG/pny_vcg5060t16dfxpb1_o_nvidia_geforce_rtx_5060.html	5060	$829.00	82900	USD	in
+bh-list	bhphotovideo.com/c/product/1896299-REG/pny_vcg5060t16tfxxpb1_o_geforce_rtx_5060_ti.html	5060	$899.00	89900	USD	in
+bh-list	bhphotovideo.com/c/product/1872844-REG/asus_prime_rx9070xt_o16g_radeon_rx_9070_xt.html	9070	$1,079.99	107999	USD	in
+bh-list	bhphotovideo.com/c/product/1905410-REG/asus_dual_rtx5050_o8g_geforce_rtx_5050_dual.html	5050	$419.99	41999	USD	in
+alternate-list	alternate.de/SAPPHIRE/Radeon-RX-9070-XT-Pulse-Grafikkarte/html/product/100108015	9070	€ 1.424,00	142400	EUR	in
+alternate-list	alternate.de/ASUS/GeForce-RTX-5080-PRIME-OC-Grafikkarte/html/product/100108203	5080	€ 2.209,00	220900	EUR	in
+alternate-list	alternate.de/ASUS/Radeon-RX-9060-XT-PRIME-OC-16GB-Grafikkarte/html/product/100131186	9060	€ 895,00	89500	EUR	in
+alternate-list	alternate.de/MSI/GeForce-RTX-5070-Ti-16G-VENTUS-3X-OC-Grafikkarte/html/product/100111973	5070	€ 1.556,00	155600	EUR	in
+caseking-list	caseking.de/gigabyte-aorus-geforce-rtx-5080-infinity-16g-grafikkarte-16384-mb-gddr7/GCGB-610.html	5080	2.399,00 €	239900	EUR	in
+caseking-list	caseking.de/gigabyte-geforce-rtx-5070-windforce-oc-sff-12g-12288-mb-gddr7/GCGB-566.html	5070	1.029,00 €	102900	EUR	in
+caseking-list	caseking.de/zotac-gaming-geforce-rtx-5090-solid-oc-32768-mb-gddr7/GCZT-262.html	5090	7.699,00 €	769900	EUR	in
+caseking-list	caseking.de/asus-tuf-geforce-rtx-5090-oc-edition-32768-mb-gddr7/GCAS-652.html	5090	9.499,00 €	949900	EUR	in
+caseking-list	caseking.de/inno3d-geforce-rtx-5080-x3-oc-16384-mb-gddr7/GCI3-289.html	5080	1.949,00 €	194900	EUR	in
+thomann-list	thomann.co.uk/prs_se_custom_24_slate_blue_lh.htm	PRS	£772	77200	GBP	-
+thomann-list	thomann.co.uk/harley_benton_te_20hh_sbk_standard_series.htm	TE-20HH	£95	9500	GBP	-
+thomann-list	thomann.co.uk/gibson_lp_dave_mustaine_ls_atg.htm	Gibson	£2,845	284500	GBP	-
+thomann-list	thomann.co.uk/strandberg_boden_metal_nx_6_tremo_b_stock.htm	Strandberg	£1,444	144400	GBP	-
+thomannde-list	thomann.de/de/yamaha_psr_e383.htm	Yamaha	189 €	18900	EUR	-
+thomannde-list	thomann.de/de/thomann_nt_1215.htm	1215	12,50 €	1250	EUR	-
+thomannde-list	thomann.de/de/viscount_keyboard_stand_cantorum_duo_655550.htm	Viscount	459 €	45900	EUR	-
+thomannde-list	thomann.de/de/yamaha_psr_a700.htm	Yamaha	1.198 €	119800	EUR	-
+thomannde-list	thomann.de/de/casio_sa_50.htm	Casio	49 €	4900	EUR	-
+coolblue-list	coolblue.nl/product/981606/sennheiser-hdb-630-zwart.html	Sennheiser	449,-	44900	EUR	in
+coolblue-list	coolblue.nl/product/962722/sony-wh-1000xm6-zwart.html	Sony	319,-	31900	EUR	in
+coolblue-list	coolblue.nl/product/795783/pioneer-dj-hdj-x5-zwart.html	Pioneer	82,-	8200	EUR	in
+coolblue-list	coolblue.nl/product/963644/bowers-wilkins-px7-s3-zwart.html	Bowers	311,-	31100	EUR	in
+ldlc-list	ldlc.com/fiche/PB00671747.html	5070	1 179€95	117995	EUR	-
+ldlc-list	ldlc.com/fiche/PB00671036.html	9070	1 199€95	119995	EUR	in
+ldlc-list	ldlc.com/fiche/PB00671039.html	9070	1 599€95	159995	EUR	in
+materiel-list	materiel.net/produit/202504080108.html	5070	1 849€95	184995	EUR	-
+materiel-list	materiel.net/produit/202611160086.html	9060	1 399€95	139995	EUR	in
+materiel-list	materiel.net/produit/202511190089.html	9070	1 599€95	159995	EUR	in
+coolmod-list	coolmod.com/asus-dual-geforce-rtx-5060-ti-oc-8gb-gddr7-dlss4	5060	634,95 €	63495	EUR	in
+coolmod-list	coolmod.com/msi-geforce-rtx-5070-ti-ventus-3x-oc-16gb-gddr7-dlss4	5070	1.599,95 €	159995	EUR	in
+coolmod-list	coolmod.com/asus-dual-radeon-rx-9060-xt-16gb-gddr6	9060	849,95 €	84995	EUR	in
+inet-list	inet.se/produkt/5415579/asus-geforce-rtx-5050-8gb-dual-oc	5050	4 890 kr	489000	SEK	in
+inet-list	inet.se/produkt/5416328/gigabyte-radeon-rx-9070-xt-16gb-gaming	9070	14 790 kr	1479000	SEK	out
+inet-list	inet.se/produkt/5414642/gigabyte-geforce-rtx-5080-16gb-aorus-xtreme-waterforce-wb	5080	24 990 kr	2499000	SEK	in
+inet-list	inet.se/produkt/5415636/asus-radeon-ai-pro-r9700-32gb-turbo	R9700	28 690 kr	2869000	SEK	in
+webhallen-list	webhallen.com/se/product/392407-Gigabyte-GeForce-RTX-5060-WINDFORCE-MAX-8GB-OC	5060	5 790 kr	579000	SEK	-
+webhallen-list	webhallen.com/se/product/377915-Gigabyte-Radeon-RX-9070-XT-GAMING-16GB-OC	9070	12 990 kr	1299000	SEK	-
+webhallen-list	webhallen.com/se/product/236432-ASUS-GeForce-GT-730-2GB-Silent-Low-Profile	730	799 kr	79900	SEK	-
+webhallen-list	webhallen.com/se/product/403153-PNY-GeForce-RTX-5060-Ti-16GB-OC-Dual-Fan	5060	11 990 kr	1199000	SEK	-
+proshopdk-list	proshop.dk/Grafikkort/PowerColor-Radeon-RX-9070-GRE-Reaper-12GB-GDDR6-RAM-Grafikkort/3472315	9070	5.981,00 kr.	598100	DKK	in
+proshopdk-list	proshop.dk/Grafikkort/ASRock-Arc-B580-Challenger-OC-12GB-GDDR6-RAM-Grafikkort/3324295	B580	3.814,00 kr.	381400	DKK	in
+proshopdk-list	proshop.dk/Grafikkort/ASUS-GeForce-RTX-3060-DUAL-OC-V2-LHR-12GB-GDDR6-RAM-Grafikkort/2958554	3060	4.260,00 kr.	426000	DKK	in
+proshopdk-list	proshop.dk/Grafikkort/NVIDIA-RTX-PRO-6000-Blackwell-Workstation-Retail-96GB-GDDR7-RAM-Grafikkort/3358882	6000	134.990,00 kr.	13499000	DKK	out
+proshopdk-list	proshop.dk/Grafikkort/MSI-GeForce-RTX-5070-Ti-GAMING-TRIO-OC-16GB-GDDR7-RAM-Grafikkort/3403673	5070	13.990,00 kr.	1399000	DKK	in
+morele-list	morele.net/karta-graficzna-asrock-arc-b570-challenger-oc-10gb-gddr6-b570-cl-10go-14453145	B570	1 599 zł	159900	PLN	in
+morele-list	morele.net/karta-graficzna-msi-geforce-rtx-5070-ti-gaming-trio-oc-16gb-gddr7-dlss4-14980126	5070	7 265 zł	726500	PLN	in
+morele-list	morele.net/karta-graficzna-gigabyte-geforce-rtx-5060-ti-gaming-oc-8gb-gddr7-dlss4-gv-n506tgaming-oc-8gd-14848073	5060	3 176,53 zł	317653	PLN	in
+morele-list	morele.net/karta-graficzna-asus-dual-geforce-rtx-5060-ti-oc-16gb-gddr7-dlss4-dual-rtx5060ti-o16g-14853321	5060	3 949 zł	394900	PLN	in
+alza-list	alza.cz/msi-geforce-rtx-5060-8g-ventus-2x-oc-d12936930.htm	5060	13 390,-	1339000	CZK	in
+alza-list	alza.cz/asus-prime-radeon-rx-9070-xt-o16g-d12828020.htm	9070	24 990,-	2499000	CZK	in
+alza-list	alza.cz/gigabyte-geforce-rtx-5060-ti-windforce-oc-16g-d12903067.htm	5060	20 990,-	2099000	CZK	in
+alza-list	alza.cz/asus-dual-geforce-rtx-3050-o6g-d9895101.htm	3050	7 390,-	739000	CZK	in
+alza-list	alza.cz/gigabyte-geforce-rtx-3060-windforce-oc-12g-d7667296.htm	3060	10 990,-	1099000	CZK	in
+scorptec-list	scorptec.com.au/product/graphics-cards/nvidia/117192-ne7506t019p1-gb2062d	5060	$749	74900	AUD	in
+scorptec-list	scorptec.com.au/product/graphics-cards/nvidia/128859-ne7506th19p1-b67dr	5060	$799	79900	AUD	in
+scorptec-list	scorptec.com.au/product/graphics-cards/nvidia/117773-gv-n506teagleoc-ice-8gd	5060	$849	84900	AUD	out
+scorptec-list	scorptec.com.au/product/graphics-cards/nvidia/113714-gt710-sl-2gd5-brk-evo	710	$39	3900	AUD	in
+scorptec-list	scorptec.com.au/product/graphics-cards/nvidia/126730-dual-rtx5060-8g-evo	5060	$759	75900	AUD	out
+umart-list	umart.com.au/product/asus-tuf-gaming-radeon-rx-9070-xt-oc-16g-graphics-card-tuf-rx9070xt-o16g-gaming-90053	9070	$1,699.00	169900	AUD	in
+umart-list	umart.com.au/product/asus-dual-geforce-rtx-5060-8g-oc-advanced-graphics-card-dual-rtx5060-o8g-a-95655	5060	$699.00	69900	AUD	in
+umart-list	umart.com.au/product/gigabyte-geforce-rtx-5060-ti-windforce-2x-oc-16g-graphics-card-gv-n506twf2oc-16gd-82670	5060	$1,299.00	129900	AUD	in
+umart-list	umart.com.au/product/gigabyte-geforce-rtx-3050-windforce-oc-v2-6g-graphics-card-gv-n3050wf2ocv2-6gd-81452	3050	$369.00	36900	AUD	in
+mwave-list	mwave.com.au/products/samsung-870-evo-1tb-25-sata-iii-6gbs-vnand-ssd-mz77e1t0bw-ac41599	870	$619.00	61900	AUD	-
+mwave-list	mwave.com.au/products/amd-ryzen-7-5800x3d-8-cores-16-threads-up-to-45-ghz-am4-cpu-processor-10th-anniversary-edition-ac98929	5800X3D	$509.20	50920	AUD	-
+mwave-list	mwave.com.au/products/microsoft-windows-11-home-64bit-usb-drive-retail-box-ac52240	Windows	$199.00	19900	AUD	-
+mdcomp-list	mdcomputers.in/product/asus-dual-graphics-card-rtx5060ti-o16g	5060	₹101,999	10199900	INR	in
+mdcomp-list	mdcomputers.in/product/powercolor-fighter-graphics-card-axrx-6500xt-4gbd6-dhv3	6500	₹21,355	2135500	INR	in
+mdcomp-list	mdcomputers.in/product/msi-ventus-graphics-card-rtx-3050-2x-e-6gb-oc	3050	₹27,581	2758100	INR	in
+mdcomp-list	mdcomputers.in/product/power-color-reaper-graphics-card-rx9050-8g-a	9050	₹39,000	3900000	INR	in
+mdcomp-list	mdcomputers.in/product/klevv-ram-cras-v-32gb-ddr5-kd5agua80-64b300j	Klevv	₹59,125	5912500	INR	-
+primeabgb-list	primeabgb.com/online-price-reviews-india/asrock-amd-radeon-ai-pro-r9700-creator-32gb-graphic-card-r9700-ct-32g	R9700	₹226,999	22699900	INR	in
+primeabgb-list	primeabgb.com/online-price-reviews-india/asrock-amd-radeon-rx-9070-xt-steel-legend-16gb-graphic-card-rx9070xt-sl-16g	9070	₹112,289	11228900	INR	in
+primeabgb-list	primeabgb.com/online-price-reviews-india/asus-dual-rtx-5060-ti-8gb-gddr7-oc-edition-graphic-card-dual-rtx5060ti-o8g	5060	₹65,100	6510000	INR	in
+primeabgb-list	primeabgb.com/online-price-reviews-india/asus-prime-geforce-rtx-5050-8gb-gddr6-oc-edition-graphic-card-prime-rtx5050-o8g	5050	₹51,634	5163400	INR	in
+applerefurb-list	apple.com/uk/shop/product/fhfh4b/a/refurbished-macbook-neo-apple-a18-pro-chip-blush?fnode=1075ff35e0fd7145222d93bac44b7536abf796ab4854790651f77435dd602a30db18e028cb96cf7ab287162940572b8a9ca82648cae91fe6ab9b828a9db462a03e662c91ceaf9ac3597653e75e029b67	Neo	£599.00	59900	GBP	-
+applerefurb-list	apple.com/uk/shop/product/g1k17b/a/refurbished-24-inch-imac-apple-m4-chip-with-10-core-cpu-and-10-core-gpu-gigabit-ethernet-nano-texture-glass-silver?fnode=1075ff35e0fd7145222d93bac44b7536abf796ab4854790651f77435dd602a30db18e028cb96cf7ab287162940572b8a9ca82648cae91fe6ab9b828a9db462a03e662c91ceaf9ac3597653e75e029b67	iMac	£1,869.00	186900	GBP	-
+applerefurb-list	apple.com/uk/shop/product/ffeq4b/a/nano-texture-glass-vesa-mount-adapter?fnode=1075ff35e0fd7145222d93bac44b7536abf796ab4854790651f77435dd602a30db18e028cb96cf7ab287162940572b8a9ca82648cae91fe6ab9b828a9db462a03e662c91ceaf9ac3597653e75e029b67	Display	£2,459.00	245900	GBP	-
+applerefurb-list	apple.com/uk/shop/product/fde54b/a/refurbished-14-inch-macbook-pro-apple-m5-chip-with-10%E2%80%91core-cpu-and-10%E2%80%91core-gpu-silver?fnode=1075ff35e0fd7145222d93bac44b7536abf796ab4854790651f77435dd602a30db18e028cb96cf7ab287162940572b8a9ca82648cae91fe6ab9b828a9db462a03e662c91ceaf9ac3597653e75e029b67	MacBook	£1,609.00	160900	GBP	-
+applerefurbus-list	apple.com/shop/product/fk7m3ll/a/refurbished-ipad-mini-6-wi-fi-64gb-space-gray?fnode=cd89db90cbb8edb11d9c2189ba856a5f0bbf0623757c31c9fec79d9db4a1ef48a7115d665a2d56b8dac84540ba51c1a4b81ed1bfec95eac38da2aca4573c8d26bb684796ab50458c8264dc2c179dd81e	mini	$459.00	45900	USD	-
+applerefurbus-list	apple.com/shop/product/fcnk4ll/a/refurbished-13-inch-ipad-air-m3-wi-fi-128gb-starlight?fnode=cd89db90cbb8edb11d9c2189ba856a5f0bbf0623757c31c9fec79d9db4a1ef48a7115d665a2d56b8dac84540ba51c1a4b81ed1bfec95eac38da2aca4573c8d26bb684796ab50458c8264dc2c179dd81e	iPad	$759.00	75900	USD	-
+applerefurbus-list	apple.com/shop/product/fnxp3ll/a/refurbished-129-inch-ipad-pro-wi-fi-128gb-space-gray-6th-generation?fnode=cd89db90cbb8edb11d9c2189ba856a5f0bbf0623757c31c9fec79d9db4a1ef48a7115d665a2d56b8dac84540ba51c1a4b81ed1bfec95eac38da2aca4573c8d26bb684796ab50458c8264dc2c179dd81e	iPad	$969.00	96900	USD	-
+applerefurbus-list	apple.com/shop/product/fuwm3ll/a/Refurbished-11-inch-iPad-Air-M2-Wi-Fi-512GB-Blue?fnode=cd89db90cbb8edb11d9c2189ba856a5f0bbf0623757c31c9fec79d9db4a1ef48a7115d665a2d56b8dac84540ba51c1a4b81ed1bfec95eac38da2aca4573c8d26bb684796ab50458c8264dc2c179dd81e	iPad	$709.00	70900	USD	-
+adafruit-list	adafruit.com/product/6246	Plasma	$19.95	1995	USD	in
+adafruit-list	adafruit.com/product/5812	Raspberry Pi 5	$130.00	13000	USD	out
+adafruit-list	adafruit.com/product/4883	RP2040	$5.00	500	USD	in
+adafruit-list	adafruit.com/product/6006	RP2350	$6.25	625	USD	out
+adafruit-list	adafruit.com/product/4793	Antenna	$6.25	625	USD	in
+adafruit-list	adafruit.com/product/1993	IDC	$0.75	75	USD	in
+sweetwater-list	sweetwater.com/store/detail/GRGR221PAAQB--ibanez-gio-grgr221pa-electric-guitar-aqua-burst	Ibanez	$329.99	32999	USD	in
+sweetwater-list	sweetwater.com/store/detail/J227KVHTSB--jackson-king-v-js22-ht-7-string-electric-guitar-satin-black	Jackson	$309.99	30999	USD	in
+sweetwater-list	sweetwater.com/store/detail/SECU2408QLB--prs-se-custom-24-08-quilt-top-electric-guitar-lake-blue	PRS	$1,069.00	106900	USD	in
+sweetwater-list	sweetwater.com/store/detail/EC1000VBdns--esp-ltd-ec-1000-electric-guitar-vintage-black-dent-and-scratch	ESP	$849.00	84900	USD	in
+ccl-list	cclonline.com/rtx5080-x870-850w-ccl-gigabyte-x870-eagle-850w-gold-psu-palit-rtx-5080-bundle-581279	5080	£1,818.99	181899	GBP	in
+ccl-list	cclonline.com/rtx5070-b850-ccl-gigabyte-b850m-gigabyte-rtx-5070-windforce-sff-bundle-581278	5070	£899.99	89999	GBP	in
+ccl-list	cclonline.com/ne63050018je-1072f-palit-windforce-oc-6gb-gddr6-graphics-card	3050	£275.99	27599	GBP	in
+ccl-list	cclonline.com/90yv0ps0-m0na00-asus-geforce-rtx-5060-dual-oc-8gb-gddr7-graphics-card-571288	5060	£489.99	48999	GBP	in
+ccl-list	cclonline.com/n506t2-08d7-193075n-inno3d-geforce-rtx-5060-ti-twin-x2-8gb-gddr7-graphics-card	5060	£499.99	49999	GBP	in
+awdit-list	awd-it.co.uk/gigabyte-geforce-rtx-5060-windforce-max-oc-v2-8gb-gddr7-graphics-card-black-gv-n5060wf2max-ocv2-8gd.html	5060	£449.99	44999	GBP	in
+awdit-list	awd-it.co.uk/gigabyte-geforce-rtx-5070-ti-windforce-oc-sff-16g-gddr7-graphics-card-gv-n507twf3oc-16gd.html	5070	£1,288.93	128893	GBP	in
+awdit-list	awd-it.co.uk/gigabyte-radeon-rx-9070-xt-gaming-oc-ice-16g-graphics-card-16gb-gddr6-white-gv-r907xgamingocice-16gd.html	9070	£1,259.95	125995	GBP	in
+awdit-list	awd-it.co.uk/gigabyte-radeon-rx-9060-xt-gaming-oc-ice-16g-gddr6-16gb-graphics-card-white-gv-r906xgamingocice-16gd.html	9060	£697.95	69795	GBP	out
+awdit-list	awd-it.co.uk/msi-nvidia-geforce-gt-1030-2ghd4-lp-oc-2gb-ddr4-graphics-card.html	1030	£115.95	11595	GBP	in
+johnlewis-list	johnlewis.com/google-pixel-11-smartphone-android-6-3-5g-sim-free/hibiscus/p115777386	Pixel	£599.00	59900	GBP	-
+johnlewis-list	johnlewis.com/google-pixel-10-smartphone-android-6-3-5g-sim-free/obsidian/p114219676	Pixel	£399.00	39900	GBP	out
+johnlewis-list	johnlewis.com/motorola-moto-g37-smartphone-android-4gb-ram-6-67-5g-sim-free-128gb/impenetrable/p115320666	g37	£199.99	19999	GBP	-
+johnlewis-list	johnlewis.com/apple-iphone-17e-ios-6-1-inch-5g-sim-free-512gb/soft-pink/p115090081	iPhone	£899.00	89900	GBP	-
+johnlewis-list	johnlewis.com/refurbished-apple-iphone-15-pro-ios-6-1-inch-5g-sim-free-128gb-excellent/natural-titanium/p115517245	iPhone	£625.00	62500	GBP	-
+toolstation-list	toolstation.com/barrettine-wood-protective-treatment-5l/p68513	Barrettine	£36.79	3679	GBP	in
+toolstation-list	toolstation.com/colron-knotting-solution/p62212	Colron	£9.89	989	GBP	in
+toolstation-list	toolstation.com/ronseal-one-coat-shed-fence-protector-5l/pAB352	Ronseal	£9.79	979	GBP	in
+toolstation-list	toolstation.com/rustins-original-danish-oil/p67335	Rustins	£14.99	1499	GBP	out
+toolstation-list	toolstation.com/rustins-quickdry-polyurethane-varnish/pAA865	Rustins	£13.76	1376	GBP	in
+halfords-list	halfords.com/bikes/electric-bikes/voodoo-canzo-e-electric-mountain-bike---s-m-l-xl-frames-289571.html?includeFitting=false	Voodoo	£2080.00	208000	GBP	-
+halfords-list	halfords.com/bikes/electric-bikes/raleigh-motus-sparkling-white-electric-hybrid-bike---xs-s-m-l-frames-472227.html?includeFitting=false	Raleigh	£1609.00	160900	GBP	-
+halfords-list	halfords.com/bikes/electric-bikes/carrera-crosscity-electric-folding-bike-486963.html?includeFitting=false	Carrera	£780.00	78000	GBP	-
+halfords-list	halfords.com/bikes/electric-bikes/apollo-phaze-e-electric-mountain-bike---m-l-frames-424459.html?includeFitting=false	Apollo	£600.00	60000	GBP	-
+wex-list	wexphotovideo.com/leica-q3-digital-camera-metal-grey-3334208	Leica	£5,649	564900	GBP	in
+wex-list	wexphotovideo.com/sony-a7r-vi-digital-camera-body-3330684	Sony	£3,899	389900	GBP	in
+wex-list	wexphotovideo.com/canon-eos-r1-digital-camera-body-3169435	Canon	£6,399	639900	GBP	in
+wex-list	wexphotovideo.com/canon-eos-r5-ii-with-rf-24-105mm-f4l-is-usm-lens-3183847	Canon	£4,999	499900	GBP	in
+wex-list	wexphotovideo.com/canon-eos-r5-ii-digital-camera-body-3182709	Canon	£3,849	384900	GBP	in
+allbirds-list	allbirds.com/products/mens-cruiser-buoy-yellow-natural-white-sole	Cruiser	$96	9600	USD	-
+allbirds-list	allbirds.com/products/mens-trail-runners-swt-natural-black-rugged-khaki	Trail	$145	14500	USD	-
+allbirds-list	allbirds.com/products/mens-canvas-runner-nz	Canvas	$80	8000	USD	-
+allbirds-list	allbirds.com/products/mens-runner-nz-terralux	Terralux	$108	10800	USD	-
+allbirds-list	allbirds.com/products/anytime-no-show-sock-natural-black	Sock	$14	1400	USD	-
+lego-list	lego.com/en-gb/product/venator-class-republic-attack-cruiser-75367	Venator	£559.99	55999	GBP	in
+lego-list	lego.com/en-gb/product/puppy-playground-42665	Puppy	£5.39	539	GBP	in
+lego-list	lego.com/en-gb/product/mclaren-f1-team-mcl38-race-car-77251	McLaren	£13.79	1379	GBP	in
+lego-list	lego.com/en-gb/product/stitch-40674	Stitch	£7.69	769	GBP	in
+lego-list	lego.com/en-gb/product/kylo-ren-helmet-75415	Kylo	£41.99	4199	GBP	in
+ikea-list	ikea.com/gb/en/p/billy-bookcase-white-00263850	BILLY	£55	5500	GBP	-
+ikea-list	ikea.com/gb/en/p/billy-bookcase-white-s79017837	BILLY	£110	11000	GBP	-
+waterstones-list	waterstones.com/book/is-this-a-plum/dan-ojari/finn-ojari/9780241770511	Plum	£7.49	749	GBP	in
+waterstones-list	waterstones.com/book/private-eye-annual-2026/ian-hislop/ian-hislop/9781901784770	Private	£12.99	1299	GBP	in
+waterstones-list	waterstones.com/book/is-it-too-late-to-make-a-run-for-it/judi-dench/9780241799536	Late	£25.00	2500	GBP	in
+waterstones-list	waterstones.com/book/sunrise-on-the-reaping/suzanne-collins/9780702349072	Sunrise	£7.99	799	GBP	in
+waterstones-list	waterstones.com/book/the-eights/joanna-miller/9780241662441	Eights	£8.49	849	GBP	in
+nzlith-list	nzlithium.co.nz/product-page/victron-lynx-class-t-power-in-m10	Lynx	NZ$285.00	28500	NZD	out
+nzlith-list	nzlithium.co.nz/product-page/victron-gx-touch-50	Touch	NZ$359.04	35904	NZD	out
+nzlith-list	nzlithium.co.nz/product-page/victron-multiplus-ii-48-6k5-100-50-230v	MultiPlus	NZ$1,688.42	168842	NZD	out
+nzlith-list	nzlithium.co.nz/product-page/victron-orion-ip67-24-12-10a-converter	Orion	NZ$68.86	6886	NZD	out
+nzlith-list	nzlithium.co.nz/product-page/victron-multiplus-12-3000-120-50-230vac-inverter-charger	MultiPlus	NZ$2,394.00	239400	NZD	out
+dustin-list	dustin.se/product/5020038046/tuf-oc-gaming-geforce-rtx-5070-ti	5070	16 439 kr	1643900	SEK	in
+dustin-list	dustin.se/product/5020058322/rtx-pro-6000-blackwell-max-q-ws-oem	6000	184 999 kr	18499900	SEK	in
+dustin-list	dustin.se/product/5020038129/aorus-master-geforce-rtx-5080	5080	24 999 kr	2499900	SEK	out
+dustin-list	dustin.se/product/5020058316/rtx-pro-4000-blackwell-oem	4000	34 999 kr	3499900	SEK	in
+baxshop-list	bax-shop.nl/elektrische-gitaren/fazley-fst118sb-elektrische-gitaar-sunburst	FST118	€ 95,-	9500	EUR	in
+baxshop-list	bax-shop.nl/elektrische-gitaren/fazley-ftl200nt-elektrische-gitaar-naturel	FTL218	€ 99,-	9900	EUR	in
+baxshop-list	bax-shop.nl/elektrische-gitaren/fazley-fst118bk-elektrische-gitaar-zwart	FST118	€ 89,-	8900	EUR	in
+jbhifi-list	jbhifi.com.au/products/beats-solo-4-wireless-on-ear-headphones-sandstone	Beats	$ 164.50	16450	AUD	-
+books-list	books.toscrape.com/catalogue/sharp-objects_997/index.html	Sharp	£47.82	4782	GBP	in
+books-list	books.toscrape.com/catalogue/sapiens-a-brief-history-of-humankind_996/index.html	Sapiens	£54.23	5423	GBP	in
+totalcards-list	totalcards.net/collections/pokemon-booster-boxes/products/pokemon-reward-round-simplified-chinese-standard-booster-box-15-packs	Reward	£29.95	2995	GBP	out
+totalcards-list	totalcards.net/collections/pokemon-booster-boxes/products/pokemon-white-flame-burst-simplified-chinese-standard-booster-box-15-packs	White	£31.95	3195	GBP	out
+totalcards-list	totalcards.net/collections/pokemon-booster-boxes/products/pokemon-sword-shield-vstar-universe-korean-booster-box-10-boosters	VSTAR	£109.95	10995	GBP	out
+totalcards-list	totalcards.net/collections/pokemon-booster-boxes/products/pokemon-30th-celebration-booster-box-korean	30th	£129.95	12995	GBP	out
+rei-list	rei.com/product/243611/rei-co-op-trailmade-2-tent-with-footprint	Trailmade	$199.00	19900	USD	-
+rei-list	rei.com/product/C12182/marmot-limelight-2-person-tent-with-footprint	Limelight	$249.97	24997	USD	-
+rei-list	rei.com/product/242364/nemo-dagger-osmo-2p-tent	Dagger	$599.95	59995	USD	-
+rei-list	rei.com/product/245684/marmot-limelight-ultralight-3-person-tent	Limelight	$294.43	29443	USD	-
+rei-list	rei.com/product/C07260/big-agnes-tiger-wall-2-carbon-tent	Tiger	$799.67	79967	USD	-
+target-list	target.com/p/periphio-reaper-gaming-pc-ryzen-5-5500-amd-radeon-6500xt-gpu-16gb-ram-1tb-ssd-wifi-windows-11-1080p-computer-bundle/-/A-1012575216	6500XT	$926.97	92697	USD	in
+target-list	target.com/p/hp-prodesk-400-business-sff-desktop-intel-core-i7-14700-intel-uhd-graphics-32gb-ddr5-1tb-ssd-wi-fi-5-win11-pro-black/-/A-1012119806	14700	$1,409.99	140999	USD	in
+target-list	target.com/p/refurbished-hp-z2-g4-pc-intel-core-i5-8500-geforce-gt-1030-16gb-ram-256gb-ssd-windows-11-pro-excellent-refurbished/-/A-1016376613	Z2	$211.99	21199	USD	in
+teeng-list	teenage.engineering/store/ep-2350	2350	£59	5900	GBP	in
+teeng-list	teenage.engineering/store/po-16	PO-16	£69	6900	GBP	in
+teeng-list	teenage.engineering/store/ch-8-miki	miki	£219	21900	GBP	in
+teeng-list	teenage.engineering/store/textile-cable-xlr	xlr	£59	5900	GBP	in
+teeng-list	teenage.engineering/store/ep-2350-ep-133	K.O.	£359	35900	GBP	in
+rapid-list	rapidonline.com/raspberry-pi-sc0195-9-4-model-b-8gb-ram-64-bit-quad-core-single-board-computer-75-1013	SC0195	£136.68	13668	GBP	in
+rapid-list	rapidonline.com/raspberry-pi-sc1154-pi-5-27w-usb-c-power-supply-unit-black-uk-75-1289	SC1154	£9.16	916	GBP	in
+rapid-list	rapidonline.com/raspberry-pi-sc1148-pi-5-active-cooler-for-heavy-load-without-case-75-1286	SC1148	£3.82	382	GBP	in
+rapid-list	rapidonline.com/raspberry-pi-2mb-sc0918-pico-w-32-bit-soc-single-75-1232	SC0918	£4.54	454	GBP	in
+proshopde-list	proshop.de/Grafikkarte/ASRock-Arc-B580-Challenger-OC-12GB-GDDR6-RAM-Grafikkarte/3324295	B580	484,24 €	48424	EUR	in
+proshopde-list	proshop.de/Grafikkarte/Inno3D-GeForce-RTX-5090-iCHILL-Frostbite-32GB-GDDR7-RAM-Grafikkarte/3332311	5090	9.399,90 €	939990	EUR	in
+proshopde-list	proshop.de/Grafikkarte/Sapphire-Radeon-RX-9070-XT-Pulse-16GB-GDDR6-RAM-Grafikkarte/3331614	9070	1.099,48 €	109948	EUR	in
+beardbrand-list	beardbrand.com/products/bold-fortune-beard-balm	Bold	$39	3900	USD	out
+beardbrand-list	beardbrand.com/products/ghost-tracer-mens-cologne	Ghost	$50	5000	USD	out
+beardbrand-list	beardbrand.com/products/temple-smoke-beard-balm	Temple	$36	3600	USD	out
+bestbuy-list	bestbuy.com/product/msi-nvidia-geforce-rtx-5070-12g-gaming-trio-oc-12gb-gddr7-pci-express-gen-5-graphics-card-black/J3P7TX65JH/sku/6619436	5070	$939.99	93999	USD	-
+bestbuy-list	bestbuy.com/product/asus-rog-gm700-gaming-desktop-amd-ryzen-7-7800x3d-2023-32gb-memory-nvidia-geforce-rtx-5070-1tb-storage-black/JJGHGSHS2Z/sku/6684355	GM700	$2,549.99	254999	USD	in
+backmarket-list	backmarket.co.uk/en-gb/p/gb/f205b03f-abd3-43c4-93cd-1002cfd40ddc?l=12	iPhone	£229.00	22900	GBP	-
+backmarket-list	backmarket.co.uk/en-gb/p/samsung-galaxy-s25-128-gb-navy-blue-unlocked/9a99825c-09b2-4740-b7e7-87ace39fff0b?l=12	S25	£380.00	38000	GBP	in
+backmarket-list	backmarket.co.uk/en-gb/p/iphone-15-128-gb-pink-unlocked/b8d85dd9-b4d2-49c5-8727-834860a70d1f?l=11	iPhone	£362.00	36200	GBP	-
+masterofmalt-list	masterofmalt.com/whiskies/john-jameson-and-son/jamesons-irish-whiskey?sku=2696	Jameson	£23.40	2340	GBP	in
+masterofmalt-list	masterofmalt.com/whiskies/hibiki/hibiki-japanese-harmony-whisky?sku=43528	Hibiki	£65.50	6550	GBP	in
+masterofmalt-list	masterofmalt.com/whiskies/redbreast/redbreast-12-year-old-whiskey?sku=2710	Redbreast	£54.50	5450	GBP	in
+masterofmalt-list	masterofmalt.com/whiskies/woodford-reserve/woodford-reserve-kentucky-bourbon-whiskey?sku=2677	Woodford	£35.50	3550	GBP	in
+masterofmalt-list	masterofmalt.com/whiskies/bulleit/bulleit-bourbon-whiskey?sku=28462	Bulleit	£29.95	2995	GBP	in
+lenovo-list	lenovo.com/gb/en/p/laptops/thinkpad/thinkpadp/thinkpad-p14s-gen-5-14-inch-intel-mobile-workstation/21g20065uk	P14s	£1,999.01	199901	GBP	in
+lenovo-list	lenovo.com/gb/en/p/laptops/thinkpad/thinkpadl/lenovo-thinkpad-l16-gen-2-16-inch-amd/21sc000euk	L16	£1,199.00	119900	GBP	in
+dell-list	dell.com/en-gb/shop/laptop-computers/spd/xps14da14250/da14250_reg_01	XPS 14	£2,609.65	260965	GBP	-
+scan-ddr5	scan.co.uk/products/32gb2x16gb-corsair-ddr5-vengeance-rgb-grey-pc5-48000-6000-non-ecc-unbuffered-cas-38-14v-dual-profile	32GB (2x16GB)	£529.99	52999	GBP	in
+scan-ddr5	scan.co.uk/products/32gb-2x16gb-corsair-ddr5-vengeance-grey-pc5-48000-6000-non-ecc-unbuffered-cas-38-dual-profile-expo-x	32GB (2x16GB)	£474.98	47498	GBP	in
+scan-ddr5	scan.co.uk/products/32gb-2x16gb-corsair-ddr5-vengeance-grey-pc5-48000-6000-non-ecc-unbuffered-cas-32-dual-profile-135v	32GB (2x16GB)	£499.99	49999	GBP	out
+scan-ddr5	scan.co.uk/products/32gb-2x16gb-corsair-ddr5-dominator-titanium-black-pc5-48000-6000-cas-30	DOMINATOR	£579.98	57998	GBP	in
+scan-ddr5	scan.co.uk/products/32gb-2x16gb-corsair-ddr5-vengeance-rgb-ari-edition-pc5-48000-6000-non-ecc-unbuffered-cas-36-dual-pro	ARI Edition	£584.99	58499	GBP	out
+bh-ddr5	bhphotovideo.com/c/product/2012860-REG/lexar_ld5u16g60c380v_rgd_2_x_16db_ddr5_6000.html	THOR	$439.99	43999	USD	in
+bh-ddr5	bhphotovideo.com/c/product/1801353-REG/silicone_power_sp032gxlwu60afde_32gb_2x16gb_zenith_ddr5_6000.html	2 x 16GB	$589.99	58999	USD	in
+bh-ddr5	bhphotovideo.com/c/product/1801364-REG/silicone_power_su064gxlwu60afdebh_64gb_2x32gb_zenith_ddr5_6000.html	2 x 32GB	$1,289.99	128999	USD	in
+bh-ddr5	bhphotovideo.com/c/product/1801354-REG/silicone_power_sp032gxlwu60afdg_32gb_2x16gb_zenith_ddr5_6000.html	White	$549.99	54999	USD	in
+ebuyer-list	ebuyer.com/medion-medion-erazer-engineer-x30-rtx-5070-gaming-pc-intel-core-i7-14700-32gb-1tb-ssd-black-714277	5070	£2,299.99	229999	GBP	-
+ebuyer-list	ebuyer.com/pcspecialist-pcspecialist-wraith-144-gaming-pc-bundle-ryzen-5-5500f-16gb-ram-512gb-ssd-rtx-3050-6gb-704985	Wraith	£1,099.00	109900	GBP	-
+ebuyer-list	ebuyer.com/asus-radeon-rx-9070-gre-oc-12gb-gddr6-graphics-card-2880mhz-boost-triple-fan-pcie-50-hdmi-706781	GRE	£849.99	84999	GBP	-
+ebuyer-list	ebuyer.com/powercolor-radeon-rx-9070-gre-hellhound-oc-12gb-gddr6-graphics-card-triple-fans-pcie-50-dual-bios-711909	Hellhound	£769.99	76999	GBP	-
+xxl-list	xxl.se/nike-6pk-everyday-cushioned-strumpor-vit/p/1229260_1_Style	Cushioned	249:-	24900	SEK	in
+xxl-list	xxl.se/stormberg-hiking-wool-sock-ullstrumpa-svart/p/1226652_1_Style	ullstrumpa	75:-	7500	SEK	in
+xxl-list	xxl.se/hestra-alpine-glove-army-leather-heli-ski-5-finger-25-26-skid-och-snowboardhandske-svart/p/1091723_1_Style	Hestra	1249:-	124900	SEK	in
+xxl-list	xxl.se/nike-club-bb-jogger-joggingbyxa-herr-svart/p/1236749_1_Style	Jogger	519:-	51900	SEK	in
+xxl-list	xxl.se/ulvang-rav-100-round-neck-ulltroja-herr-gra/p/1198451_2_Style	Ulvang	499:-	49900	SEK	in
+adafruit-p1		Raspberry Pi Pico 2 - RP2350	$6.25	625	USD	out
+adafruit-p2		Raspberry Pi Compute Module 4 Antenna Kit	$6.25	625	USD	in
+alternate-p1		SAPPHIRE Radeon RX 9070 XT Pulse, Grafikkarte (schwarz, RDNA4, GDDR6, 2x DisplayPort, 2x HDMI 2.1)	€ 1.424,00	142400	EUR	in
+alternate-p2		MSI GeForce RTX 5070 Ti 16G VENTUS 3X OC, Grafikkarte (DLSS 5, 3x DisplayPort, 1x HDMI 2.1)	€ 1.556,00	155600	EUR	in
+alza-p1		GIGABYTE GeForce RTX 3060 WINDFORCE OC 12G	10 990,-	1099000	CZK	in
+applerefurb-p1		Refurbished 14-inch MacBook Pro Apple M5 chip with 10‑Core CPU and 10‑Core GPU - Silver	£1,609.00	160900	GBP	in
+applerefurbus-p1		Refurbished 11-inch iPad Air (M2) Wi‑Fi 512GB - Blue	$709.00	70900	USD	in
+awdit-p1		Gigabyte Radeon RX 9060 XT GAMING OC ICE 16GB GDDR6 Graphics Card - White - GV-R906XGAMINGOCICE-16GD	£697.95	69795	GBP	out
+awdit-p2		Gigabyte GeForce RTX 5070 Ti WINDFORCE OC SFF 16GB GDDR7 Graphics Card - Black - GV-N507TWF3OC-16GD	£1,288.93	128893	GBP	in
+caseking-p1		INNO3D GeForce RTX 5080 X3 OC, 16384 MB GDDR7	1.949,00 €	194900	EUR	in
+ccl-p1		INNO3D GeForce RTX 5060 Ti Twin X2 8GB GDDR7 Graphics Card	£499.99	49999	GBP	in
+coolblue-p1		Bose QuietComfort Ultra Headphones (2e gen) Zwart	319,-	31900	EUR	in
+coolblue-p2		Pioneer DJ HDJ-X5 Zwart	82,-	8200	EUR	in
+coolmod-p1		Tarjeta Gráfica Asus Dual GeForce RTX 5060 Ti OC 16GB GDDR7 DLSS4	899,95 €	89995	EUR	in
+inet-p1		Gigabyte Radeon RX 9070 XT 16GB Gaming OC	12 890 kr	1289000	SEK	in
+ldlc-p1		PowerColor Reaper AMD Radeon RX 9060 XT 8GB	729€95	72995	EUR	in
+ldlc-p2		ASRock AMD Radeon RX 9070 XT Steel Legend 16GB	1 599€95	159995	EUR	in
+materiel-p1		Gigabyte GeForce RTX 3050 WINDFORCE OC V2 6G	324€95	32495	EUR	in
+mdcomp-p1		PowerColor Fighter RX 6500 XT V3 4GB GDDR6 Graphics Card	₹21,355	2135500	INR	in
+morele-p1		Karta graficzna Asus Dual GeForce RTX 5060 Ti OC 16GB GDDR7 DLSS4 (DUAL-RTX5060TI-O16G)	3 949 zł	394900	PLN	in
+mwave-p1		Samsung 870 Evo 1TB 2.5" SATA III 6GB/s V-NAND SSD MZ-77E1T0BW	$619.00	61900	AUD	in
+newegg-p1		GIGABYTE Gaming GeForce RTX 5080 16GB GDDR7 PCI Express 5.0 Graphics Card GV-N5080GAMING OC-16GD	$1,999.99	199999	USD	in
+newegg-p2		ASUS ROG Astral GeForce RTX 5090 32GB GDDR7 OC Edition PCI Express 5.0 Graphics Card, DLSS 4.0, ROG-ASTRAL-RTX5090-O32G-GAMING	$7,499.99	749999	USD	out
+ocuk-p1		XFX Mercury Radeon RX 9070 XT OC Gaming Edition RGB 16GB GDDR6 PCI-Express Graphics Card	£949.99	94999	GBP	in
+ocuk-p2		Zotac GeForce RTX 5070 Twin Edge OC 12GB GDDR7 PCI-Express Graphics Card	£839.99	83999	GBP	in
+primeabgb-p1		Asus Dual RTX 5060 Ti 8GB GDDR7 OC Edition Graphic Card DUAL-RTX5060TI-O8G	₹65,100	6510000	INR	in
+proshopdk-p1		MSI GeForce RTX 5070 Ti GAMING TRIO OC - 16GB GDDR7 RAM - Grafikkort	13.990,00 kr.	1399000	DKK	in
+proshopdk-p2		NVIDIA RTX PRO 6000 Blackwell Workstation (Retail) - 96GB GDDR7 RAM - Grafikkort	134.990,00 kr.	13499000	DKK	out
+scan-p1		ZOTAC NVIDIA GeForce RTX 5070 Ti SOLID SFF OC 16GB Blackwell Graphics Card	£1,349.99	134999	GBP	in
+scan-p2		EK-Quantum Vector³ Custom Liquid Cooling Block for ASUS TUF GAMING RTX 5090 Blackwell GPU	£199.99	19999	GBP	in
+sweetwater-p1		PRS SE Custom 24-08 Quilt Electric Guitar - Lake Blue	$ 1,069.00	106900	USD	in
+thomann-p1		Strandberg Boden Metal NX 6 Tremo B-Stock	£1,444	144400	GBP	in
+thomannde-p1		music2me Guitar - Jahreszugang (ESD)	115 €	11500	EUR	in
+thomannde-p2		Yamaha PSR-A700	1.198 €	119800	EUR	out
+umart-p1		Asus Dual GeForce RTX 5060 Ti O8G Graphics Card (DUAL-RTX5060TI-O8G)	$899.00	89900	AUD	in
+webhallen-p1		Asus Dual GeForce RTX 5070 12GB OC	11 490 kr	1149000	SEK	?
+allbirds-p1		Men's Cruiser Slip On	$80	8000	USD	?
+lego-p1		Enchanted Flying Ford Anglia™	£41.99	4199	GBP	in
+ikea-p1		BILLY Bookcase, blue, 40x28x202 cm	£50	5000	GBP	?
+nzlith-p1		Victron GX Touch 50	NZ$359.04	35904	NZD	out
+nzlith-p2		Victron Orion XS 1400 DC-DC battery charger	NZ$643.77	64377	NZD	out
+dustin-p1		RTX PRO 6000 Blackwell MAX-Q WS OEM96GB	184 999 kr	18499900	SEK	in
+baxshop-p1		Fazley Classic Series FST118 Sunburst elektrische gitaar	95,-	9500	EUR	in
+books-p1		Sapiens: A Brief History of Humankind	£54.23	5423	GBP	in
+totalcards-p2		Pokemon - Black Thunder Torrent - Simplified Chinese Jumbo Booster Box (6 Packs)	£47.95	4795	GBP	out
+johnlewis-p1		GooglePixel 10 Smartphone, Android, 6.3”, 5G, SIM Free, Obsidian, 128GB	£399.00	39900	GBP	out
+toolstation-p1		Rustins Original Danish Oil 500ml	£14.99	1499	GBP	out
+toolstation-p2		Rustins QuickDry Polyurethane Varnish Satin Oak 500ml	£13.76	1376	GBP	in
+halfords-p1		Pendleton Somerby Electric Hybrid Bike - Mint - S, M Frames	£804.00	80400	GBP	?
+wex-p1		Canon EOS R5 Mark II Digital Camera Body	£3,849.00	384900	GBP	in
+wex-p2		Sony A7R VI Digital Camera Body	£3,899.00	389900	GBP	in
+target-p1		LENOVO ThinkCentre neo 50q Gen 6 Business MFF Desktop, Intel Core Ultra 5 226V, Intel Arc 130V, 16GB RAM, 1TB SSD, Wi-Fi 6, Windows 11 Pro, Black	$969.99	96999	USD	in
+bestbuy-p1		MSI - NVIDIA GeForce RTX 5070 12G GAMING TRIO OC 12GB GDDR7 PCI Express Gen 5 Graphics Card - Black	$939.99	93999	USD	out
+ebuyer-p1		PCSpecialist Wraith 180 Gaming PC - Core Ultra 7 265KF RTX 5060 Ti 16GB RAM 1TB SSD - 1440p Gaming	£1,599.00	159900	GBP	in
+beardbrand-p1		Bold Fortune Beard Balm	$39.00	3900	USD	out
+beardbrand-p2		Ghost Tracer Men's Cologne	$50.00	5000	USD	out
+teeng-p1		K.O. II & FX–MIC	£359	35900	GBP	in
+masterofmalt-p1		Jameson Irish Whiskey 70cl	£23.40	2340	GBP	in
+dell-p1		XPS 13 Laptop	£1,565.65	156565	GBP	?
+rapid-p1		Raspberry Pi SC1432 RPi5 8GB RAM 64-bit Quad-Core Single Board Computer	£144.59	14459	GBP	out
+proshopde-p1		ASRock Arc B580 Challenger OC - 12GB GDDR6 RAM - Grafikkarte	484,24 €	48424	EUR	in
+scorptec-p2		Palit GeForce RTX 5070 WHITE OC 12GB	1379	137900	AUD	in
+netonnet-list	netonnet.se/art/datorkomponenter/grafikkort/nvidia/gigabyte-geforce-rtx-5070-ti-windforce-16gb-oc/1054560.8989	5070 Ti	17 490:-	1749000	SEK	in
+netonnet-list	netonnet.se/art/datorkomponenter/grafikkort/nvidia/gigabyte-geforce-rtx-5070-windforce-12gb-oc/1054559.8989	5070	8 990:-	899000	SEK	?
+netonnet-list	netonnet.se/art/datorkomponenter/grafikkort/nvidia/gigabyte-geforce-rtx-5060-windforce-max-oc-8gb/1058311.8989	5060	5 890:-	589000	SEK	?
+netonnet-list	netonnet.se/art/datorkomponenter/grafikkort/nvidia/asus-rtx-3050-dual-oc-v2-8gb/1050013.8989	3050	4 290:-	429000	SEK	?
+netonnet-list	netonnet.se/art/datorkomponenter/grafikkort/nvidia/gainward-rtx-5090-phantom-gs-32gb/1057312.8989	5090	99 990:-	9999000	SEK	?
+jimms-list	jimms.fi/fi/Product/Show/219244/dual-rtx5060-o8g-a/asus-geforce-rtx-5060-dual-oc-edition-advanced-naytonohjain-8gb-gddr7	5060	559,90 €	55990	EUR	in
+jimms-list	jimms.fi/fi/Product/Show/208871/rx9070xt-16g-a/powercolor-radeon-rx-9070-xt-reaper-naytonohjain-16gb-gddr6	9070	1 129,90 €	112990	EUR	in
+jimms-list	jimms.fi/fi/Product/Show/208210/b570-cl-10go/asrock-intel-arc-b570-challenger-oc-naytonohjain-10gb-gddr6	B570	319,90 €	31990	EUR	out
+jimms-list	jimms.fi/fi/Product/Show/217183/gv-r907gregaming-oc-12gd/gigabyte-radeon-rx-9070-gre-gaming-oc-naytonohjain-12gb-gddr6	9070	799,90 €	79990	EUR	in
+jimms-list	jimms.fi/fi/Product/Show/208914/gv-n507tgaming-oc-16gd/gigabyte-geforce-rtx-5070-ti-gaming-oc-naytonohjain-16gb-gddr7	5070	1 599,90 €	159990	EUR	out
+jimms-list	jimms.fi/fi/Product/Show/212676/ne75070019k9-gb2050s/palit-geforce-rtx-5070-infinity-3-naytonohjain-12gb-gddr7	5070	939,90 €	93990	EUR	in
+reverb-list	reverb.com/uk/item/95730334-fender-stratocaster-1977-sunburst-1970-s-70-s	1977	£2,595	259500	GBP	-
+reverb-list	reverb.com/uk/item/86544233-shine-stratocaster-hss-2000-s-olympic-white-gold-pickguard	Shine	£135	13500	GBP	-
+reverb-list	reverb.com/uk/item/104844043-sale-1986-fender-stratocaster-made-in-japan	1986	£550	55000	GBP	-
+reverb-list	reverb.com/uk/item/40655348-left-handed-fender-mij-custom-st62-strat-lake-placid-blue-relic-nitro-finish-vintage-style-japan	ST62	£950	95000	GBP	-
+computerlounge-list	computerlounge.co.nz/products/zotac-geforce-rtx-5060-twin-edge-oc-8gb-graphics-card	5060	$949.00	94900	NZD	in
+computerlounge-list	computerlounge.co.nz/products/inno3d-geforce-rtx-5080-x3-oc-16gb-graphics-card	5080	$3,949.00	394900	NZD	in
+computerlounge-list	computerlounge.co.nz/products/nvidia-rtx-pro-4000-blackwell-24gb-graphics-card	PRO 4000	$6,349.00	634900	NZD	in
+computerlounge-list	computerlounge.co.nz/products/asus-geforce-rtx-5070-prime-oc-12gb-graphics-card	5070	$2,099.00	209900	NZD	in
+moma-list	store.moma.org/en-gb/collections/lighting/products/hoptimist-led-portable-lamp	Hoptimist	£130	13000	GBP	-
+moma-list	store.moma.org/en-gb/collections/lighting/products/mono-portable-desk-lamp	Mono	£160	16000	GBP	-
+moma-list	store.moma.org/en-gb/collections/lighting/products/shimmering-led-holiday-tree-icy-blue	Shimmering	£27	2700	GBP	-
+moma-list	store.moma.org/en-gb/collections/lighting/products/shimmering-led-holiday-tree-ice-flowers	Shimmering	£53	5300	GBP	-
+moma-list	store.moma.org/en-gb/collections/lighting/products/led-lighted-marbled-glass-holiday-decor-marbled-snowdrop	Marbled	£16	1600	GBP	-
+woot-list	sellout.woot.com/offers/logitech-lo-960-001513-b-logitech-brio-301-full-hd-1080z?ref=w_cnt_cdet_bssh_5	Logitech	$19.99	1999	USD	-
+woot-list	computers.woot.com/offers/apple-magic-keyboard-for-13-ipad-pro-m4-m5-2?ref=w_cnt_cdet_bssh_6	Magic Keyboard	$199.00	19900	USD	-
+woot-list	computers.woot.com/offers/microsoft-office-home-2024z-25?ref=w_cnt_cdet_bssh_12	Office	$114.99	11499	USD	-
+woot-list	sellout.woot.com/offers/dk-1202-die-cut-shipping-labels-13?ref=w_cnt_cdet_nash_10	DK-1202	$29.99	2999	USD	-
+patagonia-list	patagonia.com/product/mens-torrentshell-3-layer-rain-jacket/85241.html?cgid=mens-jackets-vests	Torrentshell	$189	18900	USD	-
+patagonia-list	patagonia.com/product/mens-better-sweater-quarter-zip-fleece-pullover/25523.html?cgid=mens-jackets-vests	Better Sweater	$149	14900	USD	-
+patagonia-list	patagonia.com/product/mens-r1-air-fleece-midlayer-jacket/40275.html?cgid=mens-jackets-vests	R1	$165	16500	USD	-
+patagonia-list	patagonia.com/product/mens-light-gust-insulated-hooded-pullover/20566.html?cgid=mens-jackets-vests	Light Gust	$143.99	14399	USD	-
+fjallraven-list	fjallraven.com/uk/en-gb/men/jackets/winter-jackets/fjallraven-kamas-lite-down-jkt-m	Kamas	£525.00	52500	GBP	-
+fjallraven-list	fjallraven.com/uk/en-gb/men/jackets/mountaineering-jackets/bergtagen-down-jacket-m	Bergtagen	£475.00	47500	GBP	-
+fjallraven-list	fjallraven.com/uk/en-gb/men/jackets/trekking-jackets/skogso-jacket-m	Skogs	£230.00	23000	GBP	-
+fjallraven-list	fjallraven.com/uk/en-gb/men/jackets/vests/expedition-pack-down-vest-m	Expedition	£240.00	24000	GBP	-
+power-list	power.dk/mobil-og-foto/mobiltelefoner/samsung-galaxy-a37-5g-128-gb-awesome-charcoal/p-4251471	Galaxy A37	2299	229900	DKK	in
+power-list	power.dk/tv-og-lyd/tv/samsung-65-4k-led-tv-2026-tu65u7005huxna/p-4266340	TU65U7005	3777	377700	DKK	?
+power-list	power.dk/hus-og-outdoor/rengoering-og-stoevsugning/robotstoevsugere/roborock-saros-20-robotstoevsuger/p-4235778	Saros 20	4899	489900	DKK	in
+power-list	power.dk/hvidevarer/madlavning/indbygningsovne/siemens-iq300-hr572gbs3-indbygningsovn/p-3409331	HR572GBS3	4999	499900	DKK	in
+conrad-list	conrad.de/de/p/ib-168sk-b-wechselrahmen-1x-3-5-sata-i-iii-hdd-zu-1x-sata-host-2840527.html	IB-168SK	16,80 €	1680	EUR	in
+conrad-list	conrad.de/de/p/festplattengehaeuse-fuer-m-2-nvme-ngff-ssd-908997384.html	NVMe	19,14 €	1914	EUR	in
+conrad-list	conrad.de/de/p/joujye-2-5-zoll-festplatten-einbaurahmen-3591122.html	JouJye	21,84 €	2184	EUR	in
+conrad-list	conrad.de/de/p/ib-2226sts-2bay-2-5-sata-mobile-rack-2x-2-5-sata-hdd-to-2-sata-host-black-optional-3cm-blower-2840528.html	IB-2226StS	58,24 €	5824	EUR	in
+conrad-list	conrad.de/de/p/delock-47194-festplatten-wechselrahmen-sata-3378398.html	47194	34,45 €	3445	EUR	in
+mediaexpert-list	mediaexpert.pl/komputery-i-tablety/podzespoly-komputerowe/karty-graficzne/karta-graficzna-gigabyte-geforce-rtx-5070-windforce-oc-sff-12gb-dlss-4	5070	4 399,99 zł	439999	PLN	?
+mediaexpert-list	mediaexpert.pl/komputery-i-tablety/podzespoly-komputerowe/karty-graficzne/karta-graficzna-gigabyte-radeon-rx-9070-gre-gaming-oc-12gb	9070	3 799,00 zł	379900	PLN	?
+mediaexpert-list	mediaexpert.pl/komputery-i-tablety/podzespoly-komputerowe/karty-graficzne/karta-graficzna-gigabyte-radeon-ai-pro-r9700-ai-top-32gb	R9700	10 999,00 zł	1099900	PLN	?
+mediaexpert-list	mediaexpert.pl/komputery-i-tablety/podzespoly-komputerowe/karty-graficzne/karta-graficzna-sapphire-pulse-radeon-rx-9070-xt-gaming-16gb	9070	5 002,36 zł	500236	PLN	?
+mediaexpert-list	mediaexpert.pl/komputery-i-tablety/podzespoly-komputerowe/karty-graficzne/karta-graficzna-asrock-intel-arc-b580-challenger-oc-12gb	B580	1 899,99 zł	189999	PLN	?
+nike-list	nike.com/gb/t/air-max-moto-2k-mens-shoes-8JpM4hyO/IX0351-100	Air Max Moto	£83.99	8399	GBP	-
+nike-list	nike.com/gb/t/air-jordan-1-mid-mens-shoes-0rLt2DHs/DQ8426-007	Jordan 1 Mid	£90.99	9099	GBP	-
+nike-list	nike.com/gb/t/air-jordan-11-retro-og-space-jam-mens-shoes-8ZNnW4/CT8012-900	Space Jam	£189.99	18999	GBP	-
+nike-list	nike.com/gb/t/air-max-90-mens-shoes-Q5C5KDfv/IM9616-002	Air Max 90	£134.99	13499	GBP	-
+asos-list	asos.com/pullbear/pullbear-long-double-breasted-felt-texture-coat-in-dark-grey/prd/212198416	Pull&Bear	£69.99	6999	GBP	-
+asos-list	asos.com/carhartt-wip/carhartt-wip-michigan-coat-in-black/prd/211062951	Michigan	£180.00	18000	GBP	-
+asos-list	asos.com/hollister/hollister-corduroy-collar-bomber-jacket-in-tan/prd/212446581	Corduroy	£79.95	7995	GBP	-
+asos-list	asos.com/the-north-face/the-north-face-yumiori-off-peak-full-zip-fleece-jacket-in-black/prd/210161396	Yumiori	£120.00	12000	GBP	-
+marks-list	marksandspencer.com/regular-fit-hybrid-jacket/p/clp61214559?color=SABLE	Hybrid Jacket	£65	6500	GBP	-
+marks-list	marksandspencer.com/padded-funnel-neck-bomber-jacket/p/clp61272379?color=CLAY	Funnel Neck Bomber	£49	4900	GBP	-
+staples-list	staples.com/asus-vivobook-s14-oled-14-laptop-copilot-pc-intel-core-ultra-7-355-16gb-ram-1tb-ssd-windows-11-home/product_24694467	Vivobook	$1,049.99	104999	USD	-
+staples-list	staples.com/asus-zenbook-duo-14-dual-touchscreen-3k-oled-laptop-copilot-pc-intel-core-ultra-9-386h-32gb-ram-1tb-ssd-win-11-home/product_24686940	Zenbook	$2,699.99	269999	USD	-
+staples-list	staples.com/hp-omnibook-3-17-3-lcd-laptop-intel-core-3-304-8gb-ram-backlit-keyboard-22-hour-battery-128gb-ufs-windows-11/product_24772051	OmniBook	$449.99	44999	USD	-
+staples-list	staples.com/acer-nitro-v-anv15-52-58p7-15-6-gaming-laptop-intel-core-5-210h-16gb-ram-512gb-ssd-rtx-4050-windows-11-home-nh-u0naa-008/product_24691877	Acer	$899.99	89999	USD	-
+staples-list	staples.com/hp-omnibook-5-16-next-gen-ai-pc-copilot-pc-intel-core-ultra-7-355-16gb-ram-512gb-ssd-23-hours-battery-windows-11-home/product_24684672	OmniBook	$699.99	69999	USD	-
+bikediscount-list	bike-discount.de/en/radon-vaillant-10.0-20168510	VAILLANT	3.799,00 €	379900	EUR	?
+bikediscount-list	bike-discount.de/en/rotwild-r.exc-pro	Rotwild	3.599,00 €	359900	EUR	?
+bikediscount-list	bike-discount.de/en/scott-lumen-eride-900	Lumen	3.999,00 €	399900	EUR	?
+bikediscount-list	bike-discount.de/en/cube-reaction-hybrid-race-800-vulcan-n-orange	Cube	2.599,00 €	259900	EUR	?
+sigma-list	sigmasports.com/item/Pinarello/X7-Ultegra-Di2-Carbon-Disc-Road-Bike/11CB3	Pinarello	£4,495.00	449500	GBP	-
+sigma-list	sigmasports.com/item/Pinarello/F5-105-Di2-Disc-Carbon-Road-Bike/109QA	F5	£2,999.00	299900	GBP	-
+sigma-list	sigmasports.com/item/Factor/MONZA-Ultegra-Road-Bike/16DFO	MONZA	£6,599.00	659900	GBP	-
+sigma-list	sigmasports.com/item/Cannondale/SuperSix-EVO-1-Force-AXS-Carbon-Road-Bike-2026/170KE	SuperSix	£5,999.00	599900	GBP	-
+costco-list	costco.co.uk/TVs-Electronics-Security/Televisions-Projectors/Televisions/TCL-65P8L-UK-65-Inch-Mini-LED-TV/p/662465	65P8L	£779.98	77998	GBP	-
+costco-list	costco.co.uk/TVs-Electronics-Security/Televisions-Projectors/Televisions/Samsung-UE75M80HAUXXU-75-Inch-MINI-LED-4K-Ultra-HD-Smart-TV/p/656015	UE75M80	£999.99	99999	GBP	-
+costco-list	costco.co.uk/TVs-Electronics-Security/Televisions-Projectors/Televisions/Hisense-40E5STUK-40-Inch-Full-HD-Smart-TV/p/667023	40E5STUK	£279.99	27999	GBP	-
+costco-list	costco.co.uk/TVs-Electronics-Security/Televisions-Projectors/Monitors-Projectors/MSI-MPG-346CQRF-X24-34-inch-UWQHD-240Hz-VA-Gaming-Monitor-9S6-3DD94M-003/p/611943	MPG 346	£299.98	29998	GBP	-
+hughes-list	hughes.co.uk/product/tv-and-entertainment/televisions/all-televisions/tcl/55a400uuk	A400U	£599.00	59900	GBP	in
+hughes-list	hughes.co.uk/product/tv-and-entertainment/televisions/all-televisions/samsung/qe65s95h	S95H	£2,499.00	249900	GBP	in
+hughes-list	hughes.co.uk/product/tv-and-entertainment/dvd-blu-ray-and-homecinema/soundbar/sonos/beam2uk1blk	Beam	£339.00	33900	GBP	?
+hughes-list	hughes.co.uk/product/tv-and-entertainment/televisions/all-televisions/hisense/43e7stuk-pro	E7STUK	£429.00	42900	GBP	in
+hughes-list	hughes.co.uk/product/tv-and-entertainment/dvd-blu-ray-and-homecinema/soundbar/sony/hts60.cek	HTS60	£399.00	39900	GBP	?
+hughes-list	hughes.co.uk/product/tv-and-entertainment/televisions/all-televisions/hisense/55a6stuk	A6S	£349.00	34900	GBP	in
+currys-tvs	currys.co.uk/products/samsung-s90h-65-oled-glare-free-4k-vision-ai-smart-tv-2026-qe65s90h-10304096.html	S90H	£1,699.00	169900	GBP	in
+currys-tvs	currys.co.uk/products/sony-bravia-8-ii-55-qdoled-4k-hdr-ai-smart-tv-k55xr8m25bp-10282779.html	BRAVIA	£1,799.00	179900	GBP	in
+currys-tvs	currys.co.uk/products/jvc-lt32cr250-roku-tv-32-smart-hd-ready-hdr-led-tv-10274389.html	JVC	£129.00	12900	GBP	in
+currys-tvs	currys.co.uk/products/lg-mrgb88-65-mini-rgb-ai-4k-hdr-smart-tv-2026-65mrgb88b6b-10301919.html	MRGB88	£1,099.00	109900	GBP	in

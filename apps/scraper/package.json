@@ -8,7 +8,8 @@
     "build": "tsup",
     "start": "node dist/index.js",
     "lint": "eslint src/",
-    "test": "vitest run"
+    "test": "vitest run",
+    "eval:reads": "tsx scripts/eval-reads.ts"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.25.0",
