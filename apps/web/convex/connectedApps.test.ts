@@ -420,3 +420,25 @@ test("an account gets 300 calls a minute, across its keys and apps", async () =>
   await allowed(key);
   expect(await rows()).toEqual([]);
 });
+
+/**
+ * The inactivity job pauses the monitors of a Free user it thinks has gone. Someone who only
+ * ever asks Claude for their alerts never opens the dashboard, and would be told they had left.
+ */
+test("a call from an AI app counts as a visit, at most once an hour", async () => {
+  const t = setup();
+  const ann = await seedUser(t, "ann@example.com");
+  await seedClient(t, "claude", "Claude");
+  await connect(t, ann.userId, "claude", "ann-token", NOW + 24 * HOUR);
+  const call = () => t.mutation(api.apiKeys.countCalls, { key: "ann-token", calls: 1 });
+  const seen = () => t.run(async (ctx) => (await ctx.db.query("userActivity").unique())?.lastSeenAt);
+
+  await call();
+  expect(await seen()).toBe(NOW);
+  vi.setSystemTime(NOW + HOUR - 1);
+  await call();
+  expect(await seen()).toBe(NOW);
+  vi.setSystemTime(NOW + HOUR);
+  await call();
+  expect(await seen()).toBe(NOW + HOUR);
+});

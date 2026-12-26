@@ -77,6 +77,7 @@ export function buildLlmsTxt(): string {
       `- [Changelog](${SITE_URL}/changelog): new features, newest first`,
       `- [Comparisons](${COMPARE_URL}): PageAlert side by side with other website monitors`,
       ...COMPARISONS.map((c) => `- [PageAlert vs ${c.name}](${COMPARE_URL}/${c.slug}): ${c.summary}`),
+      `- [Connect your AI](${SITE_URL}/connect): how to add PageAlert to Claude, ChatGPT, Claude Code and Cursor, and what to ask`,
       `- [MCP server](${SITE_URL}/api/mcp): tools to preview pages, create, edit and delete monitors, find products, group them in folders, and read matches; authenticate by signing in over OAuth (Claude, ChatGPT, Claude Code and Cursor do this when you add the URL), or with a PageAlert API key from Settings → Connect AI as \`Authorization: Bearer pa_live_…\``,
       "- [Source code](https://github.com/JamesDimonaco/prowl): PageAlert is open source",
     ].join("\n"),

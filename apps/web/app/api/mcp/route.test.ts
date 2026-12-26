@@ -63,3 +63,37 @@ test("a dead token is sent to sign in, and counts for nobody", async () => {
   expect(response.headers.get("www-authenticate")).toContain("resource_metadata=");
   expect(convex.countCalls).not.toHaveBeenCalled();
 });
+
+interface ListedTool {
+  name: string;
+  title?: string;
+  annotations?: Record<"readOnlyHint" | "destructiveHint" | "openWorldHint", boolean | undefined>;
+}
+
+async function listTools(): Promise<ListedTool[]> {
+  const response = await call({ jsonrpc: "2.0", id: 1, method: "tools/list" });
+  const data = (await response.text()).split("\n").find((line) => line.startsWith("data: "));
+  return (JSON.parse(data!.slice("data: ".length)) as { result: { tools: ListedTool[] } }).result.tools;
+}
+
+// The Claude and ChatGPT directories turn away a server with a tool missing one of these.
+test("every tool has a title and says whether it reads, destroys and reaches the open web", async () => {
+  const tools = await listTools();
+  expect(tools.length).toBeGreaterThan(0);
+  for (const { name, title, annotations } of tools) {
+    expect(title, name).toBeTruthy();
+    expect(annotations, name).toMatchObject({
+      readOnlyHint: expect.any(Boolean),
+      destructiveHint: expect.any(Boolean),
+      openWorldHint: expect.any(Boolean),
+    });
+  }
+});
+
+// AI apps run a read-only tool without asking the user, and ask before a destructive one.
+test("only tools that just read skip the user's approval, and changes to saved work ask for it", async () => {
+  for (const { name, annotations } of await listTools()) {
+    expect(annotations?.readOnlyHint, name).toBe(/^(get|list)_/.test(name));
+    expect(annotations?.destructiveHint, name).toBe(/^(update|delete)_/.test(name));
+  }
+});

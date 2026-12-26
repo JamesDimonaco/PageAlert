@@ -68,10 +68,10 @@ export default function LandingPage() {
                 redesigns. Alerts arrive by email, push or Telegram, and by text message on paid plans.
               </p>
               <p className="mt-3 text-sm text-muted-foreground leading-relaxed">
-                Use Claude or Cursor? Connect PageAlert over MCP and just ask: &quot;tell me when
-                this drops under $400&quot;.{" "}
-                <Link href="/dashboard/settings?tab=api" className="text-primary underline-offset-4 hover:underline">
-                  Connect your AI
+                Already chatting to Claude? Send it the link and say &quot;tell me when this drops under
+                $400&quot;. It sets up the monitor for you.{" "}
+                <Link href="/connect" className="text-primary underline-offset-4 hover:underline">
+                  See how to connect it
                 </Link>
               </p>
             </div>
@@ -184,6 +184,7 @@ export default function LandingPage() {
             </div>
             <nav className="flex flex-wrap items-center gap-6 text-xs text-muted-foreground">
               <Link href="/pricing" className="hover:text-foreground transition-colors">Pricing</Link>
+              <Link href="/connect" className="hover:text-foreground transition-colors">Connect your AI</Link>
               <Link href="/pc-parts" className="hover:text-foreground transition-colors">PC parts</Link>
               <Link href="/vs" className="hover:text-foreground transition-colors">Compare</Link>
               <Link href="/changelog" className="hover:text-foreground transition-colors">Changelog</Link>

@@ -17,6 +17,12 @@ export default function sitemap(): MetadataRoute.Sitemap {
       priority: 0.9,
     },
     {
+      url: "https://pagealert.io/connect",
+      lastModified: new Date(),
+      changeFrequency: "monthly",
+      priority: 0.8,
+    },
+    {
       url: PC_PARTS_URL,
       lastModified: new Date(PRICE_FACTS.checked),
       changeFrequency: "weekly",

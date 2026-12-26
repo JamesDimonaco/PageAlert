@@ -1,0 +1,14 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.JamesDimonaco/pagealert",
+  "title": "PageAlert",
+  "description": "Watch any web page for a price drop, a restock or a new listing, and get an alert.",
+  "version": "1.0.0",
+  "websiteUrl": "https://pagealert.io/connect",
+  "repository": {
+    "url": "https://github.com/JamesDimonaco/PageAlert",
+    "source": "github"
+  },
+  "icons": [{ "src": "https://pagealert.io/icon-512.png", "mimeType": "image/png", "sizes": ["512x512"] }],
+  "remotes": [{ "type": "streamable-http", "url": "https://pagealert.io/api/mcp" }]
+}

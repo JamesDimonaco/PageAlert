@@ -589,9 +589,9 @@ export const auditErasure = internalMutation({
 });
 
 /**
- * Record that this user is in the app right now. Called from the dashboard
- * layout on every load; the inactivity reaper reads it to decide whether
- * anybody is still there. See the userActivity comment in schema.ts for why
+ * Record that this user is here right now, from a dashboard load or a call by
+ * their AI app; the inactivity reaper reads it to decide whether anybody is
+ * still there. See the userActivity comment in schema.ts for why
  * the Better Auth session table cannot answer that on its own.
  *
  * Throttled to an hour so a user clicking around the dashboard writes once,
@@ -603,32 +603,35 @@ const TOUCH_THROTTLE_MS = 60 * 60 * 1000;
 /** Away this long and coming back is worth a message to James. */
 export const RETURN_AFTER_MS = 3 * DAY_MS;
 
+export async function recordVisit(ctx: MutationCtx, userId: string, email: string | undefined): Promise<void> {
+  const now = Date.now();
+  const row = await ctx.db
+    .query("userActivity")
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
+    .unique();
+  if (!row) {
+    // Fires on every navigation, so a dead session gets silence, not an error.
+    if (!(await isLiveAccount(ctx, userId))) return;
+    await ctx.db.insert("userActivity", { userId, lastSeenAt: now });
+    return;
+  }
+  const away = now - row.lastSeenAt;
+  if (away < TOUCH_THROTTLE_MS) return;
+  if (away < RETURN_AFTER_MS) {
+    await ctx.db.patch(row._id, { lastSeenAt: now });
+    return;
+  }
+  await ctx.db.patch(row._id, { lastSeenAt: now, lastReturnAt: now });
+  await ctx.scheduler.runAfter(0, internal.admin.notify, {
+    text: `↩️ Back: ${email ?? userId} after ${Math.floor(away / DAY_MS)} days away`,
+  });
+}
+
 export const touchLastSeen = mutation({
   args: {},
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return;
-    const now = Date.now();
-    const row = await ctx.db
-      .query("userActivity")
-      .withIndex("by_userId", (q) => q.eq("userId", identity.subject))
-      .unique();
-    if (!row) {
-      // Fires on every navigation, so a dead session gets silence, not an error.
-      if (!(await isLiveAccount(ctx, identity.subject))) return;
-      await ctx.db.insert("userActivity", { userId: identity.subject, lastSeenAt: now });
-      return;
-    }
-    const away = now - row.lastSeenAt;
-    if (away < TOUCH_THROTTLE_MS) return;
-    if (away < RETURN_AFTER_MS) {
-      await ctx.db.patch(row._id, { lastSeenAt: now });
-      return;
-    }
-    await ctx.db.patch(row._id, { lastSeenAt: now, lastReturnAt: now });
-    await ctx.scheduler.runAfter(0, internal.admin.notify, {
-      text: `↩️ Back: ${identity.email ?? identity.subject} after ${Math.floor(away / DAY_MS)} days away`,
-    });
+    if (identity) await recordVisit(ctx, identity.subject, identity.email);
   },
 });
 
