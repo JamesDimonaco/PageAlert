@@ -60,21 +60,22 @@ async function storeAlert(ctx: ActionCtx, monitor: Doc<"monitors">, alert: Alert
     const url = webUrl(i.url);
     return { key: itemIdentity(i), title: String(i.title ?? i.name ?? "Item"), ...(url ? { url } : {}), ...(typeof i.matchScore === "number" ? { matchScore: i.matchScore } : {}) };
   });
-  let token: string | null = null;
-  const rateToken = mintToken();
+  let tokens: { token: string; rateToken: string } | null = null;
   try {
-    const minted = mintToken();
-    await ctx.runMutation(internal.alertLinks.store, { token: minted, rateToken, monitorId: monitor._id, type: alert.type, items });
-    token = minted;
+    const minted = { token: mintToken(), rateToken: mintToken() };
+    await ctx.runMutation(internal.alertLinks.store, { ...minted, monitorId: monitor._id, type: alert.type, items });
+    tokens = minted;
   } catch (e) {
     console.error(`[alerts] could not store the alert for ${monitor._id}:`, e instanceof Error ? e.message : e);
   }
   return (via: LinkChannel): AlertLinks => ({
-    page: token ? alertLink(token, via) : monitor.url,
-    ...(token && via === "email" && items.length > 0 ? { rate: { good: rateLink(rateToken, "good"), bad: rateLink(rateToken, "bad") } } : {}),
+    page: tokens ? alertLink(tokens.token, via) : monitor.url,
+    ...(tokens && via === "email" && items.length > 0
+      ? { rate: { good: rateLink(tokens.rateToken, "good"), bad: rateLink(tokens.rateToken, "bad") } }
+      : {}),
     item: (index) => {
       const url = items[index]?.url;
-      return url && token ? alertLink(token, via, index) : url;
+      return url && tokens ? alertLink(tokens.token, via, index) : url;
     },
   });
 }
