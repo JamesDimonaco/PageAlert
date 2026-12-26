@@ -71,13 +71,16 @@ export const emailToConfirm = query({
       model: "user",
       where: [{ field: "_id", operator: "eq", value: identity.subject }],
     });
-    return emailUnconfirmed(user) ? user.email : null;
+    // A deleted account's token still works for up to 15 minutes, with no row left to check.
+    if (user && !emailUnconfirmed(user)) return null;
+    return user?.email ?? identity.email ?? null;
   },
 });
 
 /**
  * A reset link went to the inbox, so using it proves the address. The account
- * may have been made by a stranger, so the API keys go with the old password.
+ * may have been made by a stranger, so every way it reaches them goes too: API
+ * keys, alert channels and devices. The monitors stay, as they may be real work.
  */
 export const confirmEmailByReset = internalMutation({
   args: { userId: v.string(), email: v.string() },
@@ -85,11 +88,13 @@ export const confirmEmailByReset = internalMutation({
     await ctx.runMutation(components.betterAuth.adapter.updateOne, {
       input: { model: "user", where: [{ field: "_id", operator: "eq", value: userId }], update: { emailVerified: true } },
     });
-    const keys = await ctx.db
-      .query("apiKeys")
-      .withIndex("by_userId", (q) => q.eq("userId", userId))
-      .collect();
-    for (const key of keys) await ctx.db.delete(key._id);
+    for (const table of ["apiKeys", "notificationSettings", "pushSubscriptions"] as const) {
+      const rows = await ctx.db
+        .query(table)
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .collect();
+      for (const row of rows) await ctx.db.delete(row._id);
+    }
     await ctx.runMutation(internal.onboarding.queueWelcomeSequence, { userId, email });
   },
 });

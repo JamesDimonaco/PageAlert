@@ -191,6 +191,17 @@ describe("a new password sign-up", () => {
     expect(await alertTo(app, "new@example.com")).toBe(1);
   });
 
+  // A token outlives its account by up to 15 minutes, and sign-up needs no inbox.
+  test("cannot be deleted to get a test email out", async () => {
+    const app = setup();
+    await app.signUp("victim@example.com");
+    const { _id } = await app.user("victim@example.com");
+    const me = app.t.withIdentity({ subject: _id, email: "victim@example.com" });
+    await me.mutation(api.account.deleteAccount, {});
+    await expect(me.action(api.notifications.sendTestEmail, {})).rejects.toThrow("Confirm your email");
+    expect(emailsTo("victim@example.com")).toHaveLength(1);
+  });
+
   test("gets the welcome email once, after confirming", async () => {
     const app = setup();
     const { cookie } = await app.signUp("new@example.com");
@@ -329,15 +340,22 @@ describe("password reset", () => {
 
   // The link went to the inbox, so it proves the address. Whoever made the
   // account may be a stranger, so what they set up to get back in goes.
-  test("on an account nobody confirmed, confirms it and removes its API keys", async () => {
+  test("on an account nobody confirmed, confirms it and cuts off everything that reaches someone else", async () => {
     const app = setup();
     const stranger = await app.signUp("victim@example.com");
     const { _id } = await app.user("victim@example.com");
     await app.t.withIdentity({ subject: _id, email: "victim@example.com" }).mutation(api.apiKeys.create, { name: "Mine" });
+    await app.t.run(async (ctx) => {
+      await ctx.db.insert("notificationSettings", { userId: _id, channel: "telegram", enabled: true, target: "stranger" });
+      await ctx.db.insert("notificationSettings", { userId: "someone-else", channel: "telegram", enabled: true, target: "theirs" });
+      await ctx.db.insert("pushSubscriptions", { userId: _id, endpoint: "https://push.test/x", p256dh: "k", auth: "a", createdAt: START });
+    });
     await app.request("/request-password-reset", { body: { email: "victim@example.com" } });
     await app.request("/reset-password", { body: { token: tokenIn(sent[1], "reset-password"), newPassword: "a brand new password" } });
 
     expect(await app.t.run((ctx) => ctx.db.query("apiKeys").collect())).toEqual([]);
+    expect(await app.t.run((ctx) => ctx.db.query("pushSubscriptions").collect())).toEqual([]);
+    expect((await app.t.run((ctx) => ctx.db.query("notificationSettings").collect())).map((s) => s.userId)).toEqual(["someone-else"]);
     expect((await app.request("/get-session", { cookie: stranger.cookie })).json).toBeNull();
     expect((await app.signIn("victim@example.com")).status).toBe(401);
     expect(await alertTo(app, "victim@example.com")).toBe(1);

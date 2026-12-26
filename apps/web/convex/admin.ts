@@ -1334,7 +1334,7 @@ export const sendBulkEmail = action({
     } else {
       const ids = [...new Set(args.userIds)];
       if (ids.length > 1000) throw new Error("Select at most 1000 users per send");
-      const page: PaginationResult<Record<string, unknown>> = await ctx.runQuery(components.betterAuth.adapter.findMany, {
+      const page: PaginationResult<Record<string, unknown> & Parameters<typeof emailUnconfirmed>[0]> = await ctx.runQuery(components.betterAuth.adapter.findMany, {
         model: "user",
         where: [{ field: "_id", operator: "in", value: ids }],
         paginationOpts: { numItems: ids.length, cursor: null },
@@ -1342,7 +1342,7 @@ export const sendBulkEmail = action({
       // The unsubscribe page promises no more announcements, and this is the other way one goes out.
       const optedOut = new Set(await ctx.runQuery(internal.unsubscribe.optedOutAmong, { userIds: ids, category: "updates" }));
       recipients = page.page
-        .filter((u) => typeof u.email === "string" && u.email && !optedOut.has(String(u._id)))
+        .filter((u) => typeof u.email === "string" && u.email && !emailUnconfirmed(u) && !optedOut.has(String(u._id)))
         .map((u) => ({ email: String(u.email), name: String(u.name ?? "") }));
     }
     if (recipients.length === 0) throw new Error("No recipients");

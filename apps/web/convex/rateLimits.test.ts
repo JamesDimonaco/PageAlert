@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import betterAuthSchema from "./betterAuth/schema";
-import { api, internal } from "./_generated/api";
+import { api, components, internal } from "./_generated/api";
 import schema from "./schema";
 import { SITE_KEY_HEADER, VISITOR_HEADER } from "./shared";
 
@@ -188,11 +188,18 @@ test("a user gets 5 test emails a day", async () => {
   const send = vi.fn(async () => Response.json({ id: "re_1" }));
   vi.stubGlobal("fetch", send);
   const { t } = setup();
-  const ann = t.withIdentity({ subject: "ann", email: "ann@example.com" });
+  const signedIn = async (email: string) => {
+    const user = { name: "P", email, emailVerified: true, createdAt: START, updatedAt: START };
+    const { _id } = await t.run((ctx) =>
+      ctx.runMutation(components.betterAuth.adapter.create, { input: { model: "user", data: user } })
+    );
+    return t.withIdentity({ subject: _id, email });
+  };
+  const ann = await signedIn("ann@example.com");
   for (let i = 0; i < 5; i++) await ann.action(api.notifications.sendTestEmail, {});
   await expect(ann.action(api.notifications.sendTestEmail, {})).rejects.toThrow("You've tried 5 test emails today.");
   expect(send).toHaveBeenCalledTimes(5);
-  await t.withIdentity({ subject: "bob", email: "bob@example.com" }).action(api.notifications.sendTestEmail, {});
+  await (await signedIn("bob@example.com")).action(api.notifications.sendTestEmail, {});
   now = START + 24 * 60 * MINUTE;
   await ann.action(api.notifications.sendTestEmail, {});
   expect(send).toHaveBeenCalledTimes(7);
