@@ -2,7 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import betterAuthSchema from "./betterAuth/schema";
-import { api, internal } from "./_generated/api";
+import { api, components, internal } from "./_generated/api";
 import schema from "./schema";
 import { SITE_KEY_HEADER, VISITOR_HEADER } from "./shared";
 
@@ -61,7 +61,7 @@ const body = (path: string, i: number) =>
 // The numbers are the protection: ten thousand tries is a guessing attack, ten is a typo.
 test.each([
   ["/sign-in/email", 10, 15],
-  ["/sign-up/email", 5, 60],
+  ["/sign-up/email", 10, 60],
   ["/request-password-reset", 5, 60],
   ["/reset-password", 10, 60],
   ["/send-verification-email", 5, 60],
@@ -99,8 +99,8 @@ test("with no shared key set, an empty key header is not taken for our site", as
   expect(await post("/sign-in/email", body("/sign-in/email", 10), headers(10))).toBe(429);
 });
 
-// These two send an email, so many visitors together could fill one stranger's inbox.
-test.each(["/request-password-reset", "/send-verification-email"])(
+// These send an email, so many visitors together could fill one stranger's inbox.
+test.each(["/sign-up/email", "/request-password-reset", "/send-verification-email"])(
   "%s: one inbox gets 3 an hour, however many visitors ask",
   async (path) => {
     const { post } = setup();
@@ -168,7 +168,7 @@ test("the sweep deletes finished counts and keeps live ones", async () => {
   now = START + 15 * MINUTE;
   await t.mutation(internal.rateLimits.sweep, {});
   const keys = await t.run(async (ctx) => (await ctx.db.query("rateLimits").collect()).map((r) => r.key));
-  expect(keys.sort()).toEqual(["/sign-in/email|p0@example.com", "/sign-up/email|203.0.113.7"]);
+  expect(keys.sort()).toEqual(["/sign-in/email|p0@example.com", "/sign-up/email|203.0.113.7", "/sign-up/email|p0@example.com"]);
 });
 
 test("the sweep clears a backlog bigger than one batch", async () => {
@@ -188,11 +188,18 @@ test("a user gets 5 test emails a day", async () => {
   const send = vi.fn(async () => Response.json({ id: "re_1" }));
   vi.stubGlobal("fetch", send);
   const { t } = setup();
-  const ann = t.withIdentity({ subject: "ann", email: "ann@example.com" });
+  const signedIn = async (email: string) => {
+    const user = { name: "P", email, emailVerified: true, createdAt: START, updatedAt: START };
+    const { _id } = await t.run((ctx) =>
+      ctx.runMutation(components.betterAuth.adapter.create, { input: { model: "user", data: user } })
+    );
+    return t.withIdentity({ subject: _id, email });
+  };
+  const ann = await signedIn("ann@example.com");
   for (let i = 0; i < 5; i++) await ann.action(api.notifications.sendTestEmail, {});
   await expect(ann.action(api.notifications.sendTestEmail, {})).rejects.toThrow("You've tried 5 test emails today.");
   expect(send).toHaveBeenCalledTimes(5);
-  await t.withIdentity({ subject: "bob", email: "bob@example.com" }).action(api.notifications.sendTestEmail, {});
+  await (await signedIn("bob@example.com")).action(api.notifications.sendTestEmail, {});
   now = START + 24 * 60 * MINUTE;
   await ann.action(api.notifications.sendTestEmail, {});
   expect(send).toHaveBeenCalledTimes(7);

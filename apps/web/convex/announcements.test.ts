@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import schema from "./schema";
 import betterAuthSchema from "./betterAuth/schema";
 import { api, components, internal } from "./_generated/api";
-import { authComponent } from "./betterAuth/auth";
+import { authComponent, createAuth } from "./betterAuth/auth";
 import { ANNOUNCEMENT_BATCH_SIZE, MAX_SEND_LIMIT, freePlan6h } from "./announcements";
 import { verifyUnsubscribeToken } from "./unsubscribe";
 
@@ -468,7 +468,7 @@ describe("testTo", () => {
 });
 
 describe("admin.sendBulkEmail", () => {
-  it("skips users who opted out of product updates", async () => {
+  it("skips users who opted out of product updates, and unconfirmed addresses", async () => {
     const t = harness();
     vi.stubEnv("SUPER_ADMIN_EMAILS", "admin@example.com");
     vi.spyOn(authComponent, "safeGetAuthUser").mockResolvedValue({ email: "admin@example.com" } as never);
@@ -476,7 +476,13 @@ describe("admin.sendBulkEmail", () => {
     const gone = await seedUser(t, "gone@example.com");
     await t.run((ctx) => ctx.db.insert("emailOptOuts", { userId: gone, category: "updates", optedOutAt: NOW }));
 
-    const result = await t.action(api.admin.sendBulkEmail, { userIds: [keep, gone], subject: "Hi", body: "Hello" });
+    // Nobody has proved this address is theirs, so it gets nothing we did not have to send.
+    const unproven = await t.run(async (ctx) => {
+      const { internalAdapter } = await createAuth(ctx as never).$context;
+      return (await internalAdapter.createUser({ name: "New", email: "unproven@example.com", emailVerified: false })).id;
+    });
+
+    const result = await t.action(api.admin.sendBulkEmail, { userIds: [keep, gone, unproven], subject: "Hi", body: "Hello" });
 
     expect(result).toMatchObject({ sent: 1 });
     expect(sentPayloads().map((p) => p.to[0])).toEqual(["keep@example.com"]);

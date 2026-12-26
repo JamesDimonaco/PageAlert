@@ -1,11 +1,12 @@
 import { v, type Infer } from "convex/values";
 import { formatMinorUnits, toMinorUnits } from "@prowl/shared";
 import { internalAction, type ActionCtx } from "./_generated/server";
-import { internal } from "./_generated/api";
+import { components, internal } from "./_generated/api";
+import { emailUnconfirmed } from "./account";
 import { MATCH_CONFIDENCE_LABEL, MATCH_SCORE_THRESHOLD, esc, matchConfidence } from "./shared";
 import { unsubscribeHeaders, unsubscribeUrl } from "./unsubscribe";
 
-const FROM_EMAIL = "PageAlert <alerts@pagealert.io>";
+export const FROM_EMAIL = "PageAlert <alerts@pagealert.io>";
 // Onboarding/welcome emails come from a separate address so users can
 // mentally distinguish marketing from the actual notifications they
 // signed up for. Resend / DNS for hello@ is set up by James as part of
@@ -50,14 +51,16 @@ function safeHref(url: string): string {
 }
 
 /**
- * The one place an email leaves this file. Every send is recorded in
+ * The one place an email leaves for a user's own account. An address nobody
+ * has confirmed gets only the emails marked `toUnconfirmed`, because the rest
+ * can carry text a stranger wrote. Every send is recorded in
  * `emailSends` with the id Resend hands back, which is what the delivery
  * webhook later matches on — without the row a bounce is invisible.
  *
  * Callers swallow failures by default; `throwOnError` is for the onboarding
  * queue, which needs the throw to mark its row failed.
  */
-async function send(
+export async function send(
   ctx: ActionCtx,
   opts: {
     to: string;
@@ -71,9 +74,22 @@ async function send(
     throwOnError?: boolean;
     headers?: Record<string, string>;
     replyTo?: string;
+    toUnconfirmed?: boolean;
   }
 ): Promise<boolean> {
-  const { to, subject, html, text, kind, from = FROM_EMAIL, userId, monitorId, throwOnError, headers, replyTo } = opts;
+  const { to, subject, html, text, kind, from = FROM_EMAIL, userId, monitorId, throwOnError, headers, replyTo, toUnconfirmed } = opts;
+  if (!toUnconfirmed) {
+    const user = await ctx.runQuery(components.betterAuth.adapter.findOne, {
+      model: "user",
+      where: [{ field: "email", operator: "eq", value: to.toLowerCase() }],
+    });
+    const accountGone = !user && monitorId && !(await ctx.runQuery(internal.account.monitorOwnerIsLive, { monitorId }));
+    if (emailUnconfirmed(user) || accountGone) {
+      console.log("[email] held, address not confirmed or account gone:", kind, monitorId ?? userId ?? "");
+      if (throwOnError) throw new Error(`${kind} email held: address not confirmed or account gone`);
+      return false;
+    }
+  }
   const record = (ok: boolean, resendId?: string, error?: string) =>
     ctx
       .runMutation(internal.emailEvents.recordSend, { to, kind, userId, monitorId, resendId, ok, error })
@@ -234,6 +250,74 @@ export const sendMatchAlert = internalAction({
         properties: { placement: "match_email", current_tier: "free", target_plan: "sprint" },
       });
     }
+  },
+});
+
+/** The two emails an unconfirmed address can get. Neither carries anything the sign-up typed. */
+function renderAccountEmail(email: { heading: string; body: string; button: string; url: string; footer: string }) {
+  const html = `<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>
+<body style="margin:0;padding:0;background:#f4f4f5;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif">
+  <div style="max-width:560px;margin:0 auto;padding:40px 20px">
+    <div style="background:#fff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(0,0,0,0.1)">
+      <div style="background:#4f46e5;padding:24px 32px">
+        <h1 style="margin:0;color:#fff;font-size:20px;font-weight:600">${email.heading}</h1>
+      </div>
+      <div style="padding:32px">
+        <p style="margin:0 0 24px;color:#333;font-size:16px">${email.body}</p>
+        <a href="${esc(email.url)}" style="display:inline-block;background:#4f46e5;color:#fff;padding:12px 24px;border-radius:8px;text-decoration:none;font-weight:500;font-size:14px">${email.button}</a>
+      </div>
+      <div style="padding:16px 32px;background:#f9fafb;border-top:1px solid #eee">
+        <p style="margin:0;color:#999;font-size:12px">${email.footer}</p>
+      </div>
+    </div>
+  </div>
+</body>
+</html>`;
+  return { html, text: `${email.heading}\n\n${email.body}\n\n${email.button}: ${email.url}\n\n${email.footer}` };
+}
+
+/*
+ * Both links carry the token in the fragment, as resumeUrl does, which keeps
+ * it out of request logs.
+ */
+
+export const sendConfirmEmail = internalAction({
+  args: { to: v.string(), token: v.string() },
+  handler: async (ctx, { to, token }) => {
+    await send(ctx, {
+      to,
+      subject: "Confirm your email for PageAlert",
+      ...renderAccountEmail({
+        heading: "Confirm your email",
+        body: "Someone signed up to PageAlert with this address. If it was you, confirm it and we'll start sending your alerts here.",
+        button: "Confirm email",
+        url: `${APP_URL}/verify-email#${token}`,
+        footer: "The link works for 24 hours. If you didn't sign up, ignore this email and we won't send you alerts.",
+      }),
+      kind: "confirm-email",
+      toUnconfirmed: true,
+    });
+  },
+});
+
+export const sendPasswordReset = internalAction({
+  args: { to: v.string(), token: v.string() },
+  handler: async (ctx, { to, token }) => {
+    await send(ctx, {
+      to,
+      subject: "Reset your PageAlert password",
+      ...renderAccountEmail({
+        heading: "Reset your password",
+        body: "Choose a new password for your PageAlert account. This signs you out everywhere else.",
+        button: "Choose a new password",
+        url: `${APP_URL}/reset-password#${token}`,
+        footer: "The link works once, for 1 hour. If you didn't ask for it, ignore this email. Your password hasn't changed.",
+      }),
+      kind: "reset-password",
+      toUnconfirmed: true,
+    });
   },
 });
 

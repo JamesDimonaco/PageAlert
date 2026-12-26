@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Bell, Mail, MessageCircle, Hash, Send, CheckCircle2, Loader2, ExternalLink, Smartphone, Lock } from "lucide-react";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from "@/components/ui/dialog";
+import { ResendConfirmButton, useEmailToConfirm } from "@/components/prowl/confirm-email";
 import { useAuth } from "@/hooks/use-auth";
 import { useTier } from "@/hooks/use-tier";
 import { usePush } from "@/hooks/use-push";
@@ -33,6 +34,7 @@ type PushTestStage = "idle" | "sending" | "asking" | "not-seen" | "lost";
 export function NotificationSettings() {
   const { user } = useAuth();
   const email = user?.email ?? "";
+  const unconfirmed = useEmailToConfirm() !== null;
   const push = usePush();
   const [pushTest, setPushTest] = useState<PushTestStage>("idle");
   const [showPhoneQr, setShowPhoneQr] = useState(false);
@@ -128,8 +130,8 @@ export function NotificationSettings() {
       icon: <Mail className="h-5 w-5" />,
       name: "Email",
       blurb: "Match alerts and errors, to your account email",
-      ready: true,
-      status: email,
+      ready: !unconfirmed,
+      status: unconfirmed ? `Not confirmed yet: ${email}` : email,
     },
     ...(smsEnabled
       ? [
@@ -220,7 +222,7 @@ export function NotificationSettings() {
                   disabled={c.id === "push" && push.state === "loading"}
                   onClick={() => setOpen(c.id)}
                 >
-                  {c.ready ? "Manage" : "Connect"}
+                  {c.ready ? "Manage" : c.id === "email" ? "Confirm" : "Connect"}
                 </Button>
               )}
             </div>
@@ -297,11 +299,20 @@ export function NotificationSettings() {
             <DialogDescription>{openChannel?.blurb}</DialogDescription>
           </DialogHeader>
           <div className="space-y-5">
-          {open === "email" && (
+          {open === "email" && unconfirmed && (
+            <div className="space-y-3">
+              <p className="text-sm text-muted-foreground leading-relaxed">
+                We can&apos;t email you alerts until you open the link we sent to{" "}
+                <strong className="break-words">{email}</strong>. If you can&apos;t see it, check your spam folder.
+              </p>
+              <ResendConfirmButton email={email} />
+            </div>
+          )}
+          {open === "email" && !unconfirmed && (
             <>
             <p className="text-sm break-all">Alerts go to <strong>{email}</strong>.</p>
             <div>
-              <p className="text-sm font-medium mb-1">Verify your email</p>
+              <p className="text-sm font-medium mb-1">Test your email</p>
               <p className="text-sm text-muted-foreground mb-3 leading-relaxed">
                 Send a test email to make sure notifications reach your inbox.
                 If it lands in spam, mark it as &ldquo;Not Spam&rdquo; and add <strong>alerts@pagealert.io</strong> to your contacts.
@@ -324,7 +335,7 @@ export function NotificationSettings() {
                       setTestEmailSent(true);
                       trackTestEmailSent();
                       toast.success("Test email sent", {
-                        description: `Check ${email} for the verification email`,
+                        description: `Check the inbox for ${email}`,
                       });
                     } catch (e) {
                       toast.error("Failed to send test email", {

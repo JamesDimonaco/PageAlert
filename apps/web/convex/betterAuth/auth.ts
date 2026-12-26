@@ -2,9 +2,10 @@ import { createClient } from "@convex-dev/better-auth";
 import { convex } from "@convex-dev/better-auth/plugins";
 import type { GenericCtx } from "@convex-dev/better-auth/utils";
 import type { ActionCtx } from "../_generated/server";
-import type { BetterAuthOptions } from "better-auth";
+import type { BetterAuthOptions, User } from "better-auth";
 import { betterAuth } from "better-auth";
-import { APIError, createAuthMiddleware } from "better-auth/api";
+import { APIError, createAuthMiddleware, getSessionFromCtx } from "better-auth/api";
+import { verifyJWT } from "better-auth/crypto";
 import { admin } from "better-auth/plugins";
 import { oauthProvider } from "@better-auth/oauth-provider";
 import { polar, checkout, portal, webhooks } from "@polar-sh/better-auth";
@@ -41,6 +42,7 @@ import { Polar } from "@polar-sh/sdk";
 import { components, internal } from "../_generated/api";
 import type { DataModel } from "../_generated/dataModel";
 import authConfig from "../auth.config";
+import { emailUnconfirmed } from "../account";
 import { limitAuthRequest } from "../rateLimits";
 import schema from "./schema";
 
@@ -244,6 +246,15 @@ export function withRevocableRefreshTokens(factory: AuthAdapterFactory): AuthAda
 /** How an OAuth token is stored. Shared with the lookup in connectedApps.ts, so the two cannot drift. */
 export const hashOAuthToken = (token: string): Promise<string> => hashApiKey(token);
 
+/** Never throws: a sign-up or a confirmation must not fail because the welcome emails did. */
+async function queueWelcome(ctx: GenericCtx<DataModel>, user: { id: string; email: string }): Promise<void> {
+  try {
+    await (ctx as WebhookCtx).runMutation(internal.onboarding.queueWelcomeSequence, { userId: user.id, email: user.email });
+  } catch (e) {
+    console.error("[onboarding] failed to queue welcome sequence:", e);
+  }
+}
+
 export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
   const plugins: BetterAuthOptions["plugins"] = [
     convex({ authConfig }),
@@ -434,8 +445,35 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
     baseURL: process.env.SITE_URL,
     secret: process.env.BETTER_AUTH_SECRET,
     database: withRevocableRefreshTokens(authComponent.adapter(ctx)),
+    user: {
+      additionalFields: {
+        // Set on every account made from now on. Older ones have no value, which
+        // is what keeps their alerts coming: see emailUnconfirmed in account.ts.
+        mustVerifyEmail: { type: "boolean", required: false, defaultValue: true, input: false },
+      },
+    },
     emailAndPassword: {
       enabled: true,
+      // Scheduled, not awaited: a slower answer would say the address has an account.
+      sendResetPassword: async ({ user, token }) => {
+        await (ctx as WebhookCtx).scheduler.runAfter(0, internal.emails.sendPasswordReset, { to: user.email, token });
+      },
+      resetPasswordTokenExpiresIn: 60 * 60,
+      revokeSessionsOnPasswordReset: true,
+      onPasswordReset: async ({ user }) => {
+        if (!emailUnconfirmed(user)) return;
+        await (ctx as WebhookCtx).runMutation(internal.account.confirmEmailByReset, { userId: user.id, email: user.email });
+      },
+    },
+    emailVerification: {
+      sendOnSignUp: true,
+      expiresIn: 24 * 60 * 60,
+      sendVerificationEmail: async ({ user, token }) => {
+        await (ctx as WebhookCtx).scheduler.runAfter(0, internal.emails.sendConfirmEmail, { to: user.email, token });
+      },
+      afterEmailVerification: async (user: User & { mustVerifyEmail?: boolean | null }) => {
+        if (user.mustVerifyEmail) await queueWelcome(ctx, user);
+      },
     },
     socialProviders: {
       google: {
@@ -467,6 +505,15 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
           if (allowed) return;
           throw new APIError("TOO_MANY_REQUESTS", { message: "Too many apps are connecting right now. Try again later." });
         }
+        // The person at the address may not be who signed up. Their click alone
+        // must not switch on an account whose password a stranger knows.
+        if (request.path === "/verify-email") {
+          const sent = await verifyJWT<{ email: string }>(request.query?.token ?? "", request.context.secret);
+          const session = sent && (await getSessionFromCtx(request));
+          if (sent && session?.user.email !== sent.email) {
+            throw new APIError("UNAUTHORIZED", { code: "SIGN_IN_TO_CONFIRM", message: "Sign in to confirm your email" });
+          }
+        }
         // A checkout's options are the ones set above. A request only picks the plan.
         if (request.path !== "/checkout") return;
         if (!request.body?.slug || Object.keys(request.body).some((key) => key !== "slug")) {
@@ -497,20 +544,10 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
     databaseHooks: {
       user: {
         create: {
-          // Queue the welcome-email sequence as soon as a user is created.
-          // The actual sender is gated behind ONBOARDING_EMAILS_ENABLED so
-          // this safely lands as wired-but-silent until the kill switch
-          // is flipped. See PROWL-038 Phase 4.
           after: async (user) => {
-            try {
-              await (ctx as WebhookCtx).runMutation(internal.onboarding.queueWelcomeSequence, {
-                userId: user.id,
-                email: user.email,
-              });
-            } catch (e) {
-              // Never block signup on onboarding queueing failure.
-              console.error("[onboarding] failed to queue welcome sequence:", e);
-            }
+            await (ctx as WebhookCtx).scheduler.runAfter(0, internal.admin.notify, { text: `New signup: ${user.email}` });
+            // Google and GitHub have checked the address. Others get theirs on confirming it.
+            if (user.emailVerified) await queueWelcome(ctx, user);
           },
         },
       },

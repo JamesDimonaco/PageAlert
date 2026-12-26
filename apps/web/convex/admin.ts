@@ -21,7 +21,7 @@ import {
 import { components, internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { authComponent, SPRINT_DAYS } from "./betterAuth/auth";
-import { deleteAllUserData, deleteAuthIdentity, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS } from "./account";
+import { deleteAllUserData, deleteAuthIdentity, emailUnconfirmed, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS } from "./account";
 import { APP_URL, HELLO_FROM_EMAIL, RESEND_TIMEOUT, textToHtmlParagraphs } from "./emails";
 import { effectiveTier, TIER_RANK, type Tier } from "./tiers";
 import { clampInterval, getUserTier } from "./monitors";
@@ -690,7 +690,7 @@ type AnyCtx = QueryCtx | MutationCtx | ActionCtx;
 async function callerAdminEmail(ctx: AnyCtx): Promise<string | null> {
   const user = await authComponent.safeGetAuthUser(ctx);
   const email = user?.email?.toLowerCase();
-  if (!email || !adminAllowList().has(email)) return null;
+  if (!email || !adminAllowList().has(email) || emailUnconfirmed(user ?? null)) return null;
   return email;
 }
 
@@ -805,8 +805,7 @@ export const isAdmin = query({
   handler: async (ctx): Promise<boolean | null> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
-    const email = identity.email?.toLowerCase();
-    return !!email && adminAllowList().has(email);
+    return (await callerAdminEmail(ctx)) !== null;
   },
 });
 
@@ -1334,7 +1333,7 @@ export const sendBulkEmail = action({
     } else {
       const ids = [...new Set(args.userIds)];
       if (ids.length > 1000) throw new Error("Select at most 1000 users per send");
-      const page: PaginationResult<Record<string, unknown>> = await ctx.runQuery(components.betterAuth.adapter.findMany, {
+      const page: PaginationResult<Record<string, unknown> & Parameters<typeof emailUnconfirmed>[0]> = await ctx.runQuery(components.betterAuth.adapter.findMany, {
         model: "user",
         where: [{ field: "_id", operator: "in", value: ids }],
         paginationOpts: { numItems: ids.length, cursor: null },
@@ -1342,7 +1341,7 @@ export const sendBulkEmail = action({
       // The unsubscribe page promises no more announcements, and this is the other way one goes out.
       const optedOut = new Set(await ctx.runQuery(internal.unsubscribe.optedOutAmong, { userIds: ids, category: "updates" }));
       recipients = page.page
-        .filter((u) => typeof u.email === "string" && u.email && !optedOut.has(String(u._id)))
+        .filter((u) => typeof u.email === "string" && u.email && !emailUnconfirmed(u) && !optedOut.has(String(u._id)))
         .map((u) => ({ email: String(u.email), name: String(u.name ?? "") }));
     }
     if (recipients.length === 0) throw new Error("No recipients");

@@ -26,6 +26,7 @@ afterEach(() => {
 // The unsubscribe page promises no more tips. The welcome email is one.
 it("skips the welcome email for someone unsubscribed from tips, and sends the rest", async () => {
   const t = convexTest(schema, modules);
+  t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
   const now = Date.now();
   await t.run(async (ctx) => {
     for (const userId of ["keep", "gone"]) {
@@ -52,6 +53,7 @@ it("skips the welcome email for someone unsubscribed from tips, and sends the re
 it("sends day 1 only to people with no monitor, with an unsubscribe link and a reply-to", async () => {
   vi.stubEnv("ADMIN_EMAIL", "admin@example.com");
   const t = convexTest(schema, modules);
+  t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
   const now = Date.now();
   await t.run(async (ctx) => {
     for (const userId of ["new", "started"]) {
@@ -83,6 +85,7 @@ it("sends day 1 only to people with no monitor, with an unsubscribe link and a r
 // A signup kicks the processor while the hourly cron can be running too.
 it("two processor runs at once send each email once", async () => {
   const t = convexTest(schema, modules);
+  t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
   await t.run((ctx) =>
     ctx.db.insert("onboardingEmails", {
       userId: "u",
