@@ -15,11 +15,11 @@ export const { isAuthenticated, getToken } = auth;
  */
 export const handler = {
   GET: auth.handler.GET,
-  POST: (request: Request) => {
+  POST: async (request: Request) => {
     const headers = new Headers(request.headers);
     headers.set(VISITOR_HEADER, request.headers.get("x-real-ip") ?? "unknown");
     headers.set(SITE_KEY_HEADER, process.env.SCRAPER_API_KEY ?? "");
-    return auth.handler.POST(new Request(request, { headers }));
+    return auth.handler.POST(new Request(request.url, { method: "POST", headers, body: await request.arrayBuffer() }));
   },
 };
 

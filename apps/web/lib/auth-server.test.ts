@@ -19,11 +19,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+/** Next gives a route a proxy, not a real Request, and copying one throws: every sign-in would fail. */
+const asNextPassesIt = (request: Request) =>
+  new Proxy(request, {
+    get(target, key) {
+      const value = Reflect.get(target, key, target);
+      return typeof value === "function" ? value.bind(target) : value;
+    },
+  });
+
 // Login limits count per visitor. Vercel sets x-real-ip from the connection and
 // overwrites one the browser sent, so it is the only address to believe.
 test("a sign-in is passed on with the address Vercel saw, not one the visitor claims", async () => {
   const { handler } = await import("./auth-server");
-  await handler.POST(
+  const request = asNextPassesIt(
     new Request("https://pagealert.test/api/auth/sign-in/email", {
       method: "POST",
       headers: {
@@ -36,6 +45,7 @@ test("a sign-in is passed on with the address Vercel saw, not one the visitor cl
       body: JSON.stringify({ email: "a@example.com" }),
     })
   );
+  await handler.POST(request);
   expect(forwarded.get(VISITOR_HEADER)).toBe("203.0.113.7");
   expect(forwarded.get(SITE_KEY_HEADER)).toBe("the-shared-key");
   expect(forwarded.get("cookie")).toBe("a=b");
