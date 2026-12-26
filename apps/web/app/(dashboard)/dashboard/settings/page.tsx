@@ -22,6 +22,7 @@ import { useAuth } from "@/hooks/use-auth";
 import { useMonitors } from "@/hooks/use-monitors";
 import { useTier } from "@/hooks/use-tier";
 import { useMutation, useQuery } from "convex/react";
+import { ConvexError } from "convex/values";
 import { api } from "@/convex/_generated/api";
 import { authClient } from "@/lib/auth-client";
 import { toast } from "sonner";
@@ -256,8 +257,8 @@ export default function SettingsPage() {
                           await deleteAccountMutation();
                           toast.success("Account deleted");
                           await signOut();
-                        } catch {
-                          toast.error("Failed to delete account");
+                        } catch (e) {
+                          toast.error(e instanceof ConvexError ? String(e.data) : "Failed to delete account");
                         } finally {
                           setIsDeleting(false);
                         }

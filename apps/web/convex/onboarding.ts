@@ -6,7 +6,7 @@ import { DAY_MS, RESUME_TOKEN_TTL_MS } from "@prowl/shared";
 /**
  * Onboarding email scheduler.
  *
- * Each new user gets four `onboardingEmails` rows queued at signup:
+ * Each new user gets four `onboardingEmails` rows once their address is confirmed:
  * day0 (welcome, sent immediately), day1 (gentle nudge), day3 (3 starter
  * ideas), day7 (3 more ideas). An hourly cron processes due rows.
  *
@@ -31,8 +31,8 @@ function nextDayAt10UTC(daysFromNow: number): number {
 }
 
 /**
- * Idempotent — called from the user-create database hook in
- * convex/betterAuth/auth.ts. If anything is already queued for this
+ * Idempotent — called from convex/betterAuth/auth.ts once the user's address is
+ * known to be theirs: at sign-up through Google or GitHub, or on confirming it. If anything is already queued for this
  * user we no-op (protects against retries, fixture imports, etc.).
  */
 export const queueWelcomeSequence = internalMutation({
@@ -70,13 +70,6 @@ export const queueWelcomeSequence = internalMutation({
     // gated by ONBOARDING_EMAILS_ENABLED so this is safe even before
     // the kill switch is flipped.
     await ctx.scheduler.runAfter(0, internal.onboarding.processDueEmails, {});
-
-    // Tell the operator. This function is the once-per-user new-signup hook —
-    // it returns early above if anything is already queued — so the alert
-    // inherits that guard and a retried signup cannot send a second one.
-    await ctx.scheduler.runAfter(0, internal.admin.notify, {
-      text: `New signup: ${email}`,
-    });
   },
 });
 

@@ -1,5 +1,5 @@
 import { ConvexError, getDocumentSize, v, type Value } from "convex/values";
-import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { components, internal } from "./_generated/api";
 import { DAY_MS } from "@prowl/shared";
 import { feedbackSlotKey, mcpCallPrefix, previewUserPrefix } from "./shared";
@@ -37,7 +37,7 @@ export async function isBanned(ctx: QueryCtx | MutationCtx, userId: string): Pro
  * a notification setting puts the deleted address straight back in the
  * database; an activity stamp makes the erasure audit cry wolf. Reads and
  * edits of the user's own rows need no guard: the rows are gone, so they
- * find nothing.
+ * find nothing. Deleting the account asks too, because it cannot be undone.
  *
  * Mutations behind a button call requireLiveAccount and throw. The ones the
  * dashboard fires on its own on every load check this directly and write
@@ -52,9 +52,108 @@ export async function isLiveAccount(ctx: QueryCtx | MutationCtx, userId: string)
   return user !== null;
 }
 
-/** Refuses a caller whose account has been deleted. See isLiveAccount. */
+/**
+ * Is this an account whose email address nobody has proved is theirs? Until
+ * then it works, but we email it nothing except the link that proves it.
+ * Accounts from before 26/12/2026 have no mustVerifyEmail and are never held.
+ */
+export function emailUnconfirmed(user: { mustVerifyEmail?: boolean | null; emailVerified?: boolean } | null): boolean {
+  return user?.mustVerifyEmail === true && !user.emailVerified;
+}
+
+/** Is there still an account behind this monitor? A check can outlast the account it runs for. */
+export const monitorOwnerIsLive = internalQuery({
+  args: { monitorId: v.string() },
+  handler: async (ctx, { monitorId }) => {
+    const id = ctx.db.normalizeId("monitors", monitorId);
+    const monitor = id && (await ctx.db.get(id));
+    return !!monitor && (await isLiveAccount(ctx, monitor.userId));
+  },
+});
+
+/** The signed-in user's address if they still have to confirm it, or null. */
+export const emailToConfirm = query({
+  args: {},
+  handler: async (ctx): Promise<string | null> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) return null;
+    const user = await ctx.runQuery(components.betterAuth.adapter.findOne, {
+      model: "user",
+      where: [{ field: "_id", operator: "eq", value: identity.subject }],
+    });
+    // A deleted account's token still works for up to 15 minutes, with no row left to check.
+    if (user && !emailUnconfirmed(user)) return null;
+    return user?.email ?? identity.email ?? null;
+  },
+});
+
+/**
+ * A reset link went to the inbox, so using it proves the address. The account
+ * may have been made by a stranger, so every way it reaches them goes too: API
+ * keys, AI apps, linked sign-ins, alert channels and devices. The monitors stay, as they may be
+ * real work.
+ */
+export const confirmEmailByReset = internalMutation({
+  args: { userId: v.string(), email: v.string() },
+  handler: async (ctx, { userId, email }) => {
+    await ctx.runMutation(components.betterAuth.adapter.updateOne, {
+      input: { model: "user", where: [{ field: "_id", operator: "eq", value: userId }], update: { emailVerified: true } },
+    });
+    // Better Auth ends them too, but after this, and in between they could put things back.
+    await deleteAllAuthRows(ctx, { model: "session", where: [{ field: "userId", operator: "eq", value: userId }] });
+    for (const table of ["apiKeys", "notificationSettings", "channelClaims", "phoneVerifications", "pushSubscriptions"] as const) {
+      const rows = await ctx.db
+        .query(table)
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .collect();
+      for (const row of rows) await ctx.db.delete(row._id);
+    }
+    // One set to a channel that just went would alert nobody. An empty list is a choice.
+    for (const table of ["monitors", "monitorGroups"] as const) {
+      const rows = await ctx.db
+        .query(table)
+        .withIndex("by_userId", (q) => q.eq("userId", userId))
+        .collect();
+      for (const { _id, notificationChannels: on } of rows) {
+        if (on?.length && !on.includes("email")) await ctx.db.patch(_id, { notificationChannels: [...on, "email"] });
+      }
+    }
+    const rollouts = await ctx.db
+      .query("channelRollouts")
+      .withIndex("by_userId_and_channel", (q) => q.eq("userId", userId))
+      .collect();
+    for (const row of rollouts) await ctx.db.delete(row._id);
+    await deleteOAuthRows(ctx, userId);
+    // A Google or GitHub sign-in the stranger made it with would still open it.
+    await ctx.runMutation(components.betterAuth.adapter.deleteMany, {
+      input: {
+        model: "account",
+        where: [
+          { field: "userId", operator: "eq", value: userId },
+          { field: "providerId", operator: "ne", value: "credential" },
+        ],
+      },
+      paginationOpts: { numItems: 200, cursor: null },
+    });
+    await ctx.runMutation(internal.onboarding.queueWelcomeSequence, { userId, email });
+  },
+});
+
+/**
+ * Refuses a caller whose account has been deleted (see isLiveAccount) or whose
+ * session has ended. A password reset ends sessions to get someone out, and
+ * their token must not delete the account, or make an API key or a channel that outlives it.
+ */
 export async function requireLiveAccount(ctx: MutationCtx, userId: string): Promise<void> {
   if (!(await isLiveAccount(ctx, userId))) throw new ConvexError("This account no longer exists.");
+  // An MCP call has no token, and was let in by its own key.
+  const sessionId = (await ctx.auth.getUserIdentity())?.sessionId;
+  if (typeof sessionId !== "string") return;
+  const session = await ctx.runQuery(components.betterAuth.adapter.findOne, {
+    model: "session",
+    where: [{ field: "_id", operator: "eq", value: sessionId }],
+  });
+  if (!session) throw new ConvexError("You've been signed out. Sign in and try again.");
 }
 
 type UserIdRow = { field: "userId"; operator: "eq"; value: string };
@@ -544,6 +643,7 @@ export const deleteAccount = mutation({
     if (await isBanned(ctx, identity.subject)) {
       throw new Error("This account is suspended. Email us to have it deleted.");
     }
+    await requireLiveAccount(ctx, identity.subject);
 
     await deleteAllUserData(ctx, identity.subject, identity.email);
 

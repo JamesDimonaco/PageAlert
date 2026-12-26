@@ -22,7 +22,8 @@ const EMAILS_PER_INBOX: Limit = { max: 3, windowMs: HOUR_MS };
 // one or two visitors (40 tries an hour each) must not be able to.
 const AUTH_LIMITS: Record<string, { perVisitor: Limit; perEmail?: Limit }> = {
   "/sign-in/email": { perVisitor: { max: 10, windowMs: 15 * MINUTE_MS }, perEmail: { max: 100, windowMs: HOUR_MS } },
-  "/sign-up/email": { perVisitor: { max: 5, windowMs: HOUR_MS } },
+  // An office or a mobile network can share one address, and refused tries count too.
+  "/sign-up/email": { perVisitor: { max: 10, windowMs: HOUR_MS }, perEmail: EMAILS_PER_INBOX },
   "/request-password-reset": { perVisitor: { max: 5, windowMs: HOUR_MS }, perEmail: EMAILS_PER_INBOX },
   "/reset-password": { perVisitor: { max: 10, windowMs: HOUR_MS } },
   "/send-verification-email": { perVisitor: { max: 5, windowMs: HOUR_MS }, perEmail: EMAILS_PER_INBOX },
