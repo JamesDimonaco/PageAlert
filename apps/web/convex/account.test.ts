@@ -224,6 +224,7 @@ const FIXTURES: { [T in TableNames]: (refs: Refs) => Row<T> } = {
   channelRollouts: ({ userId }) => ({ userId, channel: "telegram", at: NOW }),
   reviews: ({ userId }) => ({ userId, displayName: "Sam", quote: "Handy", createdAt: NOW }),
   userActivity: ({ userId }) => ({ userId, lastSeenAt: NOW }),
+  priceSnapshots: () => ({ pageId: "rtx-5080-scan", currency: "GBP", readAt: NOW, cards: [] }),
   rateLimits: ({ userId }) => ({ key: `test-email|${userId}`, count: 1, endsAt: NOW }),
   counters: ({ userId }) => ({ name: `counter-${userId}`, value: 1 }),
   monitorCreations: ({ userId }) => ({ userId, createdAt: NOW }),
@@ -276,6 +277,7 @@ const KEPT: Partial<Record<TableNames, string>> = {
     "opaque Polar order ids; Polar redelivers webhooks for up to a day, and this is what stops a redelivery re-granting the tier",
   adminEmails: "the operator's record of what was sent and to whom",
   counters: "aggregate, holds no personal data",
+  priceSnapshots: "shop prices PageAlert reads for itself; no user is involved",
   rateLimits: "the hourly sweep deletes each row once its window, a day at most, is over",
 };
 
