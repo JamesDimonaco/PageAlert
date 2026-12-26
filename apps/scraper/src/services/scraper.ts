@@ -105,6 +105,7 @@ async function launchBrowser(): Promise<LaunchedBrowser> {
   }
 }
 
+/** How long to wait for the proxy, unless the caller can wait longer. */
 const UNBLOCKER_TIMEOUT_MS = 45_000;
 
 /** Prefix for failures of the fallback provider itself, as opposed to the site blocking us. */
@@ -134,22 +135,25 @@ type ScrapflyResponse = {
  * protection and returns rendered HTML. Null when no key is configured so
  * the caller falls back to a direct fetch. Docs: docs/research/unblocker-providers.md
  */
-async function fetchViaUnblocker(url: string): Promise<string | null> {
+async function fetchViaUnblocker(url: string, timeout: number): Promise<string | null> {
   const key = process.env.SCRAPFLY_API_KEY;
   if (!key) {
     console.warn("[scraper] Fallback requested but SCRAPFLY_API_KEY not set, using direct connection");
     return null;
   }
   // asp=true lets Scrapfly escalate the proxy pool only when a site needs it,
-  // so a plain page costs 6 credits and a protected one up to 30.
+  // so a plain page costs 6 credits. The average was 34 in December 2026.
   const params = new URLSearchParams({ key, url, render_js: "true", asp: "true" });
   // Its own budget, not the page timeout: callers rarely pass one, and the
-  // 30s default cut off anti-bot passes that take 30–45s. 45s still leaves
-  // room for extraction inside the scheduler's 90s budget.
+  // 30s default is too short for an anti-bot pass.
   const res = await fetch(`https://api.scrapfly.io/scrape?${params}`, {
-    signal: AbortSignal.timeout(UNBLOCKER_TIMEOUT_MS),
+    signal: AbortSignal.timeout(timeout),
   });
-  const body = (await res.json().catch(() => null)) as ScrapflyResponse | null;
+  const body = (await res.json().catch((error: unknown) => {
+    // Our own cut-off, half way through the page, is not an unreadable answer.
+    if (error instanceof Error && error.name === "TimeoutError") throw error;
+    return null;
+  })) as ScrapflyResponse | null;
   const result = body?.result;
   // Scrapfly got through and the shop answered "gone", whether Scrapfly
   // calls that a failure or passes the page on. Not a provider fault.
@@ -178,7 +182,7 @@ function withBaseHref(html: string, url: string): string {
 
 export async function scrapeUrl(
   url: string,
-  options?: { timeout?: number; waitFor?: string; retryAttempt?: number; useProxy?: boolean }
+  options?: { timeout?: number; waitFor?: string; retryAttempt?: number; useProxy?: boolean; proxyTimeout?: number }
 ): Promise<ScrapeResponse> {
   // SSRF protection: validate URL before making any request
   await validateUrlForScraping(url);
@@ -198,7 +202,7 @@ export async function scrapeUrl(
   if (useProxy) await browser();
 
   // Fetched before taking a browser slot: the wait is pure HTTP
-  const unblockedHtml = useProxy ? await fetchViaUnblocker(url) : null;
+  const unblockedHtml = useProxy ? await fetchViaUnblocker(url, options?.proxyTimeout ?? UNBLOCKER_TIMEOUT_MS) : null;
 
   // Resource exhaustion protection: limit concurrent contexts
   await acquireContextSlot();

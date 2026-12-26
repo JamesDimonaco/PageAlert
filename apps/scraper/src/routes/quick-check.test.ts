@@ -52,6 +52,12 @@ describe("quick-check route", () => {
     expect(await snippetOf(400)).toMatch(/^\[Radeon RX 9070 x{400}\] On stock - 2 days £899 Buy (?:more )+/);
   });
 
+  // Only the scheduler calls this route, and it waits 90s. See PROXY_WAIT_MS.
+  it("gives a routine check 75s to come back through the proxy", async () => {
+    await check({ useProxy: true });
+    expect(vi.mocked(scrapeUrl)).toHaveBeenLastCalledWith("https://shop.test/ram", expect.objectContaining({ useProxy: true, proxyTimeout: 75_000 }));
+  });
+
   // The drift refresh hands this text to /api/extract, so the page is fetched once.
   it("sends the page text back when asked", async () => {
     const body = await check({ includeText: true });

@@ -981,12 +981,12 @@ export const runScheduledChecks = internalAction({
             monitorName: monitor.name,
             url: monitor.url,
             prompt: monitor.prompt,
-            status: isTimeout ? "timeout" : "error",
+            status: failureKind === "timeout" ? "timeout" : "error",
             durationMs: Date.now() - startTime,
             error: msg,
             retryAttempt: retryCount > 0 ? retryCount : undefined,
-            blocked: isBlocked || undefined,
-            blockReason: isBlocked ? msg.slice(0, 200) : undefined,
+            blocked: failureKind === "blocked" || undefined,
+            blockReason: failureKind === "blocked" ? msg.slice(0, 200) : undefined,
             strategy: failStrategy,
           }).catch(() => {});
 

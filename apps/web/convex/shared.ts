@@ -288,7 +288,7 @@ export type CheckFailureKind = "proxy_provider" | "ai_billing" | "timeout" | "bl
 export function checkFailureKind(message: string, isTimeout: boolean): CheckFailureKind {
   if (message.startsWith("Fallback provider error")) return "proxy_provider";
   if (/AI service error 40[01]|authentication error|credit balance|billing/i.test(message)) return "ai_billing";
-  if (isTimeout) return "timeout";
+  if (isTimeout || isSlowLoadError(message)) return "timeout";
   if (isBlockedError(message)) return "blocked";
   if (isPageGoneError(message)) return "page_gone";
   return "other";
