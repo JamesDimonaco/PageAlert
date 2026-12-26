@@ -1294,7 +1294,8 @@ async function runQuickCheck(
       ...(readsProduct ? { productTitle: productTitle(monitor) } : {}),
       ...(driftDue ? { includeText: true } : {}),
     }),
-    signal: AbortSignal.timeout(90_000),
+    // Longer than the scraper's own waits: up to 75s for the proxy, then 30s to load the page.
+    signal: AbortSignal.timeout(useProxy ? 120_000 : 90_000),
   });
 
   if (!res.ok) {

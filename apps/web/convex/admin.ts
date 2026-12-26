@@ -102,7 +102,7 @@ export const claimAlertSlot = internalMutation({
 
 // ---- Blocked-site fallback budget ----
 
-/** Monthly ceiling on fallback calls. 10,000 is ~135k Scrapfly credits at the observed 13.5 per call. */
+/** Monthly ceiling on fallback calls. Production sets 5,800: at ~34 Scrapfly credits a call, that is the 200,000 the plan includes. */
 const FALLBACK_MONTHLY_CALLS = Number(process.env.FALLBACK_MONTHLY_CALLS ?? 10000);
 
 /**
