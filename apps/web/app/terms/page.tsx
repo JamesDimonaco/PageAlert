@@ -25,7 +25,7 @@ export default function TermsPage() {
 
       <main id="main" className="mx-auto max-w-4xl px-6 py-16">
         <h1 className="text-3xl font-bold tracking-tight mb-2">Terms of Service</h1>
-        <p className="text-sm text-muted-foreground mb-12">Last updated: 14 December 2026</p>
+        <p className="text-sm text-muted-foreground mb-12">Last updated: 26 December 2026</p>
 
         <div className="prose prose-invert prose-sm max-w-none space-y-8 text-muted-foreground [&_h2]:text-foreground [&_h2]:text-lg [&_h2]:font-semibold [&_h2]:mt-10 [&_h2]:mb-4 [&_strong]:text-foreground">
           <h2>Agreement</h2>
@@ -63,7 +63,7 @@ export default function TermsPage() {
           <h2>Plans and billing</h2>
           <ul className="list-disc pl-6 space-y-2">
             <li>The free plan includes 3 monitors, checks every 6 hours, and email, push and Telegram alerts on every monitor</li>
-            <li>Pro and Max are monthly subscriptions, billed through Polar. You can cancel at any time — access continues until the end of the billing period</li>
+            <li>Pro and Max are monthly subscriptions, billed through Polar. You can cancel at any time — access continues until the end of the billing period. Deleting your account is different: it ends the subscription, and your access, at once</li>
             <li>Sprint is a single payment for 30 days of access. It is not a subscription: there is nothing to cancel, it expires on its own, and buying another adds 30 more days</li>
             <li>Refunds are handled on a case-by-case basis — contact us</li>
             <li>We may change pricing with 30 days notice</li>

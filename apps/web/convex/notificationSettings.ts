@@ -2,7 +2,7 @@ import { v } from "convex/values";
 import { rolloutOnConnect, type Rollout } from "./monitorChannels";
 import { effectiveTier, type Tier } from "./tiers";
 import { requireLiveAccount } from "./account";
-import { mutation, query } from "./_generated/server";
+import { mutation, query, type QueryCtx } from "./_generated/server";
 
 /**
  * Channels `upsert` will set. "sms" is absent on purpose — a phone number only
@@ -32,10 +32,10 @@ const TIER_CHANNELS: Record<Tier, string[]> = {
   max: ["email", "telegram", "discord"],
 };
 
-async function getUserTier(ctx: { db: any }, userId: string): Promise<Tier> {
+async function getUserTier(ctx: Pick<QueryCtx, "db">, userId: string): Promise<Tier> {
   const record = await ctx.db
     .query("userTiers")
-    .withIndex("by_userId", (q: any) => q.eq("userId", userId))
+    .withIndex("by_userId", (q) => q.eq("userId", userId))
     .unique();
   return effectiveTier(record);
 }

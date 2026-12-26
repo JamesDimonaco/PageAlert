@@ -143,7 +143,7 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
     localStorage.setItem(storageKey, JSON.stringify(pruned));
   }, [retryTimestamps, storageKey]);
 
-  const recentRetries = retryTimestamps.filter((t) => Date.now() - t < RETRY_WINDOW_MS);
+  const recentRetries = retryTimestamps.filter((t) => now - t < RETRY_WINDOW_MS);
   const canRetry = monitor.status === "error" && onRescan && recentRetries.length < RETRY_LIMIT && !retrying;
 
   async function handleRetry() {
@@ -281,7 +281,7 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
 
   return (
     <div className="space-y-6">
-      {(monitor as any).muted && (
+      {monitor.muted && (
         <Card className="ring-amber-500/30 bg-amber-500/5">
           <CardContent>
             <div className="flex items-center justify-between gap-3">
@@ -289,7 +289,7 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
                 <BellOff className="h-5 w-5 text-warning shrink-0" />
                 <div>
                   <p className="text-sm font-semibold text-warning">Notifications muted</p>
-                  <p className="text-sm text-muted-foreground">This monitor is still scanning but won't send any alerts.</p>
+                  <p className="text-sm text-muted-foreground">This monitor is still scanning but won&apos;t send any alerts.</p>
                 </div>
               </div>
               <Button

@@ -254,7 +254,7 @@ function repairTruncatedJson(json: string): string | null {
   const lastCompleteObjectAlt = json.lastIndexOf("}");
 
   // Use whichever gives us a valid-looking cutoff
-  let cutPoint = lastCompleteObject > 0 ? lastCompleteObject + 1 : lastCompleteObjectAlt;
+  const cutPoint = lastCompleteObject > 0 ? lastCompleteObject + 1 : lastCompleteObjectAlt;
   if (cutPoint <= 0) return null;
 
   let attempt = json.slice(0, cutPoint);

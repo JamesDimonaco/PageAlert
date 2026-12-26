@@ -105,11 +105,9 @@ function orderingStamp(sub: SubscriptionPayload): { subscriptionModifiedAt?: num
  * ctx as a webhook handler actually receives it.
  *
  * GenericCtx's union does not expose runMutation, but at runtime an HTTP route
- * handler's ctx is action-like and has it — hence the `as any` the Polar and
- * onboarding handlers below have used since the first one. Borrowing
- * ActionCtx's signature instead keeps the mutation reference and its arguments
- * type-checked, which on a money path is worth the one extra line. The
- * existing casts are left alone; converting them is not this change's job.
+ * handler's ctx is action-like and has it. Borrowing ActionCtx's signature
+ * rather than casting to `any` keeps the mutation reference and its arguments
+ * type-checked.
  */
 type WebhookCtx = GenericCtx<DataModel> & Pick<ActionCtx, "runMutation" | "runQuery">;
 
@@ -183,10 +181,11 @@ async function grantFromSubscription(ctx: GenericCtx<DataModel>, sub: Subscripti
     ...ordering,
   });
   if (!applied) {
-    // The row already holds a newer event for this subscription. Saying "tier
-    // updated" here would assert a write that did not happen, on the one path
-    // whose logs are what a missed grant gets reconstructed from.
-    console.warn(`[polar] Subscription ${event} dropped as stale for user`, userId, "sub:", sub.id);
+    // The row already holds a newer event for this subscription, or the account
+    // has been deleted. Saying "tier updated" here would assert a write that did
+    // not happen, on the one path whose logs are what a missed grant gets
+    // reconstructed from.
+    console.warn(`[polar] Subscription ${event} not applied (stale, or no such account) for user`, userId, "sub:", sub.id);
     return;
   }
   console.log("[polar] Tier updated to", tier, "for user", userId);
@@ -388,7 +387,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
                 console.log(
                   applied
                     ? `[polar] Tier downgraded to free for user ${userId}`
-                    : `[polar] Revoke for ${sub.id} not applied to ${userId} (stale or superseded)`,
+                    : `[polar] Revoke for ${sub.id} not applied to ${userId} (stale, superseded or no such account)`,
                 );
               }
             },
@@ -414,7 +413,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
                 return;
               }
 
-              await (ctx as any).runMutation(internal.tiers.grantPass, {
+              await (ctx as WebhookCtx).runMutation(internal.tiers.grantPass, {
                 userId,
                 tier: "sprint" as const,
                 days: SPRINT_DAYS,
@@ -483,11 +482,7 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
           // is flipped. See PROWL-038 Phase 4.
           after: async (user) => {
             try {
-              // (ctx as any).runMutation — see Polar webhook precedent at
-              // line 102 above. The GenericCtx union doesn't expose
-              // runMutation in the type, but at runtime in HTTP route
-              // handlers ctx is action-like and has it.
-              await (ctx as any).runMutation(internal.onboarding.queueWelcomeSequence, {
+              await (ctx as WebhookCtx).runMutation(internal.onboarding.queueWelcomeSequence, {
                 userId: user.id,
                 email: user.email,
               });

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 import { Check, Radar, X } from "lucide-react";
 import { useMonitors } from "@/hooks/use-monitors";
@@ -11,6 +11,7 @@ import { useRouter } from "next/navigation";
 import { trackEvent } from "@/lib/posthog";
 
 const DISMISSED_KEY = "pagealert_checklist_dismissed";
+const noSubscribe = () => () => {};
 
 interface ChecklistItem {
   id: string;
@@ -37,10 +38,9 @@ export function OnboardingChecklist() {
   const pushDevices = useQuery(api.pushSubscriptions.deviceCount);
 
   // Don't render until we have data to avoid layout shift
-  const [dismissed, setDismissed] = useState(true); // default hidden
-  useEffect(() => {
-    setDismissed(localStorage.getItem(DISMISSED_KEY) === "true");
-  }, []);
+  const dismissedBefore = useSyncExternalStore(noSubscribe, () => localStorage.getItem(DISMISSED_KEY) === "true", () => true);
+  const [dismissedNow, setDismissedNow] = useState(false);
+  const dismissed = dismissedBefore || dismissedNow;
 
   // Checklist conditions
   const hasMonitor = monitors.length >= 1;
@@ -100,7 +100,7 @@ export function OnboardingChecklist() {
 
   function handleDismiss() {
     localStorage.setItem(DISMISSED_KEY, "true");
-    setDismissed(true);
+    setDismissedNow(true);
     trackEvent("onboarding_checklist_dismissed", {
       completed_count: completedCount,
     });
