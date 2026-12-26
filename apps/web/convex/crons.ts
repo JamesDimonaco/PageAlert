@@ -66,4 +66,12 @@ crons.daily(
   {}
 );
 
+// Delete the expired tokens of connected AI apps. See connectedApps.ts.
+crons.daily(
+  "prune-oauth-tokens",
+  { hourUTC: 4, minuteUTC: 15 },
+  internal.connectedApps.pruneExpiredTokens,
+  {}
+);
+
 export default crons;

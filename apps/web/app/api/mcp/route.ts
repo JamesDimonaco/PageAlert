@@ -19,6 +19,7 @@ import type { ToolError } from "@/convex/mcp";
 import { isBlockedError, isProxyFirstHost } from "@/convex/shared";
 import { extractPage, urlRejection, type ExtractResponse } from "@/lib/scraper-server";
 import { logger } from "@/lib/server-logger";
+import { siteUrl } from "@/lib/site-url";
 
 // A first scan (scrape, AI extract, then scoring its matches) takes about 25-40s.
 export const maxDuration = 120;
@@ -562,9 +563,16 @@ async function handler(request: Request): Promise<Response> {
   const apiKey = bearerToken(request);
   const owner = apiKey ? await convex.mutation(api.apiKeys.verify, { key: apiKey }) : null;
   if (!apiKey || !owner) {
+    // The Claude and ChatGPT apps start their sign-in from this header. It
+    // has to come on a 401.
+    const metadata = `${siteUrl()}/.well-known/oauth-protected-resource/api/mcp`;
     return Response.json(
-      { error: "Send a PageAlert API key as 'Authorization: Bearer pa_live_…'. Create one in Settings → Connect AI." },
-      { status: 401, headers: { "WWW-Authenticate": 'Bearer realm="pagealert"' } }
+      {
+        error:
+          "Sign in through your AI app, or send a PageAlert API key as 'Authorization: Bearer pa_live_…'. " +
+          "Settings → Connect AI has both.",
+      },
+      { status: 401, headers: { "WWW-Authenticate": `Bearer realm="pagealert", resource_metadata="${metadata}"` } }
     );
   }
 
