@@ -12,8 +12,15 @@ function itemHaystack(item: ExtractedItem): string {
   const { inStock: _stock, turnedDown: _turnedDown, ...text } = item;
   return Object.values(text)
     .filter((v) => v !== null && v !== undefined)
-    .join(" ")
-    .toLowerCase();
+    .join(" ");
+}
+
+const withEvenSpacing = (text: string) => text.replace(/\s+/g, " ").replace(/ ?([()[\]]) ?/g, "$1");
+
+/** Whether text has a keyword in it, in any case. One shop can print both "32GB (2x16GB)" and "32GB(2x16GB)". */
+export function hasKeyword(text: string, keyword: string): boolean {
+  const [inText, word] = [text.toLowerCase(), keyword.toLowerCase()];
+  return inText.includes(word) || withEvenSpacing(inText).includes(withEvenSpacing(word));
 }
 
 /** One condition checked against one item, so the UI can say why it missed. */
@@ -31,13 +38,13 @@ function readPrice(item: ExtractedItem): number | undefined {
 /** Every condition, in order, with whether this item passes it. */
 export function explainMatch(item: ExtractedItem, conditions: MatchConditions): MatchCheck[] {
   const checks: MatchCheck[] = [];
-  const title = String(item.title || "").toLowerCase();
+  const title = String(item.title || "");
 
   for (const word of conditions.titleContains ?? []) {
-    checks.push({ kind: "titleContains", word, pass: title.includes(word.toLowerCase()) });
+    checks.push({ kind: "titleContains", word, pass: hasKeyword(title, word) });
   }
   for (const word of conditions.titleExcludes ?? []) {
-    checks.push({ kind: "titleExcludes", word, pass: !title.includes(word.toLowerCase()) });
+    checks.push({ kind: "titleExcludes", word, pass: !hasKeyword(title, word) });
   }
 
   // An item with no readable price cannot be known to sit inside the range.
@@ -59,10 +66,10 @@ export function explainMatch(item: ExtractedItem, conditions: MatchConditions): 
   if (conditions.mustInclude?.length || conditions.mustExclude?.length) {
     const haystack = itemHaystack(item);
     for (const word of conditions.mustInclude ?? []) {
-      checks.push({ kind: "mustInclude", word, pass: haystack.includes(word.toLowerCase()) });
+      checks.push({ kind: "mustInclude", word, pass: hasKeyword(haystack, word) });
     }
     for (const word of conditions.mustExclude ?? []) {
-      checks.push({ kind: "mustExclude", word, pass: !haystack.includes(word.toLowerCase()) });
+      checks.push({ kind: "mustExclude", word, pass: !hasKeyword(haystack, word) });
     }
   }
 

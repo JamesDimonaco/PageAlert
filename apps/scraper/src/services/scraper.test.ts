@@ -82,7 +82,46 @@ beforeAll(async () => {
     }
     // B&H's markup. The second is a footnote, not cents.
     if (path === "/raised-cents") {
-      res.end(html(`<p>${FILLER}</p><p><span><span>$1,289</span><sup>99</sup></span></p><p>16 cores<sup>12</sup></p>`));
+      res.end(html(`<p>${FILLER}</p><p><span><span>$1,289</span><sup>99</sup></span></p><p>16 cores<sup>12</sup></p>
+        <div><span>1.599</span>\n<sup><span>95</span>\n<span>&euro;</span></sup></div><p>Now <sup>45 &euro;</sup></p>
+        <div><div>$</div><div>1,939</div><div>49</div></div><a href="/webcam"><div>$</div><div>19</div><div>99</div><div>Webcam</div></a><div><div>$</div><div>25</div><div>12 left</div></div>
+        <div><div>4&#8239;399</div> <div><span>99</span> <span>z&#322;</span></div></div><div><div>49</div> <div>95</div> <span>z&#322;</span></div><p><span>12</span> <span>watching</span> <span><b>25</b> <b>z&#322;</b></span></p>`));
+      return;
+    }
+    if (path === "/struck-out") {
+      res.end(html(`<style>.rrp{text-decoration:line-through}</style><p>${FILLER}</p>`
+        + `<p><a href="/a">Card</a> <span class="rrp">&pound;802</span> <b>&pound;749</b></p>`
+        + `<p><del><span>6 790 kr</span></del> <ins>5 790 kr</ins></p><p>Was <s>&pound;50</s> &pound;40</p><p><s>RRP: &pound;30</s> &pound;20</p><p><s>From <del>&pound;8</del></s> &pound;6</p>`
+        + `<p><s>Sold in 5s</s> <a href="/b">Pad <s>$9</s> $7</a></p><p><span>749 SEK</span><s>802 SEK</s></p><p>6 999,00 kr</p><p>1 234 567,-</p><p>iPhone 15 799 kr</p><p>5 250 ml</p>`));
+      return;
+    }
+    if (path === "/blank-lines") {
+      const gap = "\n".repeat(20_000);
+      res.end(html(`<p>${FILLER}</p><pre>$${gap}5${gap}x was${" ".repeat(200_000)}x <s>$5</s></pre>
+        <div>${"<b>12</b> ".repeat(40_000)}</div>`));
+      return;
+    }
+    // Two offers for one thing, then three cards that say the same things in the same boxes, as a shop's grid does.
+    if (path === "/grid") {
+      const card = (name: string, price: string) => `<li><div><a href="/${name}">${name}</a></div><p>4.8 stars</p>\n\n\n<b>&pound;${price}</b></li>`;
+      res.end(html(`<p>${FILLER}</p><ul><li><a href="/new">New</a> &pound;9</li><li><a href="/used">Used</a> &pound;8</li></ul>`
+        + `<ul>${card("Alpha", "10")}${card("Beta", "20")}${card("Gamma", "30")}</ul><p>Prices include VAT</p>`));
+      return;
+    }
+    // Rows of cards, the last one short. Then rows whose cards have a price in each of two boxes.
+    if (path === "/rows") {
+      const row = (...names: string[]) => `<div class="row">${names.map((name) => `<div class="col"><a href="/${name}">${name}</a> <b>&pound;10</b></div>`).join("")}</div>`;
+      res.end(html(`<p>${FILLER}</p><section>${row("A", "B")}${row("C", "D")}${row("E", "F")}</section><section>${row("G", "H", "I")}${row("J", "K", "L")}${row("M", "N")}</section>`
+        + `<ul>${["X", "Y", "Z"].map((name) => `<li><div class="name"><a href="/${name}">${name}</a> &pound;5</div><div class="buy">&pound;5 <a href="/cart">Buy</a></div></li>`).join("")}</ul>`
+        + `<ul>${["P", "Q", "R"].map((name) => `<li><div><a href="/${name}">${name}</a> &pound;5</div><div>&pound;5 <a href="/${name}">Buy</a></div></li>`).join("")}</ul>`
+        + `<ul>${["S", "T", "U"].map((name) => `<li><div><a href="/${name}">${name}</a> &pound;5</div><div>In stock</div></li>`).join("")}</ul>`));
+      return;
+    }
+    // Boxes with no space in the markup between them. The last is one price in two boxes.
+    if (path === "/boxes") {
+      res.end(html(`<p>${FILLER}</p><div style="display:flex"><span>156</span><b>189 &euro;</b></div>`
+        + `<a href="/card"><div>Dual OC\n  Card</div><div>&pound;599.99</div></a><div>3 colours</div>`
+        + `<div style="display:flex"><span>$1,999</span><span>.50</span></div><p>4<b>K</b> <i>TV</i></p>`));
       return;
     }
     if (path === "/hit") {
@@ -317,6 +356,62 @@ describe("scrapeUrl prices", () => {
     const { text } = await scrapeUrl(`${base}/raised-cents`);
     expect(text).toContain("$1,289.99");
     expect(text).toContain("16 cores12");
+    // Coolmod's 1599,95 € read as 95 €.
+    expect(text).toMatch(/1\.599,95\s€/);
+    expect(text).toContain("Now 45 €");
+    // Best Buy gives the sign, the dollars and the cents a box each.
+    expect(text).toContain(`$1,939.49\n[$19.99 Webcam](${base}/webcam)\n$\n25\n12 left`);
+    // Media Expert's 4 399,99 zł read as 99 zł.
+    expect(text).toMatch(/4\u202f399,99\szł/);
+    expect(text).toMatch(/49,95\szł/);
+    expect(text).toMatch(/12 watching 25\szł/);
+  });
+
+  // Lost in plain text, the line through a price leaves two that a shopper could pay.
+  it("says which prices the page strikes out", async () => {
+    const { text } = await scrapeUrl(`${base}/struck-out`);
+    expect(text).toContain(`[Card](${base}/a) Was £802 £749`);
+    expect(text).toContain("Was 6 790 kr 5 790 kr");
+    expect(text).toContain("\nWas £50 £40\nRRP: £30 £20\nWas From £8 £6\n");
+    expect(text).toContain(`\nSold in 5s [Pad Was $9 $7](${base}/b)`);
+    expect(text).toContain("749 SEK Was 802 SEK");
+  });
+
+  it("joins the thousands of a price on a line of its own", async () => {
+    const { text } = await scrapeUrl(`${base}/struck-out`);
+    expect(text).toContain("6\u00a0999,00 kr\n1\u00a0234\u00a0567,-\niPhone 15 799 kr\n5 250 ml");
+  });
+
+  // Two thousand blank lines around a split price took five seconds, and the browser with them.
+  it("reads a page of blank lines and numbers in linear time", async () => {
+    const started = performance.now();
+    await scrapeUrl(`${base}/blank-lines`);
+    expect(performance.now() - started).toBeLessThan(10_000);
+  }, 20_000);
+
+  // Thomann's "156" reviews and "189 €" read as 156189 €, and a link holding
+  // a line break was not read as a link, so its card had no name or address.
+  it("keeps apart text the page shows in separate boxes", async () => {
+    const { text } = await scrapeUrl(`${base}/boxes`);
+    expect(text).toContain(`156\n189 €\n[Dual OC Card £599.99](${base}/card)\n3 colours\n$1,999.50\n4K TV`);
+  });
+
+  // Without the marks a price can only be guessed at by which link is nearer,
+  // and whole listings read one product up or down.
+  it("marks each card of a grid, and leaves no other blank line", async () => {
+    const { text } = await scrapeUrl(`${base}/grid`);
+    const cards = ["Alpha", "Beta", "Gamma"].map((name, i) => `• [${name}](${base}/${name})\n4.8 stars\n£${i + 1}0`);
+    expect(text.slice(text.indexOf("[New]"))).toBe(`[New](${base}/new) £9\n[Used](${base}/used) £8\n\n${cards.join("\n\n")}\n\nPrices include VAT`);
+  });
+
+  // Marked as one card, a row gave its second product's price to the first and lost the second.
+  it("marks the cards of a row and not the row", async () => {
+    const { text } = await scrapeUrl(`${base}/rows`);
+    const cards = [..."ABCDEFGHIJKLMN"].map((name) => `• [${name}](${base}/${name}) £10`);
+    const split = [..."XYZ"].map((name) => `• [${name}](${base}/${name}) £5\n£5 [Buy](${base}/cart)`);
+    const stocked = [..."STU"].map((name) => `• [${name}](${base}/${name}) £5\nIn stock`);
+    const linkedTwice = [..."PQR"].map((name) => `• [${name}](${base}/${name}) £5\n£5 [Buy](${base}/${name})`);
+    expect(text.slice(text.indexOf("•"))).toBe([...cards, ...split, ...linkedTwice, ...stocked].join("\n\n"));
   });
 });
 
