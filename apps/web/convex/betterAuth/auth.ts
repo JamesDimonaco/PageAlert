@@ -110,7 +110,7 @@ function orderingStamp(sub: SubscriptionPayload): { subscriptionModifiedAt?: num
  * rather than casting to `any` keeps the mutation reference and its arguments
  * type-checked.
  */
-type WebhookCtx = GenericCtx<DataModel> & Pick<ActionCtx, "runMutation" | "runQuery">;
+type WebhookCtx = GenericCtx<DataModel> & Pick<ActionCtx, "runMutation" | "runQuery" | "scheduler">;
 
 /**
  * The fields this file reads off a Polar subscription payload.
@@ -477,8 +477,9 @@ export const createAuthOptions = (ctx: GenericCtx<DataModel>) => {
     // The admin plugin is here only for impersonation. Its other routes would
     // ban and delete around bannedUsers and deleteAllUserData, so they're off.
     disabledPaths: [
-      // Nothing uses it, and it would be one more place to guess a password.
+      // Nothing uses these, and each is one more place to guess a password.
       "/change-password",
+      "/verify-password",
       "/admin/set-role",
       "/admin/get-user",
       "/admin/create-user",

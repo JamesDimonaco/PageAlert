@@ -276,7 +276,7 @@ const KEPT: Partial<Record<TableNames, string>> = {
     "opaque Polar order ids; Polar redelivers webhooks for up to a day, and this is what stops a redelivery re-granting the tier",
   adminEmails: "the operator's record of what was sent and to whom",
   counters: "aggregate, holds no personal data",
-  rateLimits: "each row deletes itself within a day",
+  rateLimits: "the hourly sweep deletes each row once its window, a day at most, is over",
 };
 
 const TABLES = Object.keys(schema.tables) as TableNames[];

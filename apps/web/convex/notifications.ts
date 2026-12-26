@@ -26,7 +26,7 @@ export const sendTestEmail = action({
       windowMs: DAY_MS,
     });
     if (waitMs !== null) {
-      throw new ConvexError(`You've sent ${MAX_TEST_EMAILS_A_DAY} test emails today. Try again tomorrow.`);
+      throw new ConvexError(`You've tried ${MAX_TEST_EMAILS_A_DAY} test emails today. Try again tomorrow.`);
     }
 
     const html = `

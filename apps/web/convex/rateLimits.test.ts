@@ -113,9 +113,27 @@ test.each(["/request-password-reset", "/send-verification-email"])(
   }
 );
 
-test("change-password, which nothing uses and which checks a password, is off", async () => {
+// Each says whether a password is right, so with a stolen session each is a place to guess it.
+test.each([
+  ["/change-password", { currentPassword: "guess", newPassword: "correct horse battery" }],
+  ["/verify-password", { password: "guess" }],
+])("%s, which nothing uses, is off", async (path, guess) => {
   const { post } = setup();
-  expect(await post("/change-password", { currentPassword: "guess", newPassword: "correct horse battery" }, from("203.0.113.7"))).toBe(404);
+  expect(await post(path, guess, from("203.0.113.7"))).toBe(404);
+});
+
+// If the site's key stops matching Convex's, everyone shares one count and most
+// people cannot sign in. Nobody would say so.
+test("the operator hears once a day when callers without the key reach their limit", async () => {
+  const { t, post } = setup();
+  const alerts = async () =>
+    (await t.run((ctx) => ctx.db.system.query("_scheduled_functions").collect())).filter((f) => f.name === "admin:notify");
+  for (let i = 0; i < 11; i++) await post("/sign-in/email", body("/sign-in/email", i), from("203.0.113.7"));
+  for (let i = 0; i < 10; i++) await post("/sign-in/email", body("/sign-in/email", i), {});
+  expect(await alerts()).toHaveLength(0);
+  for (let i = 0; i < 3; i++) await post("/sign-in/email", body("/sign-in/email", i), {});
+  expect(await alerts()).toHaveLength(1);
+  expect(JSON.stringify((await alerts())[0]?.args)).toContain("SCRAPER_API_KEY");
 });
 
 // Guessing one person's password from many addresses. One visitor can make 40
@@ -153,6 +171,18 @@ test("the sweep deletes finished counts and keeps live ones", async () => {
   expect(keys.sort()).toEqual(["/sign-in/email|p0@example.com", "/sign-up/email|203.0.113.7"]);
 });
 
+test("the sweep clears a backlog bigger than one batch", async () => {
+  vi.useFakeTimers({ toFake: ["setTimeout"] });
+  const { t } = setup();
+  await t.run(async (ctx) => {
+    for (let i = 0; i < 1001; i++) await ctx.db.insert("rateLimits", { key: `k${i}`, count: 1, endsAt: START - 1 });
+  });
+  await t.mutation(internal.rateLimits.sweep, {});
+  await t.finishAllScheduledFunctions(vi.runAllTimers);
+  vi.useRealTimers();
+  expect(await t.run((ctx) => ctx.db.query("rateLimits").collect())).toEqual([]);
+});
+
 test("a user gets 5 test emails a day", async () => {
   vi.stubEnv("RESEND_API_KEY", "re_test");
   const send = vi.fn(async () => Response.json({ id: "re_1" }));
@@ -160,7 +190,7 @@ test("a user gets 5 test emails a day", async () => {
   const { t } = setup();
   const ann = t.withIdentity({ subject: "ann", email: "ann@example.com" });
   for (let i = 0; i < 5; i++) await ann.action(api.notifications.sendTestEmail, {});
-  await expect(ann.action(api.notifications.sendTestEmail, {})).rejects.toThrow("5 test emails");
+  await expect(ann.action(api.notifications.sendTestEmail, {})).rejects.toThrow("You've tried 5 test emails today.");
   expect(send).toHaveBeenCalledTimes(5);
   await t.withIdentity({ subject: "bob", email: "bob@example.com" }).action(api.notifications.sendTestEmail, {});
   now = START + 24 * 60 * MINUTE;

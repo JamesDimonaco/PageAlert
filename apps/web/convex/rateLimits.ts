@@ -1,4 +1,5 @@
 import { v } from "convex/values";
+import { DAY_MS } from "@prowl/shared";
 import { APIError } from "better-auth/api";
 import { constantTimeEqual } from "better-auth/crypto";
 import { internalMutation, type ActionCtx } from "./_generated/server";
@@ -27,6 +28,9 @@ const AUTH_LIMITS: Record<string, { perVisitor: Limit; perEmail?: Limit }> = {
   "/send-verification-email": { perVisitor: { max: 5, windowMs: HOUR_MS }, perEmail: EMAILS_PER_INBOX },
 };
 
+/** The one visitor that every caller without our site's key counts as. */
+const DIRECT = "direct";
+
 /**
  * Who is asking. Convex's own address is public, so anyone can call it with
  * any header they like. The visitor's address is believed only beside the key
@@ -37,14 +41,13 @@ function visitorOf(headers: Headers | undefined): string {
   if (key && constantTimeEqual(headers?.get(SITE_KEY_HEADER) ?? "", key)) {
     return headers?.get(VISITOR_HEADER) ?? "unknown";
   }
-  // If this shows up for real sign-ins, SCRAPER_API_KEY differs between Vercel and Convex.
   console.warn("[auth] a sign-in request did not come through our site, so it shares one limit");
-  return "direct";
+  return DIRECT;
 }
 
 /** Counts this auth request, and refuses it once its visitor or its email address has had enough. */
 export async function limitAuthRequest(
-  ctx: Pick<ActionCtx, "runMutation">,
+  ctx: Pick<ActionCtx, "runMutation" | "scheduler">,
   request: { path: string; headers?: Headers; body?: unknown }
 ): Promise<void> {
   const limits = AUTH_LIMITS[request.path];
@@ -57,6 +60,14 @@ export async function limitAuthRequest(
   for (const count of counts) {
     const waitMs = await ctx.runMutation(internal.rateLimits.take, count);
     if (waitMs === null) continue;
+    if (
+      count.key === `${request.path}|${DIRECT}` &&
+      (await ctx.runMutation(internal.admin.claimAlertSlot, { key: "admin:direct-sign-ins", minIntervalMs: DAY_MS }))
+    ) {
+      await ctx.scheduler.runAfter(0, internal.admin.notify, {
+        text: "PageAlert: sign-in requests that did not come through our site hit their limit. If people cannot sign in, SCRAPER_API_KEY differs between Vercel and Convex. If they can, someone is guessing and was stopped.",
+      });
+    }
     const minutes = Math.ceil(waitMs / MINUTE_MS);
     throw new APIError("TOO_MANY_REQUESTS", {
       code: "TOO_MANY_TRIES",
@@ -88,6 +99,8 @@ export const take = internalMutation({
   },
 });
 
+const SWEEP_BATCH = 1000;
+
 /** Deletes finished counts. Their keys hold IP and email addresses. */
 export const sweep = internalMutation({
   args: {},
@@ -95,7 +108,8 @@ export const sweep = internalMutation({
     const finished = await ctx.db
       .query("rateLimits")
       .withIndex("by_endsAt", (q) => q.lte("endsAt", Date.now()))
-      .take(1000);
+      .take(SWEEP_BATCH);
     for (const row of finished) await ctx.db.delete(row._id);
+    if (finished.length === SWEEP_BATCH) await ctx.scheduler.runAfter(0, internal.rateLimits.sweep, {});
   },
 });
