@@ -159,6 +159,133 @@ test("a proxy-first site is never re-probed direct", async () => {
   expect(bodies[0]?.useProxy).toBe(true);
 });
 
+const SLOW_PROXY = "Page took too long to load, even through the proxy.";
+const REFUSED = {
+  blocked: () => Response.json({ accessible: false, blocked: true, blockReason: "HTTP 403" }),
+  empty: () => Response.json({ accessible: false }),
+  slow: () => Response.json({ error: "check_failed", message: SLOW }, { status: 504 }),
+};
+const PAGE = () => Response.json({ accessible: true, contentHash: "page-1", candidates: [], totalEntries: 1 });
+
+/** One scheduler pass on a site known to need the proxy, on a check due to try it direct again. Lists how each fetch went. */
+async function reprobePass(
+  t: ReturnType<typeof setup>,
+  answers: { direct: () => Response; proxy: () => Response },
+  extra: Partial<Doc<"monitors">> = {},
+  before?: () => Promise<void>
+) {
+  vi.stubEnv("SCRAPER_URL", "https://scraper.test");
+  vi.stubEnv("SCRAPER_API_KEY", "key");
+  const id = await insert(t, "https://shop.test/walled", { proxyPreferred: true, checkCount: 7, checkInterval: "6h", ...extra });
+  await before?.();
+  const fetches: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (!url.endsWith("/api/quick-check")) return new Response("not mocked", { status: 500 });
+    const via = (JSON.parse(String(init?.body)) as { useProxy?: boolean }).useProxy ? "proxy" : "direct";
+    fetches.push(via);
+    return answers[via]();
+  });
+  const pass = async () => {
+    fetches.length = 0;
+    await t.run((ctx) => ctx.db.patch(id, { nextCheckAt: 0 }));
+    await t.action(internal.scheduler.runScheduledChecks, {});
+    return { fetches: [...fetches], monitor: (await t.run((ctx) => ctx.db.get(id)))! };
+  };
+  return { ...(await pass()), pass };
+}
+
+const counter = (t: ReturnType<typeof setup>, prefix: string) =>
+  t.run(async (ctx) => (await ctx.db.query("counters").collect()).filter((c) => c.name.startsWith(prefix)).reduce((sum, c) => sum + c.value, 0));
+
+// Prod, 26/11 to 26/12/2026: 295 of 535 failed checks were this re-probe being
+// refused by a shop already known to refuse it. Each one told the owner the
+// site was blocking us, on a monitor that was working.
+test.each(["blocked", "empty", "slow"] as const)("a re-probe that comes back %s carries on through the proxy, and is no failure", async (answer) => {
+  const t = setup();
+  const { fetches, monitor } = await reprobePass(t, { direct: REFUSED[answer], proxy: PAGE });
+  expect(fetches).toEqual(["direct", "proxy"]);
+  expect(monitor).toMatchObject({ status: "active", retryCount: 0, checkCount: 8, proxyPreferred: true });
+  expect(monitor.lastError).toBeUndefined();
+  const logs = await t.run((ctx) => ctx.db.query("scrapeLogs").collect());
+  expect(logs.map((l) => [l.status, l.strategy])).toEqual([["success", "quick-check+proxy"]]);
+  // One paid fetch, as when the retry two minutes later made it, and routine
+  // traffic rather than an escalation.
+  expect(await counter(t, "fallback:calls:")).toBe(1);
+  expect(await counter(t, "fallback:escalations:")).toBe(0);
+});
+
+test("a re-probe that works takes the site off the proxy and pays for nothing", async () => {
+  const t = setup();
+  const { fetches, monitor } = await reprobePass(t, { direct: PAGE, proxy: PAGE });
+  expect(fetches).toEqual(["direct"]);
+  expect(monitor.proxyPreferred).toBe(false);
+  expect(await counter(t, "fallback:calls:")).toBe(0);
+});
+
+// Prod, 30/11 to 23/12/2026: on six monitors the proxy was slow once, right
+// after a re-probe. The next retry went direct, to a certain 403, so the owner
+// got an error alert and no check for 6 hours, or 18.
+test("retries after a re-probe stay on the proxy", async () => {
+  const t = setup();
+  const slow = () => Response.json({ error: "check_failed", message: SLOW_PROXY }, { status: 504 });
+  const first = await reprobePass(t, { direct: REFUSED.blocked, proxy: slow });
+  expect(first.monitor).toMatchObject({ retryCount: 1, lastError: SLOW_PROXY });
+  expect((await first.pass()).fetches).toEqual(["proxy"]);
+  expect((await first.pass()).fetches).toEqual(["proxy"]);
+  // In error now, on the 6h recovery lane.
+  expect((await first.pass()).fetches).toEqual(["proxy"]);
+});
+
+test("a refused re-probe spends nothing once the proxy budget is gone", async () => {
+  const t = setup();
+  const month = new Date().toISOString().slice(0, 7);
+  const { fetches, monitor } = await reprobePass(t, { direct: REFUSED.blocked, proxy: PAGE }, {}, async () => {
+    await t.run((ctx) => ctx.db.insert("counters", { name: `fallback:calls:${month}`, value: 1_000_000 }));
+  });
+  expect(fetches).toEqual(["direct"]);
+  expect(monitor.lastError).toContain("HTTP 403");
+});
+
+// A site not known to need the proxy may be back in two minutes, for free.
+test("an ordinary site's first block is not taken to the proxy in the same check", async () => {
+  const t = setup();
+  const { fetches, monitor } = await reprobePass(t, { direct: REFUSED.blocked, proxy: PAGE }, { proxyPreferred: undefined });
+  expect(fetches).toEqual(["direct"]);
+  expect(monitor.retryCount).toBe(1);
+});
+
+// Our scraper being away says nothing about the shop, and the proxy runs on it too.
+test("a re-probe that never reached the scraper does not try the proxy", async () => {
+  const t = setup();
+  const { fetches, monitor } = await reprobePass(t, { direct: () => new Response("<html>", { status: 502 }), proxy: PAGE });
+  expect(fetches).toEqual(["direct"]);
+  expect(monitor.retryCount ?? 0).toBe(0);
+  expect(await counter(t, "fallback:calls:")).toBe(0);
+});
+
+test("a refused re-probe spends nothing while our scraper is down", async () => {
+  const t = setup();
+  const { fetches } = await reprobePass(t, { direct: REFUSED.slow, proxy: PAGE }, {}, async () => {
+    await t.run((ctx) => ctx.db.insert("counters", { name: "admin:scraper-down-since", value: NOW - 60 * 60_000 }));
+  });
+  expect(fetches).toEqual(["direct"]);
+  expect(await counter(t, "fallback:calls:")).toBe(0);
+});
+
+test("a proxy-first site that fails through the proxy is not paid for twice", async () => {
+  const t = setup();
+  const { fetches } = await reprobePass(t, { direct: PAGE, proxy: REFUSED.empty }, { url: COSTCO });
+  expect(fetches).toEqual(["proxy"]);
+});
+
+test("a re-probe's proxy call is handed back when the scraper faults on it", async () => {
+  const t = setup();
+  const fault = () => Response.json({ error: "check_failed", message: "fault", fault: "service" }, { status: 503 });
+  const { fetches } = await reprobePass(t, { direct: REFUSED.blocked, proxy: fault });
+  expect(fetches).toEqual(["direct", "proxy"]);
+  expect(await counter(t, "fallback:calls:")).toBe(0);
+});
+
 // The hourly escalation cap is a sign of fleet-wide failure. A listed site's
 // checks are routine, so a spent cap must not push them back to direct.
 test("a proxy-first check is not an escalation, so the hourly cap does not stop it", async () => {
