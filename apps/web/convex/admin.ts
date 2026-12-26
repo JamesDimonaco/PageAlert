@@ -805,8 +805,7 @@ export const isAdmin = query({
   handler: async (ctx): Promise<boolean | null> => {
     const identity = await ctx.auth.getUserIdentity();
     if (!identity) return null;
-    const email = identity.email?.toLowerCase();
-    return !!email && adminAllowList().has(email);
+    return (await callerAdminEmail(ctx)) !== null;
   },
 });
 

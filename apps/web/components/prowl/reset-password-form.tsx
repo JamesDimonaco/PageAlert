@@ -20,7 +20,7 @@ export function ResetPasswordForm() {
   useEffect(() => {
     if (!window.location.hash) return;
     tokenRef.current = window.location.hash.slice(1);
-    window.history.replaceState(null, "", window.location.pathname);
+    window.history.replaceState(window.history.state, "", window.location.pathname);
   }, []);
 
   async function handleSubmit(e: React.FormEvent) {

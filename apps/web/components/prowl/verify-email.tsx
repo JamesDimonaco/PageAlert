@@ -9,8 +9,11 @@ import { Button, buttonVariants } from "@/components/ui/button";
 
 type Result = "working" | "confirmed" | "sign-in" | "bad-link" | "failed";
 
+/** Holds the token while someone signs in: Google and GitHub sign-in refuse to come back to a URL with a "#". */
+const TOKEN_KEY = "confirm-email-token";
+
 async function confirm(): Promise<Result> {
-  const token = window.location.hash.slice(1);
+  const token = window.location.hash.slice(1) || sessionStorage.getItem(TOKEN_KEY);
   if (!token) return "bad-link";
   const { error } = await authClient.verifyEmail({ query: { token } }).catch(() => ({ error: { code: undefined } }));
   if (!error) return "confirmed";
@@ -46,7 +49,10 @@ export function VerifyEmail() {
       <AuthCard title="Sign in to confirm your email" description="Use the account you signed up with. If you didn't sign up, close this page.">
         <Button
           className="w-full"
-          onClick={() => window.location.assign(`/login?next=${encodeURIComponent(`/verify-email${window.location.hash}`)}`)}
+          onClick={() => {
+            if (window.location.hash) sessionStorage.setItem(TOKEN_KEY, window.location.hash.slice(1));
+            window.location.assign("/login?next=/verify-email");
+          }}
         >
           Sign in
         </Button>

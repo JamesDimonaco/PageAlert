@@ -1,5 +1,5 @@
 import { ConvexError, getDocumentSize, v, type Value } from "convex/values";
-import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { components, internal } from "./_generated/api";
 import { DAY_MS } from "@prowl/shared";
 import { feedbackSlotKey, mcpCallPrefix, previewUserPrefix } from "./shared";
@@ -61,6 +61,16 @@ export function emailUnconfirmed(user: { mustVerifyEmail?: boolean | null; email
   return user?.mustVerifyEmail === true && !user.emailVerified;
 }
 
+/** Is there still an account behind this monitor? A check can outlast the account it runs for. */
+export const monitorOwnerIsLive = internalQuery({
+  args: { monitorId: v.string() },
+  handler: async (ctx, { monitorId }) => {
+    const id = ctx.db.normalizeId("monitors", monitorId);
+    const monitor = id && (await ctx.db.get(id));
+    return !!monitor && (await isLiveAccount(ctx, monitor.userId));
+  },
+});
+
 /** The signed-in user's address if they still have to confirm it, or null. */
 export const emailToConfirm = query({
   args: {},
@@ -80,7 +90,7 @@ export const emailToConfirm = query({
 /**
  * A reset link went to the inbox, so using it proves the address. The account
  * may have been made by a stranger, so every way it reaches them goes too: API
- * keys, AI apps, alert channels and devices. The monitors stay, as they may be
+ * keys, AI apps, linked sign-ins, alert channels and devices. The monitors stay, as they may be
  * real work.
  */
 export const confirmEmailByReset = internalMutation({
@@ -97,13 +107,36 @@ export const confirmEmailByReset = internalMutation({
       for (const row of rows) await ctx.db.delete(row._id);
     }
     await deleteOAuthRows(ctx, userId);
+    // A Google or GitHub sign-in the stranger made it with would still open it.
+    await ctx.runMutation(components.betterAuth.adapter.deleteMany, {
+      input: {
+        model: "account",
+        where: [
+          { field: "userId", operator: "eq", value: userId },
+          { field: "providerId", operator: "ne", value: "credential" },
+        ],
+      },
+      paginationOpts: { numItems: 200, cursor: null },
+    });
     await ctx.runMutation(internal.onboarding.queueWelcomeSequence, { userId, email });
   },
 });
 
-/** Refuses a caller whose account has been deleted. See isLiveAccount. */
+/**
+ * Refuses a caller whose account has been deleted (see isLiveAccount) or whose
+ * session has ended. A password reset ends sessions to get someone out, and
+ * their token must not make an API key or a channel that outlives it.
+ */
 export async function requireLiveAccount(ctx: MutationCtx, userId: string): Promise<void> {
   if (!(await isLiveAccount(ctx, userId))) throw new ConvexError("This account no longer exists.");
+  // An MCP call has no token, and was let in by its own key.
+  const sessionId = (await ctx.auth.getUserIdentity())?.sessionId;
+  if (typeof sessionId !== "string") return;
+  const session = await ctx.runQuery(components.betterAuth.adapter.findOne, {
+    model: "session",
+    where: [{ field: "_id", operator: "eq", value: sessionId }],
+  });
+  if (!session) throw new ConvexError("You've been signed out. Sign in and try again.");
 }
 
 type UserIdRow = { field: "userId"; operator: "eq"; value: string };

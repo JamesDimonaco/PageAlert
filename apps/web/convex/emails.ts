@@ -83,9 +83,10 @@ export async function send(
       model: "user",
       where: [{ field: "email", operator: "eq", value: to.toLowerCase() }],
     });
-    if (emailUnconfirmed(user)) {
-      console.log("[email] held, address not confirmed:", kind, monitorId ?? userId ?? "");
-      if (throwOnError) throw new Error(`${kind} email held: address not confirmed`);
+    const accountGone = !user && monitorId && !(await ctx.runQuery(internal.account.monitorOwnerIsLive, { monitorId }));
+    if (emailUnconfirmed(user) || accountGone) {
+      console.log("[email] held, address not confirmed or account gone:", kind, monitorId ?? userId ?? "");
+      if (throwOnError) throw new Error(`${kind} email held: address not confirmed or account gone`);
       return false;
     }
   }
@@ -279,7 +280,7 @@ function renderAccountEmail(email: { heading: string; body: string; button: stri
 
 /*
  * Both links carry the token in the fragment, as resumeUrl does, which keeps
- * it out of request logs and page-view records.
+ * it out of request logs.
  */
 
 export const sendConfirmEmail = internalAction({

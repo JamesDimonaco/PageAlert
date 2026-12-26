@@ -115,10 +115,18 @@ const tokenIn = (email: Email | undefined, page: string) => {
 
 const emailsTo = (address: string) => sent.filter((e) => e.to[0] === address);
 
-const alertTo = async ({ t }: App, to: string) => {
+const addMonitor = ({ t }: App, userId: string) =>
+  t.run((ctx) =>
+    ctx.db.insert("monitors", {
+      userId, name: "Buy pills now", url: "https://shop.test/switch", prompt: "a switch",
+      status: "active", checkInterval: "24h", matchCount: 0, createdAt: START, updatedAt: START,
+    })
+  );
+
+const alertTo = async ({ t }: App, to: string, monitorId = "m_1") => {
   const before = sent.length;
   await t.action(internal.emails.sendMatchAlert, {
-    to, monitorName: "Switch 2", monitorId: "m_1", url: "https://shop.test/switch", matchCount: 1, matches: [{ title: "Switch 2" }], totalItems: 4,
+    to, monitorName: "Switch 2", monitorId, url: "https://shop.test/switch", matchCount: 1, matches: [{ title: "Switch 2" }], totalItems: 4,
   });
   return sent.length - before;
 };
@@ -139,6 +147,13 @@ describe("an account from before this change", () => {
     const { cookie } = await app.signIn("old@example.com");
     expect((await app.request("/update-user", { body: { name: "Older" }, cookie })).status).toBe(200);
     expect(await alertTo(app, "old@example.com")).toBe(1);
+  });
+
+  // The hold looks the address up. If that ever misses, an alert must still go.
+  test("still gets alerts at an address that matches no account", async () => {
+    const app = setup();
+    const id = await oldAccount(app, "old@example.com");
+    expect(await alertTo(app, "elsewhere@example.com", await addMonitor(app, id))).toBe(1);
   });
 
   test("a password reset keeps their API keys and sends no welcome email", async () => {
@@ -202,6 +217,18 @@ describe("a new password sign-up", () => {
     expect(emailsTo("victim@example.com")).toHaveLength(1);
   });
 
+  // A check can already be running when its account goes.
+  test("cannot be deleted during a check to get an alert out", async () => {
+    const app = setup();
+    await app.signUp("victim@example.com");
+    const { _id } = await app.user("victim@example.com");
+    const swept = await addMonitor(app, _id);
+    await app.t.withIdentity({ subject: _id, email: "victim@example.com" }).mutation(api.account.deleteAccount, {});
+    expect(await alertTo(app, "victim@example.com", swept)).toBe(0);
+    // A big account's monitors go a batch at a time, after the account itself.
+    expect(await alertTo(app, "victim@example.com", await addMonitor(app, _id))).toBe(0);
+  });
+
   test("gets the welcome email once, after confirming", async () => {
     const app = setup();
     const { cookie } = await app.signUp("new@example.com");
@@ -254,8 +281,10 @@ describe("a new password sign-up", () => {
     const { json } = await app.request("/get-session", { cookie });
     const me = app.t.withIdentity({ subject: _id, email: "boss@example.com", sessionId: json?.session.id });
     await expect(me.query(api.admin.overview, {})).rejects.toThrow("Not authorised");
+    expect(await me.query(api.admin.isAdmin, {})).toBe(false);
     await app.request(`/verify-email?token=${tokenIn(sent[0], "verify-email")}`, { cookie });
     expect(await me.query(api.admin.overview, {})).toBeTruthy();
+    expect(await me.query(api.admin.isAdmin, {})).toBe(true);
   });
 });
 
@@ -283,6 +312,17 @@ describe("GitHub sign-in", () => {
     expect(await alertTo(app, "gh@example.com")).toBe(0);
     await app.request(`/verify-email?token=${tokenIn(sent[0], "verify-email")}`, { cookie });
     expect(await alertTo(app, "gh@example.com")).toBe(1);
+  });
+
+  test("cannot get back in to an unconfirmed account after its owner resets the password", async () => {
+    const app = setup();
+    github = { id: 7, email: "victim@example.com", verified: false };
+    await signInWithGithub(app);
+    await app.request("/request-password-reset", { body: { email: "victim@example.com" } });
+    await app.request("/reset-password", { body: { token: tokenIn(sent.at(-1), "reset-password"), newPassword: "a brand new password" } });
+    const back = await signInWithGithub(app);
+    expect((await app.request("/get-session", { cookie: back.cookie })).json).toBeNull();
+    expect((await app.signIn("victim@example.com", "a brand new password")).status).toBe(200);
   });
 
   test("joins a confirmed password account, and never one nobody confirmed", async () => {
@@ -367,5 +407,27 @@ describe("password reset", () => {
     expect((await app.signIn("victim@example.com")).status).toBe(401);
     expect(await alertTo(app, "victim@example.com")).toBe(1);
     expect(emailsTo("victim@example.com").filter((e) => e.subject.startsWith("Welcome"))).toHaveLength(1);
+  });
+
+  // A Convex token outlives its session by up to 15 minutes, and an API key made
+  // with it would last for good.
+  test("a token from before the reset cannot make an API key or add a channel", async () => {
+    const app = setup();
+    const id = await oldAccount(app, "old@example.com");
+    const tokenFor = async (cookie: string) => {
+      const { json } = await app.request("/get-session", { cookie });
+      return app.t.withIdentity({ subject: id, email: "old@example.com", sessionId: json?.session.id });
+    };
+    const before = await tokenFor((await app.signIn("old@example.com")).cookie);
+    await before.mutation(api.apiKeys.create, { name: "Mine" });
+    await app.request("/request-password-reset", { body: { email: "old@example.com" } });
+    await app.request("/reset-password", { body: { token: tokenIn(sent[0], "reset-password"), newPassword: "a brand new password" } });
+
+    await expect(before.mutation(api.apiKeys.create, { name: "Theirs" })).rejects.toThrow("signed out");
+    await expect(
+      before.mutation(api.notificationSettings.upsert, { channel: "telegram", enabled: true, target: "12345" })
+    ).rejects.toThrow("signed out");
+    const after = await tokenFor((await app.signIn("old@example.com", "a brand new password")).cookie);
+    await after.mutation(api.apiKeys.create, { name: "New" });
   });
 });

@@ -6,7 +6,7 @@ import { DAY_MS, RESUME_TOKEN_TTL_MS } from "@prowl/shared";
 /**
  * Onboarding email scheduler.
  *
- * Each new user gets four `onboardingEmails` rows queued at signup:
+ * Each new user gets four `onboardingEmails` rows once their address is confirmed:
  * day0 (welcome, sent immediately), day1 (gentle nudge), day3 (3 starter
  * ideas), day7 (3 more ideas). An hourly cron processes due rows.
  *
