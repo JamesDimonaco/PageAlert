@@ -2,6 +2,7 @@
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, expect, test, vi } from "vitest";
 import schema from "./schema";
+import type { Doc } from "./_generated/dataModel";
 import { api, internal } from "./_generated/api";
 
 const modules = import.meta.glob("./**/*.*s");
@@ -17,7 +18,7 @@ afterEach(() => {
   vi.unstubAllEnvs();
 });
 
-async function setup(items = [RAM], extra: { type?: "match" | "stock"; clickedAt?: number; clickedItem?: number } = {}) {
+async function setup(items: Doc<"sentAlerts">["items"] = [RAM], extra: { type?: "match" | "stock"; clickedAt?: number; clickedItem?: number } = {}) {
   const t = convexTest(schema, modules);
   const monitorId = await t.run((ctx) =>
     ctx.db.insert("monitors", {
