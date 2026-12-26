@@ -22,6 +22,10 @@ test("a failed check is named by what went wrong", () => {
   expect(checkFailureKind("Site is blocking automated access: HTTP 403.", false)).toBe("blocked");
   expect(checkFailureKind("AI service error 401: authentication error", false)).toBe("ai_billing");
   expect(checkFailureKind("Page took too long to load", true)).toBe("timeout");
+  // What the scraper calls a slow page, direct and through the proxy. Counted
+  // as "blocked" and "other", they hid 100 slow loads a month among the blocks.
+  expect(checkFailureKind("Page took too long to load. The site may be slow or blocking automated access.", false)).toBe("timeout");
+  expect(checkFailureKind("Page took too long to load, even through the proxy.", false)).toBe("timeout");
   expect(checkFailureKind("Page not found (HTTP 404). The shop may have removed or moved it.", false)).toBe("page_gone");
   expect(checkFailureKind("Scraper error: HTTP 500", false)).toBe("other");
 });
