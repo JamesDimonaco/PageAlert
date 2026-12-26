@@ -6,20 +6,12 @@ import { AlertCircle, Loader2, Radar } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader } from "@/components/ui/card";
 import { authClient } from "@/lib/auth-client";
-
-/** Where the browser goes after the choice. An app picks its own name, so this is what tells the user who is asking. */
-function hostOf(url: string | null): string | null {
-  try {
-    return url ? new URL(url).host : null;
-  } catch {
-    return null;
-  }
-}
+import { describeReturn } from "@/lib/oauth-return";
 
 export default function ConsentPage() {
   const searchParams = useSearchParams();
   const clientId = searchParams.get("client_id");
-  const returnsTo = hostOf(searchParams.get("redirect_uri"));
+  const returnsTo = describeReturn(searchParams.get("redirect_uri"));
   const { data: session } = authClient.useSession();
   const [appName, setAppName] = useState<string | null>(null);
   const [deciding, setDeciding] = useState<"approve" | "deny" | null>(null);
@@ -40,14 +32,14 @@ export default function ConsentPage() {
     setError(null);
     setDeciding(accept ? "approve" : "deny");
     // The client plugin sends this page's signed query along, which is how
-    // Better Auth knows which request is being answered.
+    // Better Auth knows which request is being answered. On success the auth
+    // client sends the browser on by itself. Do not redirect here as well: the
+    // app would get its one-use code twice, and the second time fails.
     const { data, error: refused } = await authClient.oauth2.consent({ accept });
     if (refused || !data?.url) {
       setDeciding(null);
       setError("That didn't go through. Go back to your AI app and start the connection again.");
-      return;
     }
-    window.location.href = data.url;
   }
 
   const name = appName ?? "An AI app";
@@ -77,12 +69,10 @@ export default function ConsentPage() {
               </ul>
               <p className="text-muted-foreground">It cannot see your password or change your plan.</p>
             </div>
-            {returnsTo && (
-              <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
-                Approving sends you back to <span className="font-mono font-medium">{returnsTo}</span>. Only approve
-                if that is the app you came from.
-              </p>
-            )}
+            <p className="rounded-lg border border-border bg-muted/40 px-3 py-2 text-sm">
+              Approving sends you back to <span className="font-medium break-all">{returnsTo}</span>. Only approve if
+              that is where you came from.
+            </p>
             {error && (
               <p role="alert" className="flex items-start gap-1.5 text-sm text-destructive">
                 <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />

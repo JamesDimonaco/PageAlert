@@ -211,6 +211,21 @@ test("disconnecting works when an app has more users than one page of rows", asy
   expect(await rowsLeft(t, "oauthRefreshToken", "someone-0")).toBe(1);
 });
 
+test("a token issued after the disconnect is refused", async () => {
+  const t = setup();
+  const ann = await seedUser(t, "ann@example.com");
+  await seedClient(t, "claude", "Claude");
+  await ann.asUser.mutation(api.connectedApps.disconnect, { clientId: "claude" });
+  // The app was halfway through signing in, and swaps its code just after.
+  await t.mutation(components.betterAuth.adapter.create, {
+    input: {
+      model: "oauthAccessToken",
+      data: { token: await hashOAuthToken("late"), clientId: "claude", userId: ann.userId, scopes: [], expiresAt: NOW + HOUR },
+    },
+  });
+  await expect(t.query(api.mcp.listMonitors, { apiKey: "late" })).rejects.toThrow(REFUSED);
+});
+
 test("disconnecting only touches the caller's own connection", async () => {
   const t = setup();
   const ann = await seedUser(t, "ann@example.com");

@@ -14,8 +14,10 @@ const MAX_LISTED = 50;
 
 /**
  * The account an OAuth access token acts for, or null for a token that is
- * unknown, expired, or whose account is gone. Read from the table on every
- * call, so a disconnect takes effect on the next one.
+ * unknown, expired, no longer approved, or whose account is gone. Read from
+ * the tables on every call, so a disconnect takes effect on the next one. The
+ * approval is checked too, because an app that was mid sign-in at the
+ * disconnect can still be handed a token just after it.
  */
 export async function findTokenOwner(
   ctx: QueryCtx,
@@ -24,8 +26,16 @@ export async function findTokenOwner(
   const row = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
     model: "oauthAccessToken",
     where: [{ field: "token", operator: "eq", value: await hashOAuthToken(token) }],
-  })) as { userId?: string | null; expiresAt?: number | null } | null;
+  })) as { userId?: string | null; clientId: string; expiresAt?: number | null } | null;
   if (!row?.userId || !row.expiresAt || row.expiresAt <= Date.now()) return null;
+  const approval = await ctx.runQuery(components.betterAuth.adapter.findOne, {
+    model: "oauthConsent",
+    where: [
+      { field: "clientId", operator: "eq", value: row.clientId },
+      { field: "userId", operator: "eq", value: row.userId },
+    ],
+  });
+  if (!approval) return null;
   const user = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
     model: "user",
     where: [{ field: "_id", operator: "eq", value: row.userId }],
