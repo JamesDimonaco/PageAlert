@@ -82,8 +82,8 @@ function scanSummary(data: ExtractResponse, pageUrl: string) {
 }
 
 const intervals = z.enum(["5m", "15m", "30m", "1h", "6h", "24h"]);
-const monitorId = z.string().describe("The id from list_monitors or create_monitor.");
-const folderId = z.string().describe("A folder id from create_folder.");
+const monitorId = z.string().describe("The monitor's id.");
+const folderId = z.string().describe("The folder's id.");
 const region = z.enum(SEARCH_REGIONS.map((r) => r.code) as [string, ...string[]]);
 const alertOn = z
   .object({
@@ -99,7 +99,7 @@ const alertOn = z
   })
   .describe(
     "Stock and price alerts. They run only on a product page; on a listing the result says so. " +
-      "Refused on a price comparison page: put the target in the prompt there. Send {} to turn them off."
+      "Refused on a price comparison page, where the prompt can hold the target instead. {} turns them off."
   );
 const url = z.string().max(2048).describe("The full http(s) URL of the page to watch.");
 const prompt = z
@@ -131,7 +131,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
       description:
         "Read a page once and show what PageAlert would match on it for this prompt. Saves nothing. " +
         "Counts as one of the user's daily scans, as a rescan in the web app does. " +
-        "Use it to check a page is readable and the prompt picks out the right items before creating a monitor. " +
+        "For checking that a page is readable, and that the prompt picks out the right items, before watching it. " +
         "product is the page's own product on a product page, else null. Prices are in minor units of currency; " +
         "priceText is a price as the page wrote it, when it could not be read. " +
         "If the site blocks the read, it tries once through a proxy, up to 5 times a day per user, " +
@@ -270,7 +270,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
       title: "List monitors",
       description:
         "The user's monitors, newest first, up to 50, each with its prompt, alerts and shop. productId is set on " +
-        "a product's shop pages: pass it to get_product. neverSucceeded means PageAlert has never read the page " +
+        "a product's shop pages. neverSucceeded means PageAlert has never read the page " +
         "successfully, which usually means the monitor needs fixing.",
       inputSchema: z.object({}),
       annotations: READS,
@@ -318,9 +318,9 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
       title: "Get recent matches",
       description:
         "New matches across all the user's monitors since a time, newest first, each with its monitor's id " +
-        "and name and when it matched. Reads up to the 20 monitors that matched most recently. Use it to " +
-        "list new items on monitors. A product's listings are not included: they alert on stock and price only. " +
-        "For every alert the user got, products and errors included, use get_recent_alerts.",
+        "and name and when it matched. Reads up to the 20 monitors that matched most recently. For " +
+        "listing new items on monitors. A product's listings are not included, as they alert on stock and price " +
+        "only. Nor are errors.",
       inputSchema: z.object({
         since: z.string().describe("ISO 8601 time, e.g. 2026-11-13T00:00:00Z."),
         limit: z
@@ -349,7 +349,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
       description:
         "Every alert in the user's in-app list since a time, newest first: new matches, a product back in stock or " +
         "moving in price, and pages that stopped working. Each has its title and message as the user saw them, " +
-        "its monitorId, and its productId when the monitor is a product's shop page. Use it to answer " +
+        "its monitorId, and its productId when the monitor is a product's shop page. Answers " +
         "'what's new?' in one call. A user with every channel off has none. A repeat error within a week is listed " +
           "but was not sent to their other channels.",
       inputSchema: z.object({
@@ -379,7 +379,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
       title: "Update a monitor",
       description:
         "Change a monitor's name, prompt, check interval or stock and price alerts, or pause and resume it. " +
-        "Send only what changes. The URL can't change: delete the monitor and create a new one. " +
+        "Fields left out stay as they are. The URL can't change: a new page needs a new monitor. " +
         "A new prompt takes effect at the next full read of the page, as in the web app. " +
         "A faster interval than the plan allows is lowered to the fastest it does. Returns the monitor as saved.",
       inputSchema: z.object({
@@ -389,7 +389,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         checkInterval: intervals.optional(),
         alertOn: alertOn.optional(),
         paused: z.boolean().optional().describe("true pauses checks and alerts; false resumes them."),
-        folderId: folderId.nullable().optional().describe("A folder id from create_folder, or null to take it out of its folder."),
+        folderId: folderId.nullable().optional().describe("A folder's id, or null to take it out of its folder."),
         url: z.string().optional().describe("Not allowed. Present only so the refusal can say why."),
       }),
       annotations: { ...CHANGES, idempotentHint: true },
@@ -411,9 +411,8 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         "Search shops in one country for a product by name. Returns up to 8 shop pages, each labelled same, " +
         "similar or accessory. Counts against the user's " +
         "daily searches, as in the web app; a search that fails or finds nothing is not counted. " +
-        "No prices or stock: search results get them wrong. get_product has each page's own once it is read, " +
-        "within a minute of create_product. Price comparison and deal sites, duty-free shops and articles are left out. " +
-        "Pass the pages you pick to create_product.",
+        "No prices or stock: search results get them wrong. PageAlert reads each page's own once " +
+        "the page is watched. Price comparison and deal sites, duty-free shops and articles are left out.",
       inputSchema: z.object({
         query: z.string().min(2).max(200).describe("The product's name, e.g. 'Sony WH-1000XM5'."),
         region: region.describe("Country to search in."),
@@ -437,12 +436,12 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         "Watch one product across several shop pages, with one set of stock and price alerts. A product " +
         "alerts only on stock and price, never on other items on its pages. Each page becomes a monitor " +
         "and is first read on the server within a minute. Counts against the plan's monitor limits. " +
-        "Shops' own product pages only: a price comparison site or an article is refused. " +
-        "To watch a comparison page, use create_monitor with a prompt.",
+        "Shops' own product pages only: a price comparison site or an article is refused, though a " +
+        "single monitor with a prompt can watch a comparison page.",
       inputSchema: z.object({
         title: z.string().min(1).max(200).describe("The product's name, used to find it on each page."),
         region: region.describe("The country the shops are in."),
-        urls: z.array(url).min(1).max(8).describe("Shop pages for this product, e.g. from find_product."),
+        urls: z.array(url).min(1).max(8).describe("Shop pages for this product."),
         alertOn: alertOn.describe("What to alert on. At least one of backInStock, priceDrop or priceBelow."),
         checkInterval: intervals.optional().describe("How often to check. Defaults to 1h, or 6h on the free plan."),
         folderId: folderId.optional(),
@@ -472,7 +471,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
         "Each page's priceHistory gives its lowest and highest price over the last 30 and 90 days, and since " +
         "when PageAlert has its prices: a range covers only that time. " +
         "Prices are in minor units. null means not read yet, or the page did not show it.",
-      inputSchema: z.object({ productId: z.string().describe("The productId from create_product or list_monitors.") }),
+      inputSchema: z.object({ productId: z.string().describe("The product's id.") }),
       annotations: READS,
     },
     async (args) => {
@@ -490,22 +489,22 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
       title: "Update a product",
       description:
         "Change a product's stock and price alerts or check interval on all its shop pages, pause or resume it, " +
-        "file it in a folder, or add and remove shop pages. Send only the fields that change. Added pages count against the " +
+        "file it in a folder, or add and remove shop pages. Fields left out stay as they are. Added pages count against the " +
         "plan's monitor limits and are first read within a minute. A faster interval than the plan allows is " +
-        "lowered to the fastest it does. Returns the product as get_product does.",
+        "lowered to the fastest it does. Returns the product as saved.",
       inputSchema: z.object({
-        productId: z.string().describe("The productId from create_product or list_monitors."),
+        productId: z.string().describe("The product's id."),
         checkInterval: intervals.optional(),
         alertOn: alertOn
           .describe(
-            "Stock and price alerts for every shop page. Replaces the product's alerts, so include the ones to keep. " +
-              "A product needs at least one: to stop alerts, pause it."
+            "Stock and price alerts for every shop page. Replaces all the product's alerts, so any left out are turned off. " +
+              "A product needs at least one; pausing it stops them all."
           )
           .optional(),
         paused: z.boolean().optional().describe("true pauses checks and alerts on every page; false resumes them."),
-        folderId: folderId.nullable().optional().describe("A folder id from create_folder, or null to take it out of its folder."),
+        folderId: folderId.nullable().optional().describe("A folder's id, or null to take it out of its folder."),
         addUrls: z.array(url).max(8).optional().describe("Shop pages to add. One already in the product is left as it is."),
-        removeMonitorIds: z.array(z.string()).max(24).optional().describe("Listings to stop watching, by monitorId from get_product."),
+        removeMonitorIds: z.array(z.string()).max(24).optional().describe("The monitorIds of listings to stop watching."),
       }),
       annotations: { ...CHANGES, openWorldHint: true, idempotentHint: true },
     },
@@ -527,8 +526,8 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
       title: "Create a folder",
       description:
         "A named folder, such as 'PC build', to file monitors and products under on the user's dashboard. " +
-        "If the user already has a folder with this name, returns that one. Pass its id as folderId to " +
-        "create_monitor, create_product, update_monitor or update_product. A folder holds no settings.",
+        "If the user already has a folder with this name, returns that one. Monitors and products are filed by " +
+        "its id, as their folderId. A folder holds no settings.",
       inputSchema: z.object({ name: z.string().min(1).max(100) }),
       annotations: { ...ADDS, openWorldHint: false, idempotentHint: true },
     },
@@ -545,7 +544,7 @@ function registerTools(server: McpServer, convex: ConvexHttpClient, apiKey: stri
     "delete_monitor",
     {
       title: "Delete a monitor",
-      description: "Delete a monitor and its history for good. It can't be undone, so confirm with the user first.",
+      description: "Delete a monitor and its history for good. It can't be undone.",
       inputSchema: z.object({ monitorId }),
       annotations: CHANGES,
     },
