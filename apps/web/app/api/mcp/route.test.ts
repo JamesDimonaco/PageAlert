@@ -76,6 +76,8 @@ test("a dead token is sent to sign in, and counts for nobody", async () => {
 interface ListedTool {
   name: string;
   title?: string;
+  description?: string;
+  inputSchema?: unknown;
   annotations?: Record<"readOnlyHint" | "destructiveHint" | "openWorldHint", boolean | undefined>;
 }
 
@@ -104,5 +106,18 @@ test("only tools that just read skip the user's approval, and changes to saved w
   for (const { name, annotations } of await listTools()) {
     expect(annotations?.readOnlyHint, name).toBe(/^(get|list)_/.test(name));
     expect(annotations?.destructiveHint, name).toBe(/^(update|delete)_/.test(name));
+  }
+});
+
+// The Claude directory's submission form makes us declare both. A description that steers
+// the AI app reads as prompt injection, and the listing can be refused for it.
+test("tool descriptions say what a tool does, and never steer the app or point at another tool", async () => {
+  const tools = await listTools();
+  const names = tools.map((tool) => tool.name);
+  for (const { name, description, inputSchema } of tools) {
+    expect(description, name).toBeTruthy();
+    const text = `${description} ${JSON.stringify(inputSchema)}`;
+    expect(names.filter((other) => text.includes(other)), name).toEqual([]);
+    expect(text, name).not.toMatch(/\b(use (it|this)|call (it|this)|pass (it|the|its)|send|confirm|you|must|don't)\b/i);
   }
 });
