@@ -78,7 +78,7 @@ interface ListedTool {
   title?: string;
   description?: string;
   inputSchema?: unknown;
-  annotations?: Record<"readOnlyHint" | "destructiveHint" | "openWorldHint", boolean | undefined>;
+  annotations?: Record<"readOnlyHint" | "destructiveHint" | "openWorldHint", boolean | undefined> & { title?: string };
 }
 
 async function listTools(): Promise<ListedTool[]> {
@@ -94,6 +94,8 @@ test("every tool has a title and says whether it reads, destroys and reaches the
   for (const { name, title, annotations } of tools) {
     expect(title, name).toBeTruthy();
     expect(annotations, name).toMatchObject({
+      // The Claude directory shows this one, not the tool's own title.
+      title,
       readOnlyHint: expect.any(Boolean),
       destructiveHint: expect.any(Boolean),
       openWorldHint: expect.any(Boolean),
