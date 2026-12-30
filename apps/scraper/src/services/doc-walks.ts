@@ -58,25 +58,29 @@ const AFTER_NOT = new RegExp(` (?:not|no|except|avoid|without|excluding|skip|don
 const AFTER_CAMPING = new RegExp(` (?:camp\\w*|tents?)${SMALL} $`);
 const AFTER_OR = new RegExp(` or${SMALL} $`);
 const AFTER_AND = new RegExp(` (?:and|then)${SMALL} $`);
-const AFTER_SLASH = new RegExp(` slash${SMALL} $`);
 const ONLY_JOINS = new RegExp(`^(?: (?:and|or|nor))?${SMALL} $`);
+const NUMBERS = ["one", "two", "three", "four", "five", "six", "seven"];
+const NIGHTS = new RegExp(` ([1-9]\\d?|${NUMBERS.join("|")})(?: consecutive| straight)? nights?(?= )`, "g");
+
+type Stay = { named: Place[]; either: boolean; nights: number };
 
 /**
- * The huts and campsites the user named, in walking order, and whether any one
- * of them would do. Null when their words leave either in doubt: a wrong guess
+ * The huts and campsites the user named, in walking order, whether any one of
+ * them would do, and how many nights they want at each. Null when their words leave that in doubt: a wrong guess
  * watches the wrong nights in silence, so the user is asked instead.
  */
-function namedStay(about: string, walk: Walk, places: Place[]): { named: Place[]; either: boolean } | null {
+function namedStay(about: string, walk: Walk, places: Place[]): Stay | null {
   const bases = [...new Set(places.map(baseName))].sort((a, b) => b.length - a.length).join("|");
   const words = plain(about.replaceAll("/", " slash "))
-    // "Iris Burn hut or campsite" names both
-    .replace(new RegExp(` (${bases}) (${KIND}) or (?:the |a )?(${KIND})(?= )`, "g"), " $1 $2 or $1 $3");
+    // "Iris Burn hut or campsite" names both. With "and", which nights are where is not said.
+    .replace(new RegExp(` (${bases}) (${KIND}) (?:or|slash) (?:the |a )?(${KIND})(?= )`, "g"), " $1 $2 or $1 $3")
+    .replace(new RegExp(` (${bases}) (${KIND}) and (?:the |a )?(${KIND})(?= )`, "g"), " $1 $2 slash $1 $3");
   const allCamping = /\b(camp\w*|tents?)\b/.test(words) && !/\bhuts?\b/.test(words);
 
   const named = new Set<Place>();
   let either = / (any|one|either) of /.test(words);
   let together = false;
-  let unsure = false;
+  let unsure = / either (?!direction|way)/.test(words);
   let end = 0;
   let follows = false;
   let ruledOut = false;
@@ -87,6 +91,8 @@ function namedStay(about: string, walk: Walk, places: Place[]): { named: Place[]
     const isHut = /^(hut|campsite)$/.test(kind ?? "") || (kind && (AFTER_AND.test(between) || AFTER_OR.test(between)));
     if (plain(walk.name).includes(` ${base} `) && !isHut) continue;
     end = mention.index + all.length;
+    // "Not Moturau, Iris Burn" could mean either
+    if (ruledOut && between === " ") return null;
     ruledOut = AFTER_NOT.test(between) || (ruledOut && ONLY_JOINS.test(between));
     if (ruledOut) {
       follows = false;
@@ -99,13 +105,19 @@ function namedStay(about: string, walk: Walk, places: Place[]): { named: Place[]
     if (follows) {
       either ||= AFTER_OR.test(between);
       together ||= AFTER_AND.test(between);
-      unsure ||= AFTER_SLASH.test(between);
+      // "Luxmore or if full Iris Burn", "Luxmore/Iris Burn"
+      unsure ||= / (or|slash) /.test(between);
     }
     named.add(place);
     follows = true;
   }
   if (named.size === 0 || (either && together) || (unsure && !either && !together)) return null;
-  return { named: places.filter((place) => named.has(place)), either };
+  const counts = new Set([...words.matchAll(NIGHTS)].map(([, n]) => Number(n) || NUMBERS.indexOf(n!) + 1));
+  const [nights = 1] = counts;
+  if (counts.size > 1) return null;
+  // A trip is one night at each hut, so "2 nights" for two huts, or "1 night at each"
+  if (named.size > 1 && !either && nights !== 1 && nights !== named.size) return null;
+  return { named: places.filter((place) => named.has(place)), either, nights };
 }
 
 /** Page text for a form the user has not said enough to fill in. The AI passes the question on. */
@@ -140,15 +152,16 @@ export async function readGreatWalk(
   );
   if (!data) return { ...scraped, url };
   const places = data.GreatWalkFacilityData.sort((a, b) => a.OrderBy - b.OrderBy);
-  const stay = walk.fixed ? { named: places, either: false } : namedStay(about, walk, places);
+  const stay: Stay | null = walk.fixed ? { named: places, either: false, nights: 1 } : namedStay(about, walk, places);
   if (!stay) {
-    const missing = `the huts or campsites on the ${walk.name} are chosen, with "then" between them for a night at each in turn, or "or" if any one of them would do`;
+    const missing = `the huts or campsites on the ${walk.name} are chosen, with "then" between them for one night at each in turn, or "or" if any one of them would do. Several nights are watched only at a single hut`;
     return { ...scraped, url, text: askText(missing, places.map((p) => p.FacilityName)) };
   }
 
   const { named } = stay;
   const single = named.length === 1 || stay.either;
-  const trips = single ? named.map((place) => [place]) : [named, ...(walk.oneWay ? [] : [[...named].reverse()])];
+  const stays = single ? stay.nights : 1;
+  const trips = single ? named.map((place) => Array<Place>(stays).fill(place)) : [named, ...(walk.oneWay ? [] : [[...named].reverse()])];
   const open: string[] = [];
   const full: string[] = [];
   const dates = named[0]!.GreatWalkFacilityDateData.map((d) => d.ArrivalDate.slice(0, 10)).sort();
@@ -168,7 +181,8 @@ export async function readGreatWalk(
       fits = true;
       // In the query, because a listing's identity leaves the hash out
       const link = `https://bookings.doc.govt.nz/Web/Default.aspx?walk=${walk.id}&stay=${trip.map((p) => p.FacilityId).join("-")}&night=${date}&space=${capSpace(space)}#!greatwalk-result`;
-      open.push(`[${walk.name}, ${single ? "" : "from "}${longDate(date)}: ${trip.map((p) => p.FacilityName).join(", then ")}, space for ${space} ${space === 1 ? "person" : "people"}](${link})`);
+      const where = single ? `${trip[0]!.FacilityName}${stays > 1 ? ` for ${stays} nights` : ""}` : trip.map((p) => p.FacilityName).join(", then ");
+      open.push(`[${walk.name}, ${trip.length > 1 ? "from " : ""}${longDate(date)}: ${where}, space for ${space} ${space === 1 ? "person" : "people"}](${link})`);
     }
     if (booked && !fits) full.push(date);
   });
@@ -182,11 +196,11 @@ export async function readGreatWalk(
       url: FORM,
       dates,
       about: single
-        ? `${route}, each night on its own. Space is counted in people`
+        ? `${route}, ${stays > 1 ? `for ${stays} nights in a row, listed only when all of them can be booked together` : "each night on its own"}. Space is counted in people`
         : `The whole trip: ${route}, one night each, one night after another${walk.oneWay ? "" : ", in either direction"}. `
           + "It is listed only when every night of it can be booked together. Space is counted in people, and is the space on its fullest night",
       full,
-      fullOf: single ? "night" : "start night",
+      fullOf: trips[0]!.length > 1 ? "start night" : "night",
       open,
     }),
   };

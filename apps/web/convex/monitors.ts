@@ -3,7 +3,7 @@ import { mutation, query, internalAction, internalMutation, internalQuery, type 
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { alertsAfterRead, displayHost, effectiveIntervalMs, ERROR_RECOVERY_INTERVAL_MS, intervalToMs, isBlockedError, isProxyFirstHost, matchKey, MAX_RETRIES, promptAlerts, soldOutKeysOf, validateMonitorUrl, wantsProductRead, FIRST_CHECK_DELAY_MS, isPausedOrPausing, scanStuck } from "./shared";
-import { currencyExponent, itemIdentity, RESUME_TOKEN_TTL_MS, stockNotShownNote, type ExtractedItem, type MatchConditions } from "@prowl/shared";
+import { currencyExponent, isGreatWalkForm, itemIdentity, RESUME_TOKEN_TTL_MS, stockNotShownNote, type ExtractedItem, type MatchConditions } from "@prowl/shared";
 import { effectiveTier, spendScan, type ScanSpend, type Tier } from "./tiers";
 import { drain, isBanned, requireLiveAccount, spent, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS, type Allowance } from "./account";
 import { reserveFallback, scraperDown } from "./admin";
@@ -721,6 +721,13 @@ export async function updateMonitorForUser(
   // makes the drift refresh due, so the next check re-reads the new page
   // and product reads wait until it has (see runQuickCheck).
   if (urlChanged) updates.lastAiExtractAt = 0;
+  // A Great Walk's name and prompt say which walk is read, so a change to
+  // either is a new page too, and none of its entries have been seen.
+  const nameChanged = fields.name !== undefined && fields.name.trim() !== existing.name;
+  if ((nameChanged || promptChanged) && isGreatWalkForm(existing.url)) {
+    updates.lastAiExtractAt = 0;
+    updates.candidateKeys = undefined;
+  }
 
   // Anything that takes a monitor out of "paused" clears the auto-pause and
   // its email link, so the monitor reads as a plain active monitor again and

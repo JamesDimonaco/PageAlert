@@ -92,6 +92,10 @@ describe("readGreatWalk", () => {
     ["Kepler: luxmore in jan or iris burn in feb", "Luxmore Hut or Iris Burn Hut, each night"],
     ["Kepler: any one of luxmore, iris burn", "Luxmore Hut or Iris Burn Hut, each night"],
     ["Kepler: iris burn hut or iris burn campsite", "Iris Burn Hut or Iris Burn Campsite, each night"],
+    ["Kepler: iris burn hut/campsite", "Iris Burn Hut or Iris Burn Campsite, each night"],
+    ["Kepler: 1 night on a tuesday, luxmore or iris burn", "Luxmore Hut or Iris Burn Hut, each night"],
+    ["Kepler, jan/ feb/ march, either direction: luxmore, iris burn", "whole trip: Luxmore Hut, then Iris Burn Hut, one"],
+    ["Kepler: one night each, luxmore and iris burn", "whole trip: Luxmore Hut, then Iris Burn Hut, one"],
     ["Kepler: iris burn hut or campsite", "Iris Burn Hut or Iris Burn Campsite, each night"],
     ["Kepler: luxmore hut for 2 or 3 people, then iris burn hut", "whole trip: Luxmore Hut, then Iris Burn Hut, one"],
     ["Kepler: luxmore in jan or feb, then iris burn", "whole trip: Luxmore Hut, then Iris Burn Hut, one"],
@@ -104,10 +108,32 @@ describe("readGreatWalk", () => {
     expect(await read(about, [...KEPLER, ["Brod Bay Campsite", 1, "campsite", [0, 0, 0, 0]]])).toContain(stay);
   });
 
-  it.each(["Kepler: luxmore/iris burn, 2 nights", "Kepler, luxmore and iris burn: luxmore or iris burn", "Kepler: luxmore campsite", "Kepler: not luxmore"])("asks about %s", async (about) => {
+  it.each([
+    "Kepler: luxmore/iris burn, 2 nights",
+    "Kepler, luxmore and iris burn: luxmore or iris burn",
+    "Kepler: luxmore or maybe iris burn",
+    "Kepler: luxmore hut, or if full, iris burn hut",
+    "Kepler: either luxmore, iris burn",
+    "Kepler: iris burn hut and campsite",
+    "Kepler: luxmore hut, not moturau hut, iris burn hut",
+    "Kepler: 2 nights at luxmore then 1 night at iris burn",
+    "Kepler: 3 nights, luxmore and iris burn",
+    "Kepler: 2 nights or 3 nights at luxmore",
+    "Kepler: luxmore campsite",
+    "Kepler: not luxmore",
+  ])("asks about %s", async (about) => {
     const text = await read(about, kepler({ "Luxmore Hut": [2, 2, 2, 2], "Iris Burn Hut": [2, 2, 2, 2] }));
     expect(text).toContain("Choices: Luxmore Hut, Iris Burn Hut");
     expect(entries(text)).toEqual([]);
+  });
+
+  // One free night is no use to someone who asked for two.
+  it("lists one hut only when it has room for every night asked for", async () => {
+    const about = "2 consecutive nights at luxmore hut on the kepler";
+    expect(entries(await read(about, kepler({ "Luxmore Hut": [2, 0, 2, 0] })))).toEqual([]);
+    const text = await read(about, kepler({ "Luxmore Hut": [2, 0, 3, 1] }));
+    expect(entries(text)).toEqual(["Kepler Track, from Wednesday 10 February 2027: Luxmore Hut for 2 nights, space for 1 person"]);
+    expect(text).toContain("Kepler Track, February 2027: 2 start nights full (Monday 8, Tuesday 9)");
   });
 
   it("tells apart huts whose names start the same", async () => {
