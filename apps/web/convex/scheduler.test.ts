@@ -598,6 +598,63 @@ describe("a product's text that was read before", () => {
   });
 });
 
+// The first change after a new monitor's scan was only ever used to learn what
+// was on the page, so the cancellation it was waiting for never alerted.
+test("a new monitor alerts on the first new entry, even if the page sat unchanged since its scan", async () => {
+  vi.stubEnv("SCRAPER_URL", "https://scraper.test");
+  vi.stubEnv("SCRAPER_API_KEY", "key");
+  const night = (date: string) => ({ title: `Hut, ${date}: space for 2 people`, url: `https://huts.test/?night=${date}`, price: null, snippet: "" });
+  let page = { contentHash: "as scanned", candidates: [night("2027-04-05")] };
+  const judged: string[] = [];
+  vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+    if (url.endsWith("/api/quick-check")) return Response.json({ accessible: true, totalEntries: page.candidates.length, ...page });
+    if (url.endsWith("/api/score")) {
+      const { candidates } = JSON.parse(String(init?.body)) as { candidates: { title: string }[] };
+      judged.push(...candidates.map((c) => c.title));
+      return Response.json({ scored: candidates.map((c) => ({ ...c, matchScore: 95, matchReason: "" })) });
+    }
+    return new Response("not mocked", { status: 500 });
+  });
+  const t = convexTest(schema, modules);
+  t.registerComponent("betterAuth", betterAuthSchema, betterAuthModules);
+  const id = await t.run((ctx) =>
+    ctx.db.insert("monitors", {
+      userId: "user_1", name: "Hut", url: "https://huts.test/", prompt: "any night", status: "active", checkInterval: "1h",
+      schema: { items: [], matchConditions: {} }, matchCount: 0, checkCount: 1, contentFingerprint: "as scanned",
+      lastAiExtractAt: Date.now(), createdAt: Date.now(), updatedAt: Date.now(),
+    })
+  );
+  const check = async () => {
+    await t.run((ctx) => ctx.db.patch(id, { nextCheckAt: 0 }));
+    await t.action(internal.scheduler.runScheduledChecks, {});
+    return (await t.run((ctx) => ctx.db.get(id)))!;
+  };
+
+  // What the scan already showed is learned in silence.
+  expect((await check()).lastMatchAt).toBeUndefined();
+  expect(judged).toEqual([]);
+
+  page = { contentHash: "changed", candidates: [night("2027-04-05"), night("2027-02-09")] };
+  expect((await check()).lastMatchAt).toBeDefined();
+  expect(judged).toEqual(["Hut, 2027-02-09: space for 2 people"]);
+});
+
+// Its first read came from a retry, not the user's scan, and is just as blind
+// to what appears before the next check. Later full reads keep the interval.
+test("a listing first read by a retry is checked again soon, once", async () => {
+  const { t, id } = await seedProductMonitor(undefined, undefined);
+  const items = [{ title: "a", url: "https://shop.test/a" }, { title: "b", url: "https://shop.test/b" }];
+  const fullRead = async () => {
+    await t.mutation(internal.scheduler.recordCheckResult, {
+      monitorId: id, hasNewMatches: false, matchCount: 0, totalItems: 2, matches: [], schema: { items }, aiExtracted: true, trackMatchKeys: true,
+    });
+    const m = (await t.run((ctx) => ctx.db.get(id)))!;
+    return m.nextCheckAt! - m.lastCheckedAt!;
+  };
+  expect(await fullRead()).toBe(60_000);
+  expect(await fullRead()).toBeGreaterThan(60_000);
+});
+
 /**
  * A listing monitor whose prompt asks for stock, on a page whose one matching
  * entry reads `stocks` in turn across checks. The page changes every check.

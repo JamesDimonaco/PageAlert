@@ -28,8 +28,12 @@ export function alertsAfterRead(
   return monitor.alertOn ?? (monitor.alertsFollowPrompt ? promptAlerts(monitor) : undefined);
 }
 
-/** After a product's first full read, how soon its first price and stock read runs. */
-export const FIRST_PRODUCT_READ_DELAY_MS = 60_000;
+/**
+ * After a first full read, how soon the first routine check runs. That check
+ * records the entries already on the page, and a product's price and stock.
+ * Anything that appears before it can't be told from what was there.
+ */
+export const FIRST_CHECK_DELAY_MS = 60_000;
 
 /**
  * A scan still "scanning" after this is stuck: a real one takes about 6

@@ -92,11 +92,13 @@ Rules for insights:
   - If the page is a listing and detailed specs require clicking through
   - If stock/availability isn't shown on this page
   - If prices might change or are regional
+  - Never suggest dates or options outside what the user asked for
   - Keep each notice concise and actionable
 
 Rules for extraction:
 - IMPORTANT: Extract ALL product/listing items on the page, not just ones that match the user's criteria. Include up to 50 items.
 - The user needs to see all items so they can adjust their filters. Extract every product, listing, or result card visible.
+- The one exception is dates. When the user names dates, days or months and each entry is for a date (a night, session, appointment, departure), list only the entries inside the dates they named, sold-out ones included. They are waiting for those dates, not choosing from others. Days they only prefer do not narrow this. Later checks read the whole page again, so matchConditions must still rule out the dates you left off, for example with each other month on the page in mustExclude.
 - Do NOT extract page chrome like navigation links, breadcrumbs, filter buttons, ads, or pagination controls — only actual product/listing entries.
 - ALWAYS include a "url" field for each item. Links appear as [text](url). If no link exists, use null.
 - Keep item data concise: title, price, url, currency, inStock, and 1-2 other relevant fields
@@ -107,7 +109,7 @@ Rules for extraction:
 - matchConditions.mustInclude: keywords that must appear ANYWHERE in the item
 - matchConditions.mustExclude: keywords that must NOT appear anywhere
 - priceMin/priceMax: price range filter
-- matchConditions.inStockOnly: true only when the user asks for the item to be in stock, available or back in stock. Leave it out otherwise.
+- matchConditions.inStockOnly: true only when the user asks for the item to be in stock, available or back in stock, or for an opening, space, vacancy or cancellation. Leave it out otherwise.
 - If you can't determine a field value, use null
 - Do NOT wrap your response in markdown code fences - output raw JSON only`;
 

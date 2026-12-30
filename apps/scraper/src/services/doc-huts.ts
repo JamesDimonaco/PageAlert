@@ -1,4 +1,4 @@
-import { PAGE_NOT_FOUND, type ScrapeResponse } from "@prowl/shared";
+import { isDocBooking, PAGE_NOT_FOUND, type ScrapeResponse } from "@prowl/shared";
 import { z } from "zod";
 
 /**
@@ -36,9 +36,9 @@ const gridSchema = z.object({
 
 function hutHash(url: string): { hash: string; facilityId: string } | null {
   if (!URL.canParse(url)) return null;
-  const { hostname, hash } = new URL(url);
+  const { hash } = new URL(url);
   const facilityId = /^#!park\/\d+\/(\d+)$/.exec(hash)?.[1];
-  return hostname === "bookings.doc.govt.nz" && facilityId ? { hash, facilityId } : null;
+  return isDocBooking(url) && facilityId ? { hash, facilityId } : null;
 }
 
 /**
@@ -71,12 +71,21 @@ function hutText({ Name: name, Dates }: Grid["Facility"], hash: string): string 
   const nights = Object.values(Dates).sort((a, b) => a.Date.localeCompare(b.Date));
   const page = "https://bookings.doc.govt.nz/Web/Default.aspx";
   const open = nights.filter((n) => n.IsAvailable && n.TotalAvailable > 0);
-  const full = nights.filter((n) => n.InSeason && !open.includes(n));
+  // By month, because the AI lists at most 50 entries and a hut can be full for longer
+  const full = new Map<string, string[]>();
+  for (const n of nights.filter((n) => n.InSeason && !open.includes(n))) {
+    const [weekday, day, month, year] = longDate(n.Date).split(" ");
+    const key = `${month} ${year}`;
+    full.set(key, [...(full.get(key) ?? []), `${weekday} ${day}`]);
+  }
   return [
     `DOC booking calendar for ${name}, from ${longDate(nights[0]!.Date)} to ${longDate(nights.at(-1)!.Date)}. `
       + "Space is counted in people, one bed or bunk each. Each night that can be booked is listed below with its own link. "
-      + "A night that is neither listed nor full is outside the booking season.",
-    `Full nights: ${full.map((n) => longDate(n.Date)).join(", ") || "none"}`,
+      + "Each month's full nights are listed together as one sold-out entry, which has no link. "
+      + "A night that is in neither list is outside the booking season.",
+    ...[...full].map(([month, days]) =>
+      `${name}, ${month}: ${days.length} ${days.length === 1 ? "night" : "nights"} full (${days.join(", ")})`
+    ),
     `[${name}](${page}${hash})`,
     ...open.map((n) => {
       // In the query, because a listing's identity leaves the hash out

@@ -11,8 +11,8 @@ import type { ExtractedItem } from "./types";
  * item is that item's page.
  */
 export function productItem(schema: unknown, pageUrl: string): ExtractedItem | null {
-  // Its items are shops' offers, so neither rule below means anything there.
-  if (isComparisonSite(pageUrl)) return null;
+  // Its items are shops' offers or a hut's nights, so neither rule below means anything there.
+  if (isComparisonSite(pageUrl) || isDocBooking(pageUrl)) return null;
   const items = (schema as { items?: unknown } | null | undefined)?.items;
   if (!Array.isArray(items)) return null;
   const page = canonicalUrl(pageUrl);
@@ -22,6 +22,11 @@ export function productItem(schema: unknown, pageUrl: string): ExtractedItem | n
   if (own.length === 1) return own[0];
   if (items.length === 1) return items[0];
   return null;
+}
+
+/** New Zealand's DOC booking site, for huts and campsites. */
+export function isDocBooking(url: string): boolean {
+  return URL.canParse(url) && new URL(url).hostname === "bookings.doc.govt.nz";
 }
 
 /** The stock and price alerts an owner can turn on for a product. */

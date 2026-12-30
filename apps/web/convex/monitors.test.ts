@@ -5,7 +5,7 @@ import schema from "./schema";
 import { api, components, internal } from "./_generated/api";
 import betterAuthSchema from "./betterAuth/schema";
 import crons from "./crons";
-import { FIRST_PRODUCT_READ_DELAY_MS, intervalToMs, MAX_NEVER_SUCCEEDED_RETRIES, MAX_PROXY_BLOCKS, MAX_RETRIES } from "./shared";
+import { FIRST_CHECK_DELAY_MS, intervalToMs, MAX_NEVER_SUCCEEDED_RETRIES, MAX_PROXY_BLOCKS, MAX_RETRIES } from "./shared";
 
 const modules = import.meta.glob("./**/*.*s");
 const betterAuthModules = import.meta.glob("./betterAuth/**/*.*s");
@@ -541,7 +541,20 @@ test("the first scan of a product page turns on the alerts the prompt asks for, 
   const { monitor } = await firstScan("tell me when the price drops");
   const { alertOn, nextCheckAt, lastCheckedAt } = await monitor();
   expect(alertOn).toEqual({ priceDrop: true });
-  expect(nextCheckAt! - lastCheckedAt!).toBe(FIRST_PRODUCT_READ_DELAY_MS);
+  expect(nextCheckAt! - lastCheckedAt!).toBe(FIRST_CHECK_DELAY_MS);
+});
+
+// Until a check has listed what is on the page, an entry that appears cannot be
+// told from one that was there, and is missed. On a daily monitor that was a day.
+test("a new listing monitor is checked soon after its scan, and a re-scanned one on its usual interval", async () => {
+  const listing = [{ ...CARD, url: "https://example.com/1" }, { ...CARD, url: "https://example.com/2" }];
+  const { id, owner, monitor, scan } = await firstScan("a 5080", listing);
+  const wait = async () => { const m = await monitor(); return m.nextCheckAt! - m.lastCheckedAt!; };
+  expect(await wait()).toBe(FIRST_CHECK_DELAY_MS);
+  await owner.run((ctx) => ctx.db.patch(id, { candidateKeys: ["example.com/1"] }));
+  await scan(listing);
+  expect(await wait()).toBe(intervalToMs((await monitor()).checkInterval));
+  expect((await monitor()).candidateKeys).toEqual(["example.com/1"]);
 });
 
 test("a listing page gets no product alerts, which would never run there", async () => {

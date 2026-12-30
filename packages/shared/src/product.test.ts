@@ -241,6 +241,13 @@ describe("productItem", () => {
 
   // Prod, 14/11/2026: two PriceSpy pages with one layout read as 1 item and
   // as 4. Its items are shops' offers, so the count says nothing about the page.
+  // Watching one month of a hut reads as one item. Taken for a product, it got
+  // "Find other stores" and a stock alert that other months' free nights set off.
+  test("is null on a DOC hut's calendar, whose items are nights", () => {
+    const schema = { items: [{ title: "Mueller Hut, January 2027: 31 nights full", inStock: false }] };
+    expect(productItem(schema, "https://bookings.doc.govt.nz/Web/Default.aspx#!park/747/2487")).toBeNull();
+  });
+
   test("is null on a price comparison page, however many items it reads as", () => {
     const pricespy = "https://pricespy.co.nz/product.php?p=7327471";
     expect(productItem({ items: [{ title: "AMD Ryzen 5 7600", price: 46198, url: null }] }, pricespy)).toBeNull();
