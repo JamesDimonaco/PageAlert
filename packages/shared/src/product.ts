@@ -29,6 +29,13 @@ export function isDocBooking(url: string): boolean {
   return URL.canParse(url) && new URL(url).hostname === "bookings.doc.govt.nz";
 }
 
+/** DOC's Great Walks search, which shows nothing until it is filled in and has one address for every walk. */
+export function isGreatWalkForm(url: string): boolean {
+  if (!isDocBooking(url)) return false;
+  const { hash, pathname } = new URL(url);
+  return hash.startsWith("#!greatwalk-result") || /\/SearchViewGreatWalk\.aspx$/i.test(pathname);
+}
+
 /** The stock and price alerts an owner can turn on for a product. */
 export interface AlertChoices {
   backInStock?: boolean;

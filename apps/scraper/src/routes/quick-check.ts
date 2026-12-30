@@ -3,7 +3,6 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { entryPrices, findCosts, isDocBooking, matchPageSegments, productExcerpt, segmentPage, stripLinkTargets } from "@prowl/shared";
 import { PAGE_NOT_FOUND, type MatchConditions } from "@prowl/shared";
-import { MAX_DOC_ENTRIES } from "../services/doc-huts.js";
 import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/scraper.js";
 import { MAX_ABOUT_LENGTH, MAX_URL_LENGTH } from "../utils/url-validation.js";
 import { hashContent } from "../utils/content-hash.js";
@@ -143,7 +142,8 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       });
     }
 
-    const { candidates, entryPrices, product } = readPage(text, matchConditions, productTitle, isDocBooking(url) ? MAX_DOC_ENTRIES : undefined);
+    // A booking calendar is sent whole. Cut short, the next night along would read as new each day.
+    const { candidates, entryPrices, product } = readPage(text, matchConditions, productTitle, isDocBooking(url) ? Infinity : undefined);
 
     return c.json({
       url,

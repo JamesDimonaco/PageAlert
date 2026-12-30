@@ -86,10 +86,46 @@ describe("readGreatWalk", () => {
     expect(entries(await read("kepler, iris burn campsite", free))).toHaveLength(4);
   });
 
+  // Each of these once watched the wrong stay, which misses a trip in silence or alerts on half of one.
+  it.each([
+    ["Kepler Luxmore Iris Burn: luxmore or iris burn hut for 2", "Luxmore Hut or Iris Burn Hut, each night"],
+    ["Kepler: luxmore in jan or iris burn in feb", "Luxmore Hut or Iris Burn Hut, each night"],
+    ["Kepler: any one of luxmore, iris burn", "Luxmore Hut or Iris Burn Hut, each night"],
+    ["Kepler: iris burn hut or iris burn campsite", "Iris Burn Hut or Iris Burn Campsite, each night"],
+    ["Kepler: iris burn hut or campsite", "Iris Burn Hut or Iris Burn Campsite, each night"],
+    ["Kepler: luxmore hut for 2 or 3 people, then iris burn hut", "whole trip: Luxmore Hut, then Iris Burn Hut, one"],
+    ["Kepler: luxmore in jan or feb, then iris burn", "whole trip: Luxmore Hut, then Iris Burn Hut, one"],
+    ["Kepler: luxmore hut then camping at iris burn", "whole trip: Luxmore Hut, then Iris Burn Campsite, one"],
+    ["Kepler: luxmore hut and iris burn hut, not moturau hut", "whole trip: Luxmore Hut, then Iris Burn Hut, one"],
+    ["Kepler: luxmore and iris burn, but not at the moturau or brod bay", "whole trip: Luxmore Hut, then Iris Burn Hut, one"],
+    ["Kepler: luxmore/iris burn, 2 nights. luxmore hut then iris burn hut", "whole trip: Luxmore Hut, then Iris Burn Hut, one"],
+    ["Kepler: luxmore hut. 2 nights in march, iris burn hut", "whole trip: Luxmore Hut, then Iris Burn Hut, one"],
+  ])("reads %s", async (about, stay) => {
+    expect(await read(about, [...KEPLER, ["Brod Bay Campsite", 1, "campsite", [0, 0, 0, 0]]])).toContain(stay);
+  });
+
+  it.each(["Kepler: luxmore/iris burn, 2 nights", "Kepler, luxmore and iris burn: luxmore or iris burn", "Kepler: luxmore campsite", "Kepler: not luxmore"])("asks about %s", async (about) => {
+    const text = await read(about, kepler({ "Luxmore Hut": [2, 2, 2, 2], "Iris Burn Hut": [2, 2, 2, 2] }));
+    expect(text).toContain("Choices: Luxmore Hut, Iris Burn Hut");
+    expect(entries(text)).toEqual([]);
+  });
+
+  it("tells apart huts whose names start the same", async () => {
+    const whanganui: Place[] = [["Tīeke Kāinga Hut", 12, "Hut", [2]], ["Tīeke Campsite", 13, "campsite", [2]]];
+    expect(await read("whanganui journey, tieke kainga", whanganui)).toContain("Tīeke Kāinga Hut, each night");
+  });
+
+  // Whanganui Hut is on another walk.
+  it("does not take Whanganui Hut for the Whanganui Journey", async () => {
+    expect(await read("Waikaremoana: whanganui hut", [["Whanganui Hut", 1, "Hut", [2]]])).toContain("Lake Waikaremoana Track, Monday 8 February 2027: Whanganui Hut");
+  });
+
   it("does not take the walk's own name for a hut", async () => {
     const heaphy: Place[] = [["Heaphy Hut", 2, "Hut", [2]], ["Saxon Hut", 1, "Hut", [2]]];
     expect(await read("the Heaphy, saxon hut", heaphy)).not.toContain("Heaphy Hut");
     expect(await read("Heaphy Track, heaphy hut", heaphy)).toContain("Heaphy Hut, space for 2 people");
+    expect(await read("Heaphy huts: saxon", heaphy)).not.toContain("Heaphy Hut");
+    expect(await read("heaphy: saxon and heaphy huts", heaphy)).toContain("Saxon Hut, then Heaphy Hut");
   });
 
   // "Mackenzie Hut" missed, a two-hut trip would be watched as one.
@@ -148,10 +184,10 @@ describe("readGreatWalk", () => {
 
   // Past the cap, the next night along would read as new each day.
   it("returns every open night of three huts from a quick check", async () => {
-    const free = Array.from({ length: 152 }, () => 7);
+    const free = Array.from({ length: 184 }, () => 7);
     const text = await read("kepler: luxmore, iris burn or moturau hut", kepler({ "Luxmore Hut": free, "Iris Burn Hut": free, "Moturau Hut": free }));
     vi.mocked(scrapeUrl).mockResolvedValueOnce(page(text));
     const res = await quickCheckRoutes.request("/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: FORM, matchConditions: {} }) });
-    expect((await res.json()).candidates).toHaveLength(3 * 152 + 1);
+    expect((await res.json()).candidates).toHaveLength(3 * 184 + 1);
   });
 });

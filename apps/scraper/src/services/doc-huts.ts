@@ -16,11 +16,6 @@ const MONTHS_AHEAD = 5;
  * room says nothing as it fills.
  */
 const MOST_SPACE_TOLD_APART = 6;
-/**
- * Entries kept from one calendar. Past it, the next night along would read as
- * new each day. Room for each night of the window, on three huts of a walk.
- */
-export const MAX_DOC_ENTRIES = 500;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type Grid = z.infer<typeof gridSchema>;

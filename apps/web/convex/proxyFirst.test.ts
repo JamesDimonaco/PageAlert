@@ -141,6 +141,15 @@ test("a real block that the proxy gets past does move it onto the proxy", async 
   expect((await t.run((ctx) => ctx.db.get(id)))?.proxyPreferred).toBe(true);
 });
 
+// The proxy cannot post DOC's form, so the scraper asks direct whatever it is
+// told. Counted as a rescue, that moved the monitor to the 6-hour floor.
+test("a blocked Great Walk form is not retried through the proxy", async () => {
+  const t = setup();
+  const id = await insert(t, "https://bookings.doc.govt.nz/Web/Default.aspx#!greatwalk-result", { retryCount: 1, lastError: BLOCKED });
+  expect((await quickCheckBodies(t))[0]?.useProxy).toBeUndefined();
+  expect((await t.run((ctx) => ctx.db.get(id)))?.proxyPreferred).not.toBe(true);
+});
+
 test("a proxy-first site's first scheduled check goes through the proxy", async () => {
   const t = setup();
   await insert(t, COSTCO);
