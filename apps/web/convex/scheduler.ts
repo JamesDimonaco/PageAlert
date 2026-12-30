@@ -59,7 +59,7 @@ import {
   PROXY_REPROBE_EVERY,
   alertsAfterRead,
   wantsProductRead,
-  FIRST_PRODUCT_READ_DELAY_MS,
+  FIRST_CHECK_DELAY_MS,
   scanStuck,
 } from "./shared";
 
@@ -509,17 +509,19 @@ export const recordCheckResult = internalMutation({
       updates.freshReads = [];
     }
 
-    // A full read records no price or stock: only a quick check's product read
-    // does. With none yet, that read comes next, not a whole interval later.
+    // A full read records no seen entries, price or stock: only a quick check
+    // does. With none yet, that check comes next, not a whole interval later.
     // On a proxy-first site that is one proxy fetch earlier than the floor
-    // allows, once per product.
+    // allows, once per monitor.
     // First full read only: a page that never yields a reading would
     // otherwise book an early check after every full read, forever.
     const read = { ...monitor, schema: args.schema ?? monitor.schema };
     const alertOn = args.aiExtracted ? alertsAfterRead(read) : monitor.alertOn;
     updates.alertOn = alertOn;
-    if (args.aiExtracted && !monitor.lastAiExtractAt && monitor.lastSeen === undefined && wantsProductRead({ ...read, alertOn })) {
-      updates.nextCheckAt = now + FIRST_PRODUCT_READ_DELAY_MS;
+    const firstCheckDue =
+      monitor.candidateKeys === undefined || (monitor.lastSeen === undefined && wantsProductRead({ ...read, alertOn }));
+    if (args.aiExtracted && !monitor.lastAiExtractAt && firstCheckDue) {
+      updates.nextCheckAt = now + FIRST_CHECK_DELAY_MS;
     }
 
     if (args.contentFingerprint) {
@@ -1339,9 +1341,11 @@ async function runQuickCheck(
   // check happened and stop. No result row, no match notifications. Not
   // once a wrong-page hold has run out: the read after that ends it, and an
   // unchanged page would otherwise never get one. Not when this read has
-  // just confirmed a held price either: History has yet to record it.
+  // just confirmed a held price either: History has yet to record it. Nor
+  // before the seen set exists: left unset, the page's first change would
+  // only fill it, and whatever had just appeared would never alert.
   const holdRanOut = monitor.wrongPageSince !== undefined && Date.now() - monitor.wrongPageSince >= WRONG_PAGE_HOLD_MS;
-  if (contentHash && monitor.contentFingerprint && contentHash === monitor.contentFingerprint && !holdRanOut && !productChange) {
+  if (contentHash && contentHash === monitor.contentFingerprint && monitor.candidateKeys !== undefined && !holdRanOut && !productChange) {
     await ctx.runMutation(internal.scheduler.recordCheckResult, {
       monitorId: monitor._id,
       hasNewMatches: false,
@@ -1465,7 +1469,10 @@ async function runQuickCheck(
     });
 
   if (unseen.length === 0 && recheck.length === 0 && repriced.length === 0) {
-    const matchCount = passingCount(candidateKeys, alertedKeys, monitor.soldOutKeys);
+    // On the page the full read saw, its count stands: it also counted
+    // matches with no link, which are never candidates here.
+    const asRead = monitor.candidateKeys === undefined && contentHash !== undefined && contentHash === monitor.contentFingerprint;
+    const matchCount = asRead ? (monitor.matchCount ?? 0) : passingCount(candidateKeys, alertedKeys, monitor.soldOutKeys);
     await ctx.runMutation(internal.scheduler.recordCheckResult, {
       monitorId: monitor._id,
       hasNewMatches: false,

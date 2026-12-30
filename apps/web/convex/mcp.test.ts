@@ -1255,11 +1255,6 @@ test("a first scan of a product page with stock or price alerts brings its first
   });
   await t.mutation(api.mcp.saveScanResult, { apiKey: key, id, schema: { items: [{ title: "Sony WH-1000XM5" }] }, matches: [] });
   expect((await t.run((ctx) => ctx.db.get(id)))?.nextCheckAt).toBe(NOW + 60_000);
-
-  // A listing gets no product read, so it keeps its interval.
-  const listing = await t.mutation(api.mcp.createMonitor, { apiKey: key, ...MONITOR, checkInterval: "24h", alertOn: { backInStock: true } });
-  await t.mutation(api.mcp.saveScanResult, { apiKey: key, id: listing, schema: { items: [{ title: "a" }, { title: "b" }] }, matches: [] });
-  expect((await t.run((ctx) => ctx.db.get(listing)))?.nextCheckAt).toBeGreaterThan(NOW + 60_000);
 });
 
 // Prod, 19/11/2026: an agent could not move a GPU product to 6h checks for

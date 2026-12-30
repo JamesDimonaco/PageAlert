@@ -52,8 +52,20 @@ describe("readDocHut", () => {
   it("offers only nights DOC will sell", async () => {
     const text = await read([night("2027-01-01", 0), night("2027-01-03", 1), night("2027-05-03", 28, { IsAvailable: false, InSeason: false })]);
     expect(readPage(text, {}).candidates.map((c) => c.title)).toEqual(["Mueller Hut", "Mueller Hut, Sunday 3 January 2027: space for 1 person"]);
-    expect(text).toContain("Full nights: Friday 1 January 2027");
+    expect(text).toContain("Mueller Hut, January 2027: 1 night full (Friday 1)");
     expect(text).not.toContain("28 people");
+  });
+
+  // Someone waiting for February saw only April's free nights on their monitor.
+  it("lists the full nights a month at a time, for a page of what is being watched", async () => {
+    const text = await read([night("2027-01-30", 0), night("2027-01-31", 0), night("2027-02-09", 0), night("2027-04-05", 3)]);
+    expect(text).toContain("Mueller Hut, January 2027: 2 nights full (Saturday 30, Sunday 31)\n\nMueller Hut, February 2027: 1 night full (Tuesday 9)");
+    expect(text).not.toContain("April 2027: 0");
+  });
+
+  // Anything a routine check can pick up can send an alert, and a full month must not.
+  it("never offers a full month to a routine check", async () => {
+    expect(keys(await read([night("2027-02-09", 0)]))).toEqual(["bookings.doc.govt.nz/Web/Default.aspx"]);
   });
 
   it("makes a night that opens, or gains a bed, a new entry", async () => {
