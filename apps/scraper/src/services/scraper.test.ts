@@ -128,12 +128,14 @@ beforeAll(async () => {
     // calls, with a pause between two of them, after the menu has rendered.
     if (path === "/late-data") {
       res.end(html(`<p>${FILLER}</p><div id="grid"></div><script>(async () => {
-        await fetch("/slow"); await new Promise((r) => setTimeout(r, 1200)); await fetch("/slow");
+        await (await fetch("/slow")).text(); await new Promise((r) => setTimeout(r, 1200)); await (await fetch("/slow")).text();
         document.getElementById("grid").textContent = "3 January: 1 bunk free";
       })()</script>`));
       return;
     }
     if (path === "/slow") {
+      // Answers at once, and takes its time over the body
+      res.write(" ");
       setTimeout(() => res.end("ok"), 2500);
       return;
     }
@@ -434,12 +436,12 @@ describe("scrapeUrl waiting for a page's data", () => {
     expect((await timed("/beacons")).ms).toBeLessThan(6_000);
   });
 
-  // The callers give up at 90s, and slot and load waits already take 50s of that.
+  // The dashboard gives up on a first scan at 55s.
   it("stops waiting on a page that polls forever", async () => {
     const { text, ms } = await timed("/polls-forever");
     expect(text).toContain("Listing results");
-    expect(ms).toBeGreaterThan(18_000);
-    expect(ms).toBeLessThan(24_000);
+    expect(ms).toBeGreaterThan(13_000);
+    expect(ms).toBeLessThan(18_000);
   });
 });
 

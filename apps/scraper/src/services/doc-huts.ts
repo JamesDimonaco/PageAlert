@@ -1,4 +1,4 @@
-import type { ScrapeResponse } from "@prowl/shared";
+import { PAGE_NOT_FOUND, type ScrapeResponse } from "@prowl/shared";
 import { z } from "zod";
 
 /**
@@ -16,13 +16,16 @@ const MONTHS_AHEAD = 5;
  * room says nothing as it fills.
  */
 const MOST_SPACE_TOLD_APART = 6;
+/** Every night of the window, and the hut's own link. */
+export const MAX_DOC_ENTRIES = 200;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
+type Grid = z.infer<typeof gridSchema>;
 const gridSchema = z.object({
   Facility: z.object({
     Name: z.string(),
-    // Sold by the person. Lodges let by the room count something else.
-    EnableCheckOccupancy: z.literal(true),
+    /** Sold by the person. Lodges let by the room count something else. */
+    EnableCheckOccupancy: z.boolean(),
     Dates: z.record(
       z.string(),
       // Not TotalAvailableUnit: it counts bunks nobody is named on, and stays above zero when the hut is full.
@@ -64,13 +67,8 @@ function parseJson(text: string): unknown {
   }
 }
 
-function hutText(json: string, hash: string): string | null {
-  const grid = gridSchema.safeParse(parseJson(json));
-  if (!grid.success) return null;
-  const { Name: name, Dates } = grid.data.Facility;
+function hutText({ Name: name, Dates }: Grid["Facility"], hash: string): string {
   const nights = Object.values(Dates).sort((a, b) => a.Date.localeCompare(b.Date));
-  if (nights.length === 0) return null;
-
   const page = "https://bookings.doc.govt.nz/Web/Default.aspx";
   const open = nights.filter((n) => n.IsAvailable && n.TotalAvailable > 0);
   const full = nights.filter((n) => n.InSeason && !open.includes(n));
@@ -88,7 +86,13 @@ function hutText(json: string, hash: string): string | null {
   ].join("\n\n");
 }
 
-/** A hut's nights as page text, or null if the page should be read as usual. */
+/**
+ * A hut's nights as page text, or null if the page should be read as usual.
+ *
+ * Throws when DOC's data cannot be read, so the check fails and is retried.
+ * Reading the page instead would record its menu as the hut's nights, and the
+ * next good check would then alert on every open night as new.
+ */
 export async function readDocHut(
   url: string,
   scrape: (gridUrl: string) => Promise<ScrapeResponse>,
@@ -97,12 +101,14 @@ export async function readDocHut(
   const hut = hutHash(url);
   const gridUrl = docGridUrl(url, now);
   if (!hut || !gridUrl) return null;
-  const grid = await scrape(gridUrl);
-  if (grid.blocked) return { ...grid, url };
-  const text = hutText(grid.text, hut.hash);
-  if (text === null) {
-    console.warn(`[scraper] No hut calendar in DOC's answer for ${url}, reading the page instead`);
-    return null;
-  }
-  return { ...grid, url, text };
+  const unreadable = () => new Error("DOC's availability data could not be read.");
+  const scraped = await scrape(gridUrl).catch((error: unknown) => {
+    // Passed on, this would say the hut's own page had gone and stop the monitor for good
+    throw error instanceof Error && error.message.startsWith(PAGE_NOT_FOUND) ? unreadable() : error;
+  });
+  if (scraped.blocked) return { ...scraped, url };
+  const grid = gridSchema.safeParse(parseJson(scraped.text));
+  if (!grid.success || Object.keys(grid.data.Facility.Dates).length === 0) throw unreadable();
+  if (!grid.data.Facility.EnableCheckOccupancy) return null;
+  return { ...scraped, url, text: hutText(grid.data.Facility, hut.hash) };
 }

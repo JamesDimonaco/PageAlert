@@ -3,6 +3,7 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { entryPrices, findCosts, matchPageSegments, productExcerpt, segmentPage, stripLinkTargets } from "@prowl/shared";
 import { PAGE_NOT_FOUND, type MatchConditions } from "@prowl/shared";
+import { docGridUrl, MAX_DOC_ENTRIES } from "../services/doc-huts.js";
 import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/scraper.js";
 import { MAX_URL_LENGTH } from "../utils/url-validation.js";
 import { hashContent } from "../utils/content-hash.js";
@@ -77,13 +78,13 @@ export function slowLoadMessage(useProxy: boolean | undefined): string {
 export const SERVICE_FAULT_MESSAGE = "The checker had a fault of its own. Try again in a few minutes.";
 
 /** Everything a check reads from a page's text. Pure, so scripts/eval-reads.ts can score it offline. */
-export function readPage(text: string, matchConditions: MatchConditions, productTitle?: string) {
+export function readPage(text: string, matchConditions: MatchConditions, productTitle?: string, maxCandidates = MAX_CANDIDATES) {
   // Match per listing entry rather than against the whole page. The scan
   // this replaced asked only whether the keywords and a price in range
   // appeared somewhere, so two unrelated products could satisfy one
   // condition set between them.
   const candidates = matchPageSegments(text, matchConditions)
-    .slice(0, MAX_CANDIDATES)
+    .slice(0, maxCandidates)
     .map((segment) => {
       const price = segment.pricesInRange.length > 0 ? Math.min(...segment.pricesInRange) : null;
       return { title: segment.title || segment.url || "Item", url: segment.url, price, snippet: snippetOf(segment.text, price) };
@@ -141,7 +142,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       });
     }
 
-    const { candidates, entryPrices, product } = readPage(text, matchConditions, productTitle);
+    const { candidates, entryPrices, product } = readPage(text, matchConditions, productTitle, docGridUrl(url, new Date()) ? MAX_DOC_ENTRIES : undefined);
 
     return c.json({
       url,

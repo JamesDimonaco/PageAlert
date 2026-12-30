@@ -109,10 +109,10 @@ async function launchBrowser(): Promise<LaunchedBrowser> {
 /** No data call in this long means the page has what it came for. Its own scripts can pause between calls. */
 const DATA_QUIET_MS = 2_000;
 /**
- * Longest a loaded page is given to render, all waits together. A check can
- * also spend 20s on a browser slot and 30s loading, and its caller gives up at 90s.
+ * When the wait for data stops, counted from the page loading. The dashboard
+ * gives up on a scan at 55s, and a slow page can take 30s of that to load.
  */
-const MAX_RENDER_MS = 20_000;
+const MAX_DATA_WAIT_MS = 15_000;
 
 function isDataCall(request: Request, page: Page): boolean {
   // Calls made by embedded frames are ads and widgets, which are not read
@@ -141,7 +141,7 @@ function trackDataCalls(page: Page): (deadline: number) => Promise<void> {
     open.add(request);
     lastActivity = Date.now();
   });
-  page.on("response", (response) => settle(response.request()));
+  page.on("requestfinished", settle);
   page.on("requestfailed", settle);
 
   return async (deadline) => {
@@ -324,7 +324,7 @@ async function scrapePage(url: string, options?: ScrapeOptions): Promise<ScrapeR
           return { url, text: "", title: "", scrapedAt: new Date().toISOString(), blocked: true, blockReason: drop };
         }
 
-        const renderDeadline = Date.now() + MAX_RENDER_MS;
+        const dataDeadline = Date.now() + MAX_DATA_WAIT_MS;
 
         // Wait for the body to have meaningful content
         await page.waitForFunction(
@@ -341,7 +341,7 @@ async function scrapePage(url: string, options?: ScrapeOptions): Promise<ScrapeR
         // Let JS frameworks render — wait longer on retries to give anti-bot challenges time to resolve
         await page.waitForTimeout(retry >= 1 ? 5000 : 3000);
         // A booking calendar can be the last of a dozen calls, long after the menu has rendered
-        await dataCallsQuiet(renderDeadline);
+        await dataCallsQuiet(dataDeadline);
       }
 
       // Read as a page, a 404 is a quiet success with nothing on it.

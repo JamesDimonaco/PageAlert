@@ -1,7 +1,11 @@
-import { canonicalUrl, type ScrapeResponse } from "@prowl/shared";
+import { canonicalUrl, PAGE_NOT_FOUND, type ScrapeResponse } from "@prowl/shared";
 import { describe, expect, it, vi } from "vitest";
-import { readPage } from "../routes/quick-check.js";
-import { docGridUrl, readDocHut } from "./doc-huts.js";
+
+vi.mock("./scraper.js", () => ({ scrapeUrl: vi.fn(), ServiceFault: class extends Error {}, FALLBACK_PROVIDER_ERROR: "Fallback provider error" }));
+
+const { readPage, quickCheckRoutes } = await import("../routes/quick-check.js");
+const { scrapeUrl } = await import("./scraper.js");
+const { docGridUrl, readDocHut } = await import("./doc-huts.js");
 
 const HUT = "https://bookings.doc.govt.nz/Web/Default.aspx#!park/747/2487";
 /** 10:00 on 31 December in New Zealand, still the 30th in UTC. */
@@ -86,14 +90,36 @@ describe("readDocHut", () => {
     expect((await readDocHut(HUT, async () => page(grid([night("2027-01-03", 1)])), NOW))!.url).toBe(HUT);
   });
 
-  it("leaves the page to be read as usual when the answer is not a hut's calendar", async () => {
-    // A lodge let by the room: its counts mean something else.
+  it("leaves a lodge let by the room, and any other site, to be read as a page", async () => {
     const byRoom = grid([night("2027-01-03", 8)], { EnableCheckOccupancy: false });
-    for (const text of [byRoom, grid([]), "<html>Down for maintenance</html>", "{}"]) {
-      expect(await readDocHut(HUT, async () => page(text), NOW)).toBeNull();
-    }
+    expect(await readDocHut(HUT, async () => page(byRoom), NOW)).toBeNull();
     const scrape = vi.fn();
     expect(await readDocHut("https://shop.test/", scrape, NOW)).toBeNull();
     expect(scrape).not.toHaveBeenCalled();
+  });
+
+  // Reading the page instead would record its menu as the hut's nights, and
+  // the next good check would alert on every open night as new.
+  it("fails the check when DOC's data cannot be read", async () => {
+    for (const text of [grid([]), "<html>Down for maintenance</html>", "{}"]) {
+      await expect(readDocHut(HUT, async () => page(text), NOW)).rejects.toThrow("DOC's availability data");
+    }
+  });
+
+  // "Page not found" stops a monitor for good and tells its owner the page went away.
+  it("does not call the hut's page gone when only the data has moved", async () => {
+    const gone = async () => { throw new Error(`${PAGE_NOT_FOUND} (HTTP 404). The shop may have removed or moved it.`); };
+    await expect(readDocHut(HUT, gone, NOW)).rejects.toThrow("DOC's availability data");
+  });
+});
+
+describe("quick check of a hut", () => {
+  // Past the usual 100, the next night along would read as new each day.
+  it("returns every open night", async () => {
+    const nights = Array.from({ length: 150 }, (_, i) => night(new Date(Date.UTC(2027, 0, 1 + i)).toISOString().slice(0, 10), 7));
+    const text = await read(nights);
+    vi.mocked(scrapeUrl).mockResolvedValueOnce(page(text));
+    const res = await quickCheckRoutes.request("/", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ url: HUT, matchConditions: {} }) });
+    expect((await res.json()).candidates).toHaveLength(151);
   });
 });
