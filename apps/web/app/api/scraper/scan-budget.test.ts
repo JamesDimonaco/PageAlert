@@ -128,6 +128,13 @@ test("a first scan, the scrape then the extract of its text, costs one scan", as
   expect(await scansUsed()).toBe(1);
 });
 
+// A Great Walk's link does not say which walk.
+test("a scrape tells the scraper what the user is looking for", async () => {
+  await signIn();
+  await post(scrape, { url: PAGE.url, about: "Kepler, luxmore hut" });
+  expect(JSON.parse(String(scraper.mock.calls[0]![1].body))).toEqual({ url: PAGE.url, about: "Kepler, luxmore hut" });
+});
+
 // Without the text, the extract fetches the page again: a second scan's work.
 test("a scrape does not cover an extract that sends no text back", async () => {
   const { scansUsed } = await signIn();

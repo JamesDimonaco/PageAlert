@@ -39,13 +39,14 @@ export async function POST(request: Request) {
     );
   }
 
-  let body: { url: string; monitorId?: Id<"monitors"> };
+  /** `about` is the monitor's name and prompt, for a page that shows nothing until a form is filled in. */
+  let body: { url: string; about?: string; monitorId?: Id<"monitors"> };
   try {
     const parsed: unknown = await request.json();
     if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
       return NextResponse.json({ error: "Invalid JSON: expected an object" }, { status: 400 });
     }
-    body = parsed as { url: string; monitorId?: Id<"monitors"> };
+    body = parsed as typeof body;
   } catch {
     return NextResponse.json({ error: "Invalid JSON" }, { status: 400 });
   }
@@ -71,7 +72,7 @@ export async function POST(request: Request) {
     // A site another live monitor already needs the proxy for: the direct
     // attempt would only make the user wait for a block.
     if (body.monitorId && token) {
-      const proxied = await scrapeThroughProxy(scraperUrl, scraperKey, token, body.monitorId, true);
+      const proxied = await scrapeThroughProxy(scraperUrl, scraperKey, token, body.monitorId, true, body.about);
       if (proxied) {
         logger.info("scrape: known proxy host", { url: domain, duration_ms: Date.now() - startTime });
         after(() => logger.flush());
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
       }
     }
 
-    const res = await callScraper(scraperUrl, scraperKey, { url: body.url });
+    const res = await callScraper(scraperUrl, scraperKey, { url: body.url, about: body.about });
 
     const text = await res.text();
     let data: unknown;
@@ -101,7 +102,7 @@ export async function POST(request: Request) {
     }
 
     if ((data as { blocked?: boolean }).blocked && body.monitorId && token) {
-      const proxied = await scrapeThroughProxy(scraperUrl, scraperKey, token, body.monitorId, false);
+      const proxied = await scrapeThroughProxy(scraperUrl, scraperKey, token, body.monitorId, false, body.about);
       logger.info("scrape: blocked, proxy retry", { url: domain, ok: proxied !== null, duration_ms: Date.now() - startTime });
       after(() => logger.flush());
       return NextResponse.json(proxied ?? data);
@@ -122,7 +123,7 @@ export async function POST(request: Request) {
   }
 }
 
-function callScraper(scraperUrl: string, scraperKey: string, payload: { url: string; useProxy?: boolean }) {
+function callScraper(scraperUrl: string, scraperKey: string, payload: { url: string; about?: string; useProxy?: boolean }) {
   // The proxied call spends up to 45s at Scrapfly before rendering starts.
   // 55s direct plus 60s proxied stays inside maxDuration.
   return fetch(`${scraperUrl}/api/scrape`, {
@@ -148,12 +149,13 @@ async function scrapeThroughProxy(
   scraperKey: string,
   token: string,
   monitorId: Id<"monitors">,
-  knownHost: boolean
+  knownHost: boolean,
+  about?: string
 ): Promise<Record<string, unknown> | null> {
   try {
     const url = await fetchMutation(api.monitors.claimFirstScanProxy, { id: monitorId, knownHost }, { token });
     if (!url) return null;
-    const res = await callScraper(scraperUrl, scraperKey, { url, useProxy: true });
+    const res = await callScraper(scraperUrl, scraperKey, { url, about, useProxy: true });
     if (!res.ok) return null;
     const data = (await res.json()) as Record<string, unknown>;
     // Only a scraper predating useProxy answers blocked here: it ran a second

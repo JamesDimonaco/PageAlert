@@ -2,12 +2,13 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { scrapeUrl } from "../services/scraper.js";
-import { MAX_URL_LENGTH } from "../utils/url-validation.js";
+import { MAX_ABOUT_LENGTH, MAX_URL_LENGTH } from "../utils/url-validation.js";
 import { PAGE_NOT_FOUND } from "@prowl/shared";
 import { isTimeoutError, slowLoadMessage } from "./quick-check.js";
 
 const scrapeSchema = z.object({
   url: z.string().url().max(MAX_URL_LENGTH),
+  about: z.string().max(MAX_ABOUT_LENGTH).optional(),
   timeout: z.number().int().min(1000).max(60000).optional(),
   waitFor: z.string().max(200).optional(),
   useProxy: z.boolean().optional(),
@@ -16,10 +17,10 @@ const scrapeSchema = z.object({
 export const scrapeRoutes = new Hono();
 
 scrapeRoutes.post("/", zValidator("json", scrapeSchema), async (c) => {
-  const { url, timeout, waitFor, useProxy } = c.req.valid("json");
+  const { url, about, timeout, waitFor, useProxy } = c.req.valid("json");
 
   try {
-    const result = await scrapeUrl(url, { timeout, waitFor, useProxy });
+    const result = await scrapeUrl(url, { about, timeout, waitFor, useProxy });
     return c.json(result);
   } catch (error) {
     // Only expose safe error messages; do not leak internal details

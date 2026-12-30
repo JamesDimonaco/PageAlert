@@ -1298,6 +1298,7 @@ async function runQuickCheck(
     },
     body: JSON.stringify({
       url: monitor.url,
+      about: `${monitor.name} ${monitor.prompt}`,
       matchConditions,
       ...(retryAttempt > 0 ? { retryAttempt } : {}),
       ...(useProxy ? { useProxy: true } : {}),
@@ -1723,6 +1724,7 @@ async function runFullExtract(
       },
       body: JSON.stringify({
         url: monitor.url,
+        about: `${monitor.name} ${monitor.prompt}`,
         matchConditions: monitor.schema?.matchConditions ?? {},
         ...(retryAttempt > 0 ? { retryAttempt } : {}),
         ...(useProxy ? { useProxy: true } : {}),
@@ -1760,6 +1762,7 @@ async function runFullExtract(
     },
     body: JSON.stringify({
       url: monitor.url,
+      about: `${monitor.name} ${monitor.prompt}`,
       prompt: monitor.prompt,
       userId: monitor.userId,
       ...(retryAttempt > 0 ? { retryAttempt } : {}),

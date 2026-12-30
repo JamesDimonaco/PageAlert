@@ -6,13 +6,15 @@ import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/sc
 import { SERVICE_FAULT_MESSAGE } from "./quick-check.js";
 import { extractWithAI, scoreCandidates } from "../services/extractor.js";
 import { judgeMatches } from "../services/judge-matches.js";
-import { MAX_URL_LENGTH } from "../utils/url-validation.js";
+import { MAX_ABOUT_LENGTH, MAX_URL_LENGTH } from "../utils/url-validation.js";
 import { hashContent } from "../utils/content-hash.js";
 
 const extractSchema = z.object({
   url: z.string().url().max(MAX_URL_LENGTH),
   prompt: z.string().min(1).max(2000),
   name: z.string().max(200).optional(),
+  // For the fetch only. A scheduled read sends no name, and `name` would change what the AI is told.
+  about: z.string().max(MAX_ABOUT_LENGTH).optional(),
   // Attributes the AI call in PostHog to this user instead of a throwaway person
   // Analytics attribution only, so a bad value is dropped rather than failing the scan.
   userId: z.string().max(200).optional().catch(undefined),
@@ -29,7 +31,7 @@ const extractSchema = z.object({
 export const extractRoutes = new Hono();
 
 extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
-  const { url, prompt, name, timeout, retryAttempt, skipBlockCheck, useProxy, scrapedText, userId } = c.req.valid("json");
+  const { url, prompt, name, about = `${name ?? ""} ${prompt}`.trim(), timeout, retryAttempt, skipBlockCheck, useProxy, scrapedText, userId } = c.req.valid("json");
 
   try {
     let text: string;
@@ -40,7 +42,7 @@ extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
       text = scrapedText;
       scrapedAt = new Date().toISOString();
     } else {
-      const scraped = await scrapeUrl(url, { timeout, retryAttempt, useProxy });
+      const scraped = await scrapeUrl(url, { about, timeout, retryAttempt, useProxy });
 
       // Don't waste AI credits on anti-bot challenge pages — unless caller
       // explicitly skips (e.g., forced retry where we want the AI to try anyway).

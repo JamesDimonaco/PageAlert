@@ -41,6 +41,19 @@ describe("extract route", () => {
     expect(body.schema.items.map((i) => i.inStock)).toEqual([false, true]);
   });
 
+  // A walk is often named only in the monitor's name.
+  it("hands the scraper the name and the prompt, or the words it was sent", async () => {
+    const send = (extra: object) => extractRoutes.request("/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: "https://shop.test/form", prompt: "luxmore hut", ...extra }),
+    });
+    await send({ name: "Kepler" });
+    expect(scrapeUrl).toHaveBeenLastCalledWith("https://shop.test/form", expect.objectContaining({ about: "Kepler luxmore hut" }));
+    await send({ about: "Heaphy luxmore hut" });
+    expect(scrapeUrl).toHaveBeenLastCalledWith("https://shop.test/form", expect.objectContaining({ about: "Heaphy luxmore hut" }));
+  });
+
   // The scheduler shows this message as the monitor's error. "Extraction
   // failed" would hide that the listing was removed.
   it("passes a gone page's message through as a 404", async () => {

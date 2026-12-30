@@ -1,6 +1,7 @@
 import { chromium, type Browser, type Page, type Request } from "playwright";
 import { PAGE_NOT_FOUND, type ScrapeResponse } from "@prowl/shared";
 import { readDocHut } from "./doc-huts.js";
+import { readGreatWalk } from "./doc-walks.js";
 import { resolvesToPrivate, validateUrlForScraping } from "../utils/url-validation.js";
 
 type LaunchedBrowser = { instance: Browser; userAgent: string };
@@ -226,13 +227,20 @@ function withBaseHref(html: string, url: string): string {
   return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => `${m}${base}`) : `${base}${html}`;
 }
 
-type ScrapeOptions = { timeout?: number; waitFor?: string; retryAttempt?: number; useProxy?: boolean; proxyTimeout?: number };
+/** `about` is the monitor's name and prompt, for a page that shows nothing until a form is filled in. */
+type ScrapeOptions = { about?: string; timeout?: number; waitFor?: string; retryAttempt?: number; useProxy?: boolean; proxyTimeout?: number };
 
 export async function scrapeUrl(url: string, options?: ScrapeOptions): Promise<ScrapeResponse> {
-  return (await readDocHut(url, (gridUrl) => scrapePage(gridUrl, options))) ?? scrapePage(url, options);
+  return (
+    (await readDocHut(url, (gridUrl) => scrapePage(gridUrl, options)))
+    // Not through the proxy, which cannot post
+    ?? (options?.about === undefined ? null : await readGreatWalk(url, options.about, (gridUrl, post) => scrapePage(gridUrl, { ...options, useProxy: false }, post)))
+    ?? scrapePage(url, options)
+  );
 }
 
-async function scrapePage(url: string, options?: ScrapeOptions): Promise<ScrapeResponse> {
+/** With `post`, the address is asked for with that JSON as its body. */
+async function scrapePage(url: string, options?: ScrapeOptions, post?: object): Promise<ScrapeResponse> {
   // SSRF protection: validate URL before making any request
   await validateUrlForScraping(url);
 
@@ -305,6 +313,13 @@ async function scrapePage(url: string, options?: ScrapeOptions): Promise<ScrapeR
         }
       } catch {
         return route.abort();
+      }
+      if (post && route.request().isNavigationRequest()) {
+        return route.continue({
+          method: "POST",
+          postData: JSON.stringify(post),
+          headers: { ...route.request().headers(), "content-type": "application/json" },
+        });
       }
       return route.continue();
     });

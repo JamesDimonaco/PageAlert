@@ -5,6 +5,8 @@ import { URL } from "node:url";
  * Maximum allowed URL length to prevent abuse.
  */
 export const MAX_URL_LENGTH = 2048;
+/** A monitor's name and prompt together. The web app allows 200 and 2,000. */
+export const MAX_ABOUT_LENGTH = 2300;
 
 /**
  * Allowed protocols for scraping. Only http(s) is permitted.

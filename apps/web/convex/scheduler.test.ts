@@ -1012,6 +1012,12 @@ test("a drift refresh hands the quick check's text to the AI read instead of fet
   expect(calls[1]?.body.scrapedText).toBe("Kingston FURY 16GB £199");
 });
 
+// A Great Walk's link does not say which walk, and its name is often the only place that does.
+test("both calls carry the monitor's name and prompt", async () => {
+  const calls = await checkCalls();
+  expect(calls.map((c) => c.body.about)).toEqual(["RAM 16GB RAM", "RAM 16GB RAM"]);
+});
+
 // The scraper and Convex deploy in no fixed order. A scraper that sends no
 // text back must still get a full read, which then fetches the page itself.
 test("a drift refresh against a scraper that sends no text still runs the AI read", async () => {

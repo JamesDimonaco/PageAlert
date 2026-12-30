@@ -1,11 +1,11 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { entryPrices, findCosts, matchPageSegments, productExcerpt, segmentPage, stripLinkTargets } from "@prowl/shared";
+import { entryPrices, findCosts, isDocBooking, matchPageSegments, productExcerpt, segmentPage, stripLinkTargets } from "@prowl/shared";
 import { PAGE_NOT_FOUND, type MatchConditions } from "@prowl/shared";
-import { docGridUrl, MAX_DOC_ENTRIES } from "../services/doc-huts.js";
+import { MAX_DOC_ENTRIES } from "../services/doc-huts.js";
 import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/scraper.js";
-import { MAX_URL_LENGTH } from "../utils/url-validation.js";
+import { MAX_ABOUT_LENGTH, MAX_URL_LENGTH } from "../utils/url-validation.js";
 import { hashContent } from "../utils/content-hash.js";
 
 const MAX_KEYWORD_LENGTH = 200;
@@ -49,6 +49,7 @@ const quickCheckSchema = z.object({
   timeout: z.number().int().min(1000).max(60000).optional(),
   retryAttempt: z.number().int().min(0).max(10).optional(),
   useProxy: z.boolean().optional(),
+  about: z.string().max(MAX_ABOUT_LENGTH).optional(),
   // Set for a single-product monitor that wants stock alerts. See productExcerpt.
   productTitle: z.string().max(500).optional(),
   // Set when the caller will hand the text straight to /api/extract, so the page is fetched once.
@@ -107,10 +108,10 @@ function snippetOf(text: string, price: number | null): string {
 export const quickCheckRoutes = new Hono();
 
 quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
-  const { url, matchConditions, timeout, retryAttempt, useProxy, productTitle, includeText } = c.req.valid("json");
+  const { url, matchConditions, timeout, retryAttempt, useProxy, productTitle, includeText, about } = c.req.valid("json");
 
   try {
-    const scraped = await scrapeUrl(url, { timeout, retryAttempt, useProxy, proxyTimeout: PROXY_WAIT_MS });
+    const scraped = await scrapeUrl(url, { about, timeout, retryAttempt, useProxy, proxyTimeout: PROXY_WAIT_MS });
 
     const text = scraped.text;
 
@@ -142,7 +143,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       });
     }
 
-    const { candidates, entryPrices, product } = readPage(text, matchConditions, productTitle, docGridUrl(url, new Date()) ? MAX_DOC_ENTRIES : undefined);
+    const { candidates, entryPrices, product } = readPage(text, matchConditions, productTitle, isDocBooking(url) ? MAX_DOC_ENTRIES : undefined);
 
     return c.json({
       url,

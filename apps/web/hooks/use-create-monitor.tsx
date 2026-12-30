@@ -141,7 +141,7 @@ export function CreateMonitorProvider({ children }: { children: ReactNode }) {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           // The id lets the route retry through the proxy if the site blocks us.
-          body: JSON.stringify({ url: data.url, monitorId }),
+          body: JSON.stringify({ url: data.url, about: `${data.name} ${data.prompt}`, monitorId }),
           signal: controller.signal,
         });
 

@@ -5,7 +5,7 @@ vi.mock("./scraper.js", () => ({ scrapeUrl: vi.fn(), ServiceFault: class extends
 
 const { readPage, quickCheckRoutes } = await import("../routes/quick-check.js");
 const { scrapeUrl } = await import("./scraper.js");
-const { docGridUrl, readDocHut } = await import("./doc-huts.js");
+const { docWindow, readDocHut } = await import("./doc-huts.js");
 
 const HUT = "https://bookings.doc.govt.nz/Web/Default.aspx#!park/747/2487";
 /** 10:00 on 31 December in New Zealand, still the 30th in UTC. */
@@ -29,26 +29,29 @@ const read = async (nights: Night[]) => (await readDocHut(HUT, async () => page(
 /** What a routine check compares with the last check's, to find new entries. */
 const keys = (text: string) => readPage(text, { mustInclude: ["Mueller Hut"] }).candidates.map((c) => canonicalUrl(c.url!));
 
-describe("docGridUrl", () => {
+describe("docWindow", () => {
   // Her prompt asked for March; the page's own calendar stops at three weeks.
-  it("asks from today in New Zealand to the end of the fifth month on", () => {
-    expect(docGridUrl(HUT, NOW)).toMatch(/\/occupancygrid\/2487\/startdate\/2026-12-31\/nights\/152\/0$/);
+  it("runs from today in New Zealand to the end of the fifth month on", () => {
+    expect(docWindow(NOW)).toEqual({ today: "2026-12-31", nights: 152 });
   });
 
   // An end that moved daily would show a new free night every day, and alert on it.
   it("ends on the same night all month", () => {
-    expect(docGridUrl(HUT, new Date("2027-01-01T00:00:00Z"))).toContain("/startdate/2027-01-01/nights/181/");
-    expect(docGridUrl(HUT, new Date("2027-01-11T00:00:00Z"))).toContain("/startdate/2027-01-11/nights/171/");
-  });
-
-  it("leaves every other page alone", () => {
-    for (const url of ["https://bookings.doc.govt.nz/Web/Default.aspx", "https://bookings.doc.govt.nz/Web/Default.aspx#!park/928", "https://evil.test/#!park/747/2487", "not a url"]) {
-      expect(docGridUrl(url, NOW)).toBeNull();
-    }
+    expect(docWindow(new Date("2027-01-01T00:00:00Z"))).toEqual({ today: "2027-01-01", nights: 181 });
+    expect(docWindow(new Date("2027-01-11T00:00:00Z"))).toEqual({ today: "2027-01-11", nights: 171 });
   });
 });
 
 describe("readDocHut", () => {
+  it("asks DOC for the hut in the link, and leaves every other page alone", async () => {
+    const scrape = vi.fn(async () => page(grid([night("2027-01-01", 1)])));
+    await readDocHut(HUT, scrape, NOW);
+    expect(scrape).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/\/occupancygrid\/2487\/startdate\/2026-12-31\/nights\/152\/0$/));
+    for (const url of ["https://bookings.doc.govt.nz/Web/Default.aspx", "https://bookings.doc.govt.nz/Web/Default.aspx#!park/928", "https://evil.test/#!park/747/2487", "not a url"]) {
+      expect(await readDocHut(url, scrape, NOW)).toBeNull();
+    }
+  });
+
   it("offers only nights DOC will sell", async () => {
     const text = await read([night("2027-01-01", 0), night("2027-01-03", 1), night("2027-05-03", 28, { IsAvailable: false, InSeason: false })]);
     expect(readPage(text, {}).candidates.map((c) => c.title)).toEqual(["Mueller Hut", "Mueller Hut, Sunday 3 January 2027: space for 1 person"]);
@@ -102,9 +105,16 @@ describe("readDocHut", () => {
     expect((await readDocHut(HUT, async () => page(grid([night("2027-01-03", 1)])), NOW))!.url).toBe(HUT);
   });
 
-  it("leaves a lodge let by the room, and any other site, to be read as a page", async () => {
-    const byRoom = grid([night("2027-01-03", 8)], { EnableCheckOccupancy: false });
-    expect(await readDocHut(HUT, async () => page(byRoom), NOW)).toBeNull();
+  // A campsite read as a page showed three full weeks, so a user was told
+  // there was nothing while most nights in March were free.
+  it("counts sites, not people, where DOC lets by the site", async () => {
+    const bySite = grid([night("2027-03-09", 15), night("2027-03-10", 0)], { Name: "White Horse Hill Campsite", EnableCheckOccupancy: false });
+    const { text } = (await readDocHut(HUT, async () => page(bySite), NOW))!;
+    expect(readPage(text, {}).candidates.map((c) => c.title)).toEqual(["White Horse Hill Campsite", "White Horse Hill Campsite, Tuesday 9 March 2027: 15 free"]);
+    expect(text).toContain("sites or rooms, not people");
+  });
+
+  it("leaves any other site to be read as a page", async () => {
     const scrape = vi.fn();
     expect(await readDocHut("https://shop.test/", scrape, NOW)).toBeNull();
     expect(scrape).not.toHaveBeenCalled();
