@@ -1,5 +1,6 @@
 import { chromium, type Browser, type Page, type Request } from "playwright";
 import { PAGE_NOT_FOUND, type ScrapeResponse } from "@prowl/shared";
+import { readDocHut } from "./doc-huts.js";
 import { resolvesToPrivate, validateUrlForScraping } from "../utils/url-validation.js";
 
 type LaunchedBrowser = { instance: Browser; userAgent: string };
@@ -225,10 +226,13 @@ function withBaseHref(html: string, url: string): string {
   return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => `${m}${base}`) : `${base}${html}`;
 }
 
-export async function scrapeUrl(
-  url: string,
-  options?: { timeout?: number; waitFor?: string; retryAttempt?: number; useProxy?: boolean; proxyTimeout?: number }
-): Promise<ScrapeResponse> {
+type ScrapeOptions = { timeout?: number; waitFor?: string; retryAttempt?: number; useProxy?: boolean; proxyTimeout?: number };
+
+export async function scrapeUrl(url: string, options?: ScrapeOptions): Promise<ScrapeResponse> {
+  return (await readDocHut(url, (gridUrl) => scrapePage(gridUrl, options))) ?? scrapePage(url, options);
+}
+
+async function scrapePage(url: string, options?: ScrapeOptions): Promise<ScrapeResponse> {
   // SSRF protection: validate URL before making any request
   await validateUrlForScraping(url);
 
