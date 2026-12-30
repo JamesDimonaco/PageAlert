@@ -2,7 +2,7 @@ import AnthropicOriginal from "@anthropic-ai/sdk";
 import { PostHog } from "posthog-node";
 import { Anthropic as PostHogAnthropic } from "@posthog/ai";
 import type { ExtractionSchema, ExtractedItem } from "@prowl/shared";
-import { applyMatchConditions, toMinorUnits } from "@prowl/shared";
+import { applyMatchConditions, isDocBooking, toMinorUnits } from "@prowl/shared";
 import { EXTRACTOR_MODEL, SCORER_MODEL, modelSettings, type ClaudeModel } from "./model-settings.js";
 
 // PostHog LLM observability — tracks token usage, cost, latency per generation
@@ -98,7 +98,8 @@ Rules for insights:
 Rules for extraction:
 - IMPORTANT: Extract ALL product/listing items on the page, not just ones that match the user's criteria. Include up to 50 items.
 - The user needs to see all items so they can adjust their filters. Extract every product, listing, or result card visible.
-- The one exception is dates. When the user names dates, days or months and each entry is for a date (a night, session, appointment, departure), list only the entries inside the dates they named, sold-out ones included. They are waiting for those dates, not choosing from others. Days they only prefer do not narrow this. Later checks read the whole page again, so matchConditions must still rule out the dates you left off, for example with each other month on the page in mustExclude.
+- The one exception is dates. When the user names dates, days or months and each entry is for a date (a night, session, appointment, departure), list only the entries inside the dates they named, sold-out ones included. They are waiting for those dates, not choosing from others. Days they only prefer do not narrow this. If no entry is inside those dates, list the page's entries as usual.
+- Later checks read the whole page again, so matchConditions must still rule out the dates you left off. Put them in mustExclude as the page prints them and with their year, such as "May 2027". Never a bare month, which would also hit "may be limited". Leave out any month that an entry they want could also mention, such as a trip that ends in it.
 - Do NOT extract page chrome like navigation links, breadcrumbs, filter buttons, ads, or pagination controls — only actual product/listing entries.
 - ALWAYS include a "url" field for each item. Links appear as [text](url). If no link exists, use null.
 - Keep item data concise: title, price, url, currency, inStock, and 1-2 other relevant fields
@@ -175,9 +176,8 @@ export async function extractWithAI(
     raw = parsed as Record<string, unknown>;
   } catch (e) {
     if ((e as Error).message.includes("AI returned invalid JSON")) throw e;
-    // The response was likely truncated by max_tokens - try to repair it
-    console.warn("[extractor] JSON parse failed, attempting truncation repair...");
-    const repaired = repairTruncatedJson(jsonString);
+    console.warn("[extractor] JSON parse failed, attempting repair...");
+    const repaired = repairJson(jsonString);
     if (repaired) {
       try {
         const parsed: unknown = JSON.parse(repaired);
@@ -195,7 +195,7 @@ export async function extractWithAI(
         throw new Error("AI returned invalid JSON");
       }
     } else {
-      console.error("[extractor] Could not repair truncated JSON");
+      console.error("[extractor] Could not repair JSON");
       if (process.env.DEBUG === "true") {
         console.error("[extractor] First 500 chars:", jsonString.slice(0, 500));
         console.error("[extractor] Last 200 chars:", jsonString.slice(-200));
@@ -231,7 +231,10 @@ export async function extractWithAI(
       priceMin: getNumber(raw.matchConditions, "priceMin"),
       mustInclude: getStringArray(raw.matchConditions, "mustInclude"),
       mustExclude: getStringArray(raw.matchConditions, "mustExclude"),
-      ...((raw.matchConditions as Record<string, unknown> | undefined)?.inStockOnly === true ? { inStockOnly: true } : {}),
+      // Nobody watches a hut for its full nights, whether or not they said so.
+      ...((raw.matchConditions as Record<string, unknown> | undefined)?.inStockOnly === true || (baseUrl && isDocBooking(baseUrl))
+        ? { inStockOnly: true }
+        : {}),
     },
     insights,
   };
@@ -249,10 +252,19 @@ export async function extractWithAI(
 }
 
 /**
- * Attempt to repair JSON that was truncated mid-output (e.g. by max_tokens).
- * Finds the last valid item boundary and closes all open brackets.
+ * Attempt to repair JSON with one closing brace too many, or that was
+ * truncated mid-output. For the second, finds the last valid item boundary
+ * and closes all open brackets, which loses whatever came after it.
  */
-function repairTruncatedJson(json: string): string | null {
+function repairJson(json: string): string | null {
+  const oneLess = json.trimEnd().slice(0, -1);
+  try {
+    JSON.parse(oneLess);
+    return oneLess;
+  } catch {
+    // Not that, so treat it as truncated
+  }
+
   // Find the last complete object in an array (ends with })
   // Then close any open arrays and objects
   const lastCompleteObject = json.lastIndexOf("},");

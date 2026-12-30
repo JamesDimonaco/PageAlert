@@ -1469,7 +1469,10 @@ async function runQuickCheck(
     });
 
   if (unseen.length === 0 && recheck.length === 0 && repriced.length === 0) {
-    const matchCount = passingCount(candidateKeys, alertedKeys, monitor.soldOutKeys);
+    // On the page the full read saw, its count stands: it also counted
+    // matches with no link, which are never candidates here.
+    const asRead = monitor.candidateKeys === undefined && contentHash !== undefined && contentHash === monitor.contentFingerprint;
+    const matchCount = asRead ? (monitor.matchCount ?? 0) : passingCount(candidateKeys, alertedKeys, monitor.soldOutKeys);
     await ctx.runMutation(internal.scheduler.recordCheckResult, {
       monitorId: monitor._id,
       hasNewMatches: false,

@@ -239,8 +239,6 @@ describe("productItem", () => {
     expect(productItem({ items: [noctua, { ...noctua, title: "dup" }] }, page)).toBeNull();
   });
 
-  // Prod, 14/11/2026: two PriceSpy pages with one layout read as 1 item and
-  // as 4. Its items are shops' offers, so the count says nothing about the page.
   // Watching one month of a hut reads as one item. Taken for a product, it got
   // "Find other stores" and a stock alert that other months' free nights set off.
   test("is null on a DOC hut's calendar, whose items are nights", () => {
@@ -248,6 +246,8 @@ describe("productItem", () => {
     expect(productItem(schema, "https://bookings.doc.govt.nz/Web/Default.aspx#!park/747/2487")).toBeNull();
   });
 
+  // Prod, 14/11/2026: two PriceSpy pages with one layout read as 1 item and
+  // as 4. Its items are shops' offers, so the count says nothing about the page.
   test("is null on a price comparison page, however many items it reads as", () => {
     const pricespy = "https://pricespy.co.nz/product.php?p=7327471";
     expect(productItem({ items: [{ title: "AMD Ryzen 5 7600", price: 46198, url: null }] }, pricespy)).toBeNull();
@@ -350,10 +350,12 @@ describe("a page that has never been read", () => {
     expect(convertibleToProduct(blocked)).toBe(true);
   });
 
-  test("is not offered before the first scan has failed, or for an article, a comparison site or a listing", () => {
+  test("is not offered before the first scan has failed, or for an article, a comparison site, a hut or a listing", () => {
     expect(convertibleToProduct({ url: blocked.url })).toBe(false);
     expect(convertibleToProduct({ ...blocked, url: "https://shop.test/blog/best-gpus" })).toBe(false);
     expect(convertibleToProduct({ ...blocked, url: "https://www.idealo.co.uk/compare/1/gpu.html" })).toBe(false);
+    // As a product's listing a hut would never alert on a night that opens.
+    expect(convertibleToProduct({ ...blocked, url: "https://bookings.doc.govt.nz/Web/Default.aspx#!park/747/2487" })).toBe(false);
     expect(convertibleToProduct({ ...blocked, groupId: "g1" })).toBe(false);
   });
 

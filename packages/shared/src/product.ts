@@ -114,7 +114,7 @@ export function convertibleToProduct(monitor: {
   isAnonymous?: boolean;
 }): boolean {
   if (monitor.groupId !== undefined || monitor.isAnonymous === true || isArticlePage(monitor.url)) return false;
-  if (neverRead(monitor)) return !isComparisonSite(monitor.url);
+  if (neverRead(monitor)) return !isComparisonSite(monitor.url) && !isDocBooking(monitor.url);
   return productItem(monitor.schema, monitor.url) !== null;
 }
 

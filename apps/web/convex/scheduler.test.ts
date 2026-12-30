@@ -620,7 +620,7 @@ test("a new monitor alerts on the first new entry, even if the page sat unchange
   const id = await t.run((ctx) =>
     ctx.db.insert("monitors", {
       userId: "user_1", name: "Hut", url: "https://huts.test/", prompt: "any night", status: "active", checkInterval: "1h",
-      schema: { items: [], matchConditions: {} }, matchCount: 0, checkCount: 1, contentFingerprint: "as scanned",
+      schema: { items: [], matchConditions: {} }, matchCount: 1, passedKeys: ["an entry with no link"], checkCount: 1, contentFingerprint: "as scanned",
       lastAiExtractAt: Date.now(), createdAt: Date.now(), updatedAt: Date.now(),
     })
   );
@@ -631,8 +631,11 @@ test("a new monitor alerts on the first new entry, even if the page sat unchange
   };
 
   // What the scan already showed is learned in silence.
-  expect((await check()).lastMatchAt).toBeUndefined();
+  const learned = await check();
+  expect(learned.lastMatchAt).toBeUndefined();
   expect(judged).toEqual([]);
+  // The page is as scanned, so its match is still there. The badge fell to 0.
+  expect(learned.matchCount).toBe(1);
 
   page = { contentHash: "changed", candidates: [night("2027-04-05"), night("2027-02-09")] };
   expect((await check()).lastMatchAt).toBeDefined();
