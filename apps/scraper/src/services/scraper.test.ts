@@ -124,6 +124,36 @@ beforeAll(async () => {
         + `<div style="display:flex"><span>$1,999</span><span>.50</span></div><p>4<b>K</b> <i>TV</i></p>`));
       return;
     }
+    // A booking page: the calendar arrives from the last of a chain of slow
+    // calls, with a pause between two of them, after the menu has rendered.
+    if (path === "/late-data") {
+      res.end(html(`<p>${FILLER}</p><div id="grid"></div><script>(async () => {
+        await (await fetch("/slow")).text(); await new Promise((r) => setTimeout(r, 1200)); await (await fetch("/slow")).text();
+        document.getElementById("grid").textContent = "3 January: 1 bunk free";
+      })()</script>`));
+      return;
+    }
+    if (path === "/slow") {
+      // Answers at once, and takes its time over the body
+      res.write(" ");
+      setTimeout(() => res.end("ok"), 2500);
+      return;
+    }
+    // DoubleClick's beacon, which is never answered, and a replay tool's, sent every second
+    if (path === "/beacons") {
+      res.end(html(`<p>${FILLER}</p><script>fetch("/never", { method: "POST" });
+        setInterval(() => fetch("/ping", { method: "POST", body: "clicks" }), 1000)</script>`));
+      return;
+    }
+    if (path === "/never") return;
+    if (path === "/polls-forever") {
+      res.end(html(`<p>${FILLER}</p><script>setInterval(() => fetch("/ping"), 500)</script>`));
+      return;
+    }
+    if (path === "/ping") {
+      res.end("ok");
+      return;
+    }
     if (path === "/hit") {
       internalHits++;
       res.end("ok");
@@ -385,6 +415,33 @@ describe("scrapeUrl browser launch", () => {
       vi.unstubAllGlobals();
       vi.unstubAllEnvs();
     }
+  });
+});
+
+describe("scrapeUrl waiting for a page's data", () => {
+  async function timed(path: string) {
+    const start = Date.now();
+    const result = await scrapeUrl(`${base}${path}`);
+    return { text: result.text, ms: Date.now() - start };
+  }
+
+  // DOC's hut calendar came in after the read, so a monitor saw only the menu
+  // and could never alert on a free bunk.
+  it("reads data that arrives after the first render", async () => {
+    expect((await timed("/late-data")).text).toContain("3 January: 1 bunk free");
+  });
+
+  // Every shop page carries these. Waiting on one would hold a browser slot for the full cap.
+  it("does not wait on ad and analytics beacons", async () => {
+    expect((await timed("/beacons")).ms).toBeLessThan(6_000);
+  });
+
+  // The dashboard gives up on a first scan at 55s.
+  it("stops waiting on a page that polls forever", async () => {
+    const { text, ms } = await timed("/polls-forever");
+    expect(text).toContain("Listing results");
+    expect(ms).toBeGreaterThan(13_000);
+    expect(ms).toBeLessThan(18_000);
   });
 });
 

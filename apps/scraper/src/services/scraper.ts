@@ -1,5 +1,6 @@
-import { chromium, type Browser, type Page } from "playwright";
+import { chromium, type Browser, type Page, type Request } from "playwright";
 import { PAGE_NOT_FOUND, type ScrapeResponse } from "@prowl/shared";
+import { readDocHut } from "./doc-huts.js";
 import { resolvesToPrivate, validateUrlForScraping } from "../utils/url-validation.js";
 
 type LaunchedBrowser = { instance: Browser; userAgent: string };
@@ -105,6 +106,51 @@ async function launchBrowser(): Promise<LaunchedBrowser> {
   }
 }
 
+/** No data call in this long means the page has what it came for. Its own scripts can pause between calls. */
+const DATA_QUIET_MS = 2_000;
+/**
+ * When the wait for data stops, counted from the page loading. The dashboard
+ * gives up on a scan at 55s, and a slow page can take 30s of that to load.
+ */
+const MAX_DATA_WAIT_MS = 15_000;
+
+function isDataCall(request: Request, page: Page): boolean {
+  // Calls made by embedded frames are ads and widgets, which are not read
+  if (!["xhr", "fetch"].includes(request.resourceType()) || request.frame() !== page.mainFrame()) return false;
+  if (request.method() !== "POST") return true;
+  // A beacon posts nothing or plain text. A page asking for data posts JSON or a form.
+  const contentType = request.headers()["content-type"];
+  return contentType !== undefined && !contentType.startsWith("text/plain");
+}
+
+/**
+ * Tracks the page's own data calls. The returned wait ends once they have
+ * been quiet for a while, or at the deadline on a page that never stops.
+ *
+ * Playwright's "networkidle" would never come on most shops: it also waits on
+ * ad beacons, and some of those are never answered.
+ */
+function trackDataCalls(page: Page): (deadline: number) => Promise<void> {
+  const open = new Set<Request>();
+  let lastActivity = Date.now();
+  const settle = (request: Request) => {
+    if (open.delete(request)) lastActivity = Date.now();
+  };
+  page.on("request", (request) => {
+    if (!isDataCall(request, page)) return;
+    open.add(request);
+    lastActivity = Date.now();
+  });
+  page.on("requestfinished", settle);
+  page.on("requestfailed", settle);
+
+  return async (deadline) => {
+    while (Date.now() < deadline && (open.size > 0 || Date.now() - lastActivity < DATA_QUIET_MS)) {
+      await page.waitForTimeout(100);
+    }
+  };
+}
+
 /** How long to wait for the proxy, unless the caller can wait longer. */
 const UNBLOCKER_TIMEOUT_MS = 45_000;
 
@@ -180,10 +226,13 @@ function withBaseHref(html: string, url: string): string {
   return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => `${m}${base}`) : `${base}${html}`;
 }
 
-export async function scrapeUrl(
-  url: string,
-  options?: { timeout?: number; waitFor?: string; retryAttempt?: number; useProxy?: boolean; proxyTimeout?: number }
-): Promise<ScrapeResponse> {
+type ScrapeOptions = { timeout?: number; waitFor?: string; retryAttempt?: number; useProxy?: boolean; proxyTimeout?: number };
+
+export async function scrapeUrl(url: string, options?: ScrapeOptions): Promise<ScrapeResponse> {
+  return (await readDocHut(url, (gridUrl) => scrapePage(gridUrl, options))) ?? scrapePage(url, options);
+}
+
+async function scrapePage(url: string, options?: ScrapeOptions): Promise<ScrapeResponse> {
   // SSRF protection: validate URL before making any request
   await validateUrlForScraping(url);
 
@@ -215,6 +264,8 @@ export async function scrapeUrl(
     const context = await b.instance.newContext({ userAgent: b.userAgent, viewport: { width: 1920, height: 1080 }, serviceWorkers: "block" });
 
     const page = await context.newPage();
+
+    const dataCallsQuiet = trackDataCalls(page);
 
     // Status of the last main-frame document, so a challenge that clears
     // itself and navigates to the real page is judged by where it ended up.
@@ -273,6 +324,8 @@ export async function scrapeUrl(
           return { url, text: "", title: "", scrapedAt: new Date().toISOString(), blocked: true, blockReason: drop };
         }
 
+        const dataDeadline = Date.now() + MAX_DATA_WAIT_MS;
+
         // Wait for the body to have meaningful content
         await page.waitForFunction(
           () => (document.body?.innerText?.length ?? 0) > 100,
@@ -287,6 +340,8 @@ export async function scrapeUrl(
 
         // Let JS frameworks render — wait longer on retries to give anti-bot challenges time to resolve
         await page.waitForTimeout(retry >= 1 ? 5000 : 3000);
+        // A booking calendar can be the last of a dozen calls, long after the menu has rendered
+        await dataCallsQuiet(dataDeadline);
       }
 
       // Read as a page, a 404 is a quiet success with nothing on it.
