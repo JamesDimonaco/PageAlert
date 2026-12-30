@@ -110,7 +110,7 @@ Rules for extraction:
 - matchConditions.mustInclude: keywords that must appear ANYWHERE in the item
 - matchConditions.mustExclude: keywords that must NOT appear anywhere
 - priceMin/priceMax: price range filter
-- matchConditions.inStockOnly: true only when the user asks for the item to be in stock, available or back in stock, or for an opening, space, vacancy or cancellation. Leave it out otherwise.
+- matchConditions.inStockOnly: true only when the user asks for the item to be in stock, available or back in stock, or for a free space, such as an opening, a vacancy or a place someone else cancels. Leave it out otherwise, and when they ask whether something itself is cancelled.
 - If you can't determine a field value, use null
 - Do NOT wrap your response in markdown code fences - output raw JSON only`;
 
