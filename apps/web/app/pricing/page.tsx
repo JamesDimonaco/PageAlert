@@ -3,7 +3,7 @@
 import { buttonVariants } from "@/components/ui/button";
 import { Radar, Check, ArrowRight } from "lucide-react";
 import Link from "next/link";
-import { PLANS, buildOffersJsonLd } from "@/lib/plans";
+import { EVERY_PLAN, PLANS, buildOffersJsonLd } from "@/lib/plans";
 
 const pricingJsonLd = {
   "@context": "https://schema.org",
@@ -64,14 +64,14 @@ export default function PricingPage() {
             <div
               key={plan.name}
               className={`rounded-xl p-8 transition-all ${
-                plan.popular
+                plan.badge
                   ? "border-t-2 border-t-primary border border-primary/30 bg-primary/5 shadow-lg shadow-primary/10 ring-1 ring-primary/20 scale-[1.02]"
                   : "border border-border/30 bg-card/50 shadow-md shadow-black/5"
               }`}
             >
-              {plan.popular && (
+              {plan.badge && (
                 <span className="mb-5 inline-block rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-                  Most popular
+                  {plan.badge}
                 </span>
               )}
               <h2 className="text-lg font-semibold">{plan.name}</h2>
@@ -96,8 +96,8 @@ export default function PricingPage() {
               <Link
                 href="/login?mode=signup"
                 className={buttonVariants({
-                  variant: plan.popular ? "default" : "outline",
-                  className: `w-full mt-8 ${plan.popular ? "shadow-md shadow-primary/20" : ""}`,
+                  variant: plan.badge ? "default" : "outline",
+                  className: `w-full mt-8 ${plan.badge ? "shadow-md shadow-primary/20" : ""}`,
                 })}
               >
                 {plan.period === "forever" ? "Start for free" : plan.period === "once" ? "Buy a Sprint pass" : `Get ${plan.name}`}
@@ -106,11 +106,28 @@ export default function PricingPage() {
           ))}
         </div>
 
-        <div className="mt-16 text-center">
+        <section aria-labelledby="every-plan" className="mx-auto mt-16 max-w-6xl rounded-xl border border-border/30 bg-card/50 p-8">
+          <h2 id="every-plan" className="text-lg font-semibold">On every plan, free included</h2>
+          <ul className="mt-6 grid gap-3 sm:grid-cols-2">
+            {EVERY_PLAN.map((text) => (
+              <li key={text} className="flex items-center gap-2.5 text-sm text-foreground/80">
+                <Check className="h-4 w-4 shrink-0 text-primary/70" />
+                {text}
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <div className="mx-auto mt-8 max-w-2xl space-y-2 text-center text-sm text-muted-foreground">
+          <p>Some sites block tools like ours. We check those no more than once every 6 hours, on every plan. If one keeps blocking us, we stop and tell you.</p>
+          <p>Texts go to UK, EU, US and Canadian numbers.</p>
+        </div>
+
+        <div className="mt-12 text-center">
           <p className="text-sm text-muted-foreground">
-            All plans include AI-powered extraction, change detection, email alerts, and access for{" "}
+            Want your AI to do it?{" "}
             <Link href="/connect" className="text-primary underline underline-offset-2">
-              Claude and other AI apps
+              Connect Claude and other AI apps
             </Link>
             .
             <br />

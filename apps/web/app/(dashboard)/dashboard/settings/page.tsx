@@ -365,7 +365,8 @@ export default function SettingsPage() {
                 <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
                   {offerPro && (
                     <Button
-                      className="gap-1.5 shadow-md shadow-primary/15"
+                      variant={isPass ? "default" : "outline"}
+                      className="gap-1.5"
                       onClick={() => handleCheckout("pro")}
                     >
                       <Sparkles className="h-4 w-4" />
@@ -414,9 +415,12 @@ export default function SettingsPage() {
           {offerPro && (
             <div className="grid gap-4 md:grid-cols-3">
               {!isPass && (
-                <Card>
+                <Card className="ring-primary/30 bg-primary/5">
                   <CardContent>
-                    <h2 className="section-title mb-3">Sprint pass</h2>
+                    <div className="flex flex-wrap items-center gap-2 mb-3">
+                      <h2 className="section-title">Sprint pass</h2>
+                      <Badge className="bg-primary/10 text-primary border-primary/20 text-xs">One trip or one build</Badge>
+                    </div>
                     <p className="text-3xl font-bold">
                       $4<span className="text-sm font-normal text-muted-foreground"> once</span>
                     </p>
@@ -426,7 +430,6 @@ export default function SettingsPage() {
                       <li>30 days, then it stops</li>
                     </ul>
                     <Button
-                      variant="outline"
                       className="w-full mt-4"
                       disabled={isCheckingOut}
                       onClick={() => handleCheckout("sprint")}
@@ -436,12 +439,9 @@ export default function SettingsPage() {
                   </CardContent>
                 </Card>
               )}
-              <Card className="ring-primary/30 bg-primary/5">
+              <Card>
                 <CardContent>
-                  <div className="flex items-center gap-2 mb-3">
-                    <h2 className="section-title">Pro</h2>
-                    <Badge className="bg-primary/10 text-primary border-primary/20 text-xs">Popular</Badge>
-                  </div>
+                  <h2 className="section-title mb-3">Pro</h2>
                   <p className="text-3xl font-bold">$9<span className="text-sm font-normal text-muted-foreground">/mo</span></p>
                   <ul className="mt-4 space-y-2 text-sm text-muted-foreground">
                     <li>25 monitors</li>
@@ -449,6 +449,7 @@ export default function SettingsPage() {
                     <li>All notification channels</li>
                   </ul>
                   <Button
+                    variant={isPass ? "default" : "outline"}
                     className="w-full mt-4 gap-1.5"
                     onClick={() => handleCheckout("pro")}
                   >

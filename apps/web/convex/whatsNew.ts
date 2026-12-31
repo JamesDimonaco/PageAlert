@@ -18,7 +18,6 @@ export const show = query({
     const entry = latestChangelogEntry();
     const activity = await activityRow(ctx, identity.subject);
     if (activity?.announcementsSeen?.includes(entry.id)) return null;
-    if (entry.skipIfBetaOn && activity?.betaFeatures?.includes(entry.skipIfBetaOn)) return null;
 
     // Someone who signed up after it shipped found it already there.
     const user = await ctx.runQuery(components.betterAuth.adapter.findOne, {

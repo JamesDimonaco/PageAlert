@@ -96,7 +96,7 @@ function pageAlertCell(key: RowKey): string {
     case "channels":
       return "Email, browser and phone push, and Telegram on every plan. Text messages on paid plans (UK, EU, US and Canada)";
     case "screenshots":
-      return "No";
+      return "No. It keeps the latest picture of the page";
     case "integrations":
       return "MCP server, so AI assistants such as Claude can create monitors and read matches. No webhooks yet";
     case "openSource":

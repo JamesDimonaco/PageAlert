@@ -4,10 +4,8 @@ import { action, internalMutation, query, type ActionCtx, type MutationCtx, type
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { activityRow, requireLiveAccount } from "./account";
-import { effectiveTier, type Tier } from "./tiers";
-import { isArticlePage, isComparisonSite, isSearchRegion, isTravellerOnlyShop, type ProductListing } from "@prowl/shared";
-
-const DAILY_SEARCH_LIMITS: Record<Tier, number> = { free: 5, sprint: 15, pro: 30, max: 100 };
+import { effectiveTier } from "./tiers";
+import { DAILY_SEARCH_LIMITS, isArticlePage, isComparisonSite, isSearchRegion, isTravellerOnlyShop, type ProductListing } from "@prowl/shared";
 
 /**
  * Paid calls allowed per day, refunded or not. Refunds keep failed searches
