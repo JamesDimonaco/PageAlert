@@ -1542,6 +1542,13 @@ async function runQuickCheck(
   const keptSoldOut = asksStock && !stockAlerted ? soldOutKeys : monitor.soldOutKeys;
   const matchCount = passingCount(candidateKeys, new Set([...alertedKeys, ...matches.map(matchKey)]), keptSoldOut);
   const repricedLater = new Set([...repricedAll.slice(repriced.length).map(matchKey), ...repricedUnjudged]);
+  // An entry left for the next check needs that check to look, and an
+  // unchanged page stops one early. So this page is not recorded as read.
+  const leftForNext =
+    unjudged.size > 0 ||
+    judged.size < unseenKeys.size ||
+    repricedLater.size > 0 ||
+    soldOutTextHashes.length < soldOutKeys.length;
   const outcome = await ctx.runMutation(internal.scheduler.recordCheckResult, {
     monitorId: monitor._id,
     hasNewMatches: matches.length > 0,
@@ -1553,7 +1560,7 @@ async function runQuickCheck(
     // it this check's handful of new entries would read as the rest of the
     // page having been removed.
     scoredCandidates: scored,
-    contentFingerprint: contentHash,
+    contentFingerprint: leftForNext ? undefined : contentHash,
     candidateKeys: seenAfterCheck.filter((k) => !unjudged.has(k)),
     candidatePrices: pricesAfterCheck(repricedLater),
     entryPrices: result.entryPrices,
