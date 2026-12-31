@@ -195,10 +195,12 @@ export async function readGreatWalk(
       name: walk.name,
       url: FORM,
       dates,
-      about: single
+      about: (single
         ? `${route}, ${stays > 1 ? `for ${stays} nights in a row, listed only when all of them can be booked together` : "each night on its own"}. Space is counted in people`
         : `The whole trip: ${route}, one night each, one night after another${walk.oneWay ? "" : ", in either direction"}. `
-          + "It is listed only when every night of it can be booked together. Space is counted in people, and is the space on its fullest night",
+          + "It is listed only when every night of it can be booked together. Space is counted in people, and is the space on its fullest night")
+        // So the AI can warn of a hut that was not recognised
+        + `. The user's words: ${plain(about).trim()}`,
       full,
       fullOf: trips[0]!.length > 1 ? "start night" : "night",
       open,

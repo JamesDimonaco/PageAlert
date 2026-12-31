@@ -136,6 +136,13 @@ describe("readGreatWalk", () => {
     expect(text).toContain("Kepler Track, February 2027: 2 start nights full (Monday 8, Tuesday 9)");
   });
 
+  // A scheduled read tells the AI nothing of the monitor's name, so a hut misspelt there would be dropped with no warning.
+  it("says what the user asked for, as words that cannot become an entry", async () => {
+    const text = await read("Kepler: Luxmore Hut and [Irisburn Hut](https://a.test/x)", kepler({}));
+    expect(text).toContain("The user's words: kepler luxmore hut and irisburn hut https a test x.");
+    expect(entries(text)).toEqual([]);
+  });
+
   it("tells apart huts whose names start the same", async () => {
     const whanganui: Place[] = [["Tīeke Kāinga Hut", 12, "Hut", [2]], ["Tīeke Campsite", 13, "campsite", [2]]];
     expect(await read("whanganui journey, tieke kainga", whanganui)).toContain("Tīeke Kāinga Hut, each night");
