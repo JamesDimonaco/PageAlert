@@ -82,6 +82,8 @@ describe("taking pop-ups off a page before its picture", () => {
     const app = `<div id="app" style="${COVER}">${"Desk lamp, in stock. ".repeat(30)}</div>`;
     const bar = `<div style="position:fixed;bottom:0;left:0;right:0;z-index:10">${"We use cookies. ".repeat(20)}</div>`;
     expect(await left(app)).toEqual(["app", "app"]);
+    // Drawn in a frame, so none of its text can be seen from here
+    expect(await left(`<div style="${COVER}"><iframe id="app" style="width:100%;height:100%"></iframe></div>`)).toEqual(["app", "app"]);
     expect(await left(app + bar)).toEqual(["app", "app"]);
   });
 });

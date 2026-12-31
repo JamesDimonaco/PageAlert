@@ -50,7 +50,7 @@ export async function uncover(page: Page): Promise<void> {
           const root = el.getRootNode();
           el = el.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
         }
-        if (!(el instanceof HTMLElement) || el.innerText.length > document.body.innerText.length / 2) break;
+        if (!(el instanceof HTMLElement) || el.innerText.length >= document.body.innerText.length / 2) break;
         el.style.setProperty("display", "none", "important");
         // While one is open, nothing else on the page can be found by where it is
         if (el instanceof HTMLDialogElement) el.close();
