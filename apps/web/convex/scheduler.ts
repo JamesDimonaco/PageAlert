@@ -759,18 +759,19 @@ export const runScheduledChecks = internalAction({
         // attempt is a guaranteed failure plus a wasted 2-minute backoff before
         // the alert. Probe direct occasionally in case the site drops its WAF.
         const proxyFirst = isProxyFirstHost(monitor.url);
+        // The proxy cannot post a Great Walk's search, so it is always direct.
+        const greatWalk = isGreatWalkForm(monitor.url);
         // Never on a retry: a direct one there is a near-certain second failure.
         const reprobeDirect =
-          monitor.proxyPreferred === true && !proxyFirst && retryCount === 0 && ((monitor.checkCount ?? 0) + 1) % PROXY_REPROBE_EVERY === 0;
+          !greatWalk && monitor.proxyPreferred === true && !proxyFirst && retryCount === 0 && ((monitor.checkCount ?? 0) + 1) % PROXY_REPROBE_EVERY === 0;
         // A "gone" answer may have come through the proxy from a shop that
         // blocks us, so the retry that confirms it goes the same way.
         const lastGone = isPageGoneError(monitor.lastError ?? "");
         // An empty page may be a site that is down, which no proxy fixes, so
         // it gets one paid attempt and no more.
         const lastEmpty = isEmptyPageError(monitor.lastError ?? "") && retryCount === 1;
-        // The proxy cannot post a Great Walk's search, so it is always direct.
         const wantProxy =
-          !isGreatWalkForm(monitor.url) &&
+          !greatWalk &&
           (proxyFirst ||
             (monitor.proxyPreferred === true && !reprobeDirect) ||
             (retryCount >= 1 && (isBlockedError(monitor.lastError ?? "") || lastGone || lastEmpty)));

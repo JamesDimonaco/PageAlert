@@ -150,6 +150,12 @@ test("a blocked Great Walk form is not retried through the proxy", async () => {
   expect((await t.run((ctx) => ctx.db.get(id)))?.proxyPreferred).not.toBe(true);
 });
 
+test("a Great Walk form left on the proxy is not sent back to it by a refused check", async () => {
+  const t = setup();
+  const { fetches } = await reprobePass(t, { direct: REFUSED.blocked, proxy: PAGE }, { url: "https://bookings.doc.govt.nz/Web/Default.aspx#!greatwalk-result" });
+  expect(fetches).toEqual(["direct"]);
+});
+
 test("a proxy-first site's first scheduled check goes through the proxy", async () => {
   const t = setup();
   await insert(t, COSTCO);

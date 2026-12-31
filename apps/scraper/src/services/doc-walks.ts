@@ -80,9 +80,12 @@ function namedStay(about: string, walk: Walk, places: Place[]): Stay | null {
   const named = new Set<Place>();
   let either = / (any|one|either) of /.test(words);
   let together = false;
-  let unsure = / either (?!direction|way)/.test(words);
+  const eitherOf = / either (?!direction|way)/.test(words);
+  /** Pairs like "Luxmore/Iris Burn", until the same two are joined by a plain "or", "and" or "then". */
+  const unsure = new Set<string>();
+  const joined = new Set<string>();
   let end = 0;
-  let follows = false;
+  let last: Place | undefined;
   let ruledOut = false;
   for (const mention of words.matchAll(new RegExp(` (${bases})(?: great walk)?(?: (${KIND}))?(?= )`, "g"))) {
     const [all, base, kind] = mention;
@@ -95,28 +98,37 @@ function namedStay(about: string, walk: Walk, places: Place[]): Stay | null {
     if (ruledOut && between === " ") return null;
     ruledOut = AFTER_NOT.test(between) || (ruledOut && ONLY_JOINS.test(between));
     if (ruledOut) {
-      follows = false;
+      last = undefined;
       continue;
     }
     const camping = kind ? /^(camp|tent)/.test(kind) : AFTER_CAMPING.test(between) || allCamping;
     const same = places.filter((place) => baseName(place) === base);
     const place = same.find((p) => (p.FacilityCategory.toLowerCase() === "campsite") === camping) ?? (kind || camping ? undefined : same[0]);
     if (!place) return null;
-    if (follows) {
-      either ||= AFTER_OR.test(between);
-      together ||= AFTER_AND.test(between);
+    if (last) {
+      const or = AFTER_OR.test(between);
+      const and = AFTER_AND.test(between);
+      either ||= or;
+      together ||= and;
+      const pair = [last.FacilityId, place.FacilityId].sort().join();
+      if (or || and) joined.add(pair);
       // "Luxmore or if full Iris Burn", "Luxmore/Iris Burn"
-      unsure ||= / (or|slash) /.test(between);
+      else if (/ (or|slash) /.test(between)) unsure.add(pair);
     }
     named.add(place);
-    follows = true;
+    last = place;
   }
-  if (named.size === 0 || (either && together) || (unsure && !either && !together)) return null;
+  if (named.size === 0 || (either && together) || (eitherOf && !either && !together)) return null;
+  if ([...unsure].some((pair) => !joined.has(pair))) return null;
   const counts = new Set([...words.matchAll(NIGHTS)].map(([, n]) => Number(n) || NUMBERS.indexOf(n!) + 1));
   const [nights = 1] = counts;
   if (counts.size > 1) return null;
   // A trip is one night at each hut, so "2 nights" for two huts, or "1 night at each"
   if (named.size > 1 && !either && nights !== 1 && nights !== named.size) return null;
+  // "2 nights at Luxmore then 2 nights at Iris Burn" is four nights, not two
+  const eachCounted = [`${NIGHTS.source}${SMALL} (?<base>${bases})(?= )`, ` (?<base>${bases})(?: (?:${KIND}))?(?: for)?${NIGHTS.source}`]
+    .some((order) => new Set([...words.matchAll(new RegExp(order, "g"))].map((m) => m.groups!.base)).size > 1);
+  if (!either && nights > 1 && eachCounted) return null;
   return { named: places.filter((place) => named.has(place)), either, nights };
 }
 
