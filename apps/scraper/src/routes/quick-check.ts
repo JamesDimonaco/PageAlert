@@ -2,21 +2,12 @@ import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { entryPrices, findCosts, isDocBooking, matchPageSegments, productExcerpt, segmentPage, stripLinkTargets } from "@prowl/shared";
-import { PAGE_NOT_FOUND, type MatchConditions } from "@prowl/shared";
+import { MAX_PAGE_CANDIDATES, PAGE_NOT_FOUND, type MatchConditions } from "@prowl/shared";
 import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/scraper.js";
 import { MAX_ABOUT_LENGTH, MAX_URL_LENGTH } from "../utils/url-validation.js";
 import { hashContent } from "../utils/content-hash.js";
 
 const MAX_KEYWORD_LENGTH = 200;
-/**
- * Entries returned per check.
- *
- * Held well above the number anyone would be judged or alerted on, because
- * the caller diffs this list to decide what is new. Truncating it tighter
- * makes entries drop out of the seen set as page order shifts and then
- * re-announce themselves as new arrivals.
- */
-const MAX_CANDIDATES = 100;
 /** Per-entry text handed on for AI scoring — a listing card, not a page. */
 const MAX_SNIPPET_LENGTH = 600;
 /** Of an entry too long to send whole: how much of its start, and how much either side of its price. */
@@ -78,7 +69,7 @@ export function slowLoadMessage(useProxy: boolean | undefined): string {
 export const SERVICE_FAULT_MESSAGE = "The checker had a fault of its own. Try again in a few minutes.";
 
 /** Everything a check reads from a page's text. Pure, so scripts/eval-reads.ts can score it offline. */
-export function readPage(text: string, matchConditions: MatchConditions, productTitle?: string, maxCandidates = MAX_CANDIDATES) {
+export function readPage(text: string, matchConditions: MatchConditions, productTitle?: string, maxCandidates = MAX_PAGE_CANDIDATES) {
   // Match per listing entry rather than against the whole page. The scan
   // this replaced asked only whether the keywords and a price in range
   // appeared somewhere, so two unrelated products could satisfy one

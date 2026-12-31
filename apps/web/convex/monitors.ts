@@ -8,6 +8,7 @@ import { effectiveTier, spendScan, type ScanSpend, type Tier } from "./tiers";
 import { drain, isBanned, requireLiveAccount, spent, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS, type Allowance } from "./account";
 import { reserveFallback, scraperDown } from "./admin";
 import { deliverAlert } from "./alerts";
+import { addEvent, addOutage, notShownBefore } from "./timeline";
 import { alertOnValidator, checkIntervalValidator, notificationChannelsValidator, type CheckInterval } from "./schema";
 
 // ---- Resource Limits ----
@@ -390,6 +391,13 @@ export async function saveScanResultForUser(
     scrapedAt: now,
   });
 
+  if (monitor.lastError !== undefined) await addOutage(ctx, monitor, "recovered");
+  await addEvent(ctx, id, {
+    kind: "found",
+    items: notShownBefore(monitor, (matches ?? []) as Record<string, unknown>[]),
+    checkCount: (monitor.checkCount ?? 0) + 1,
+  });
+
   await claimActivation(ctx, monitor, matchCount, "got their first scan", true);
 
   // Send notifications for initial scan matches. A listing in a product
@@ -492,6 +500,7 @@ export async function saveScanErrorForUser(
     });
     return pause ? "paused" : "active";
   } else {
+    await addOutage(ctx, monitor, "failed", error);
     await ctx.db.patch(id, {
       status: "error",
       lastError: error,
@@ -786,6 +795,7 @@ export async function updateMonitorForUser(
     updates.retryCount = 0;
   }
 
+  if (urlChanged || promptChanged) await addEvent(ctx, id, { kind: "edited", checkCount: existing.checkCount ?? 0 });
   await ctx.db.patch(id, updates);
   return id;
 }
@@ -916,7 +926,7 @@ export async function removeMonitorsForUser(ctx: MutationCtx, userId: string, id
 async function sweepMonitorHistory(ctx: MutationCtx, ids: Id<"monitors">[]): Promise<void> {
   const left: Allowance = { bytes: SWEEP_BUDGET_BYTES, rows: SWEEP_BUDGET_ROWS };
   for (const [i, id] of ids.entries()) {
-    for (const table of ["scrapeResults", "scrapeLogs", "notifications", "priceReads", "sentAlerts"] as const) {
+    for (const table of ["scrapeResults", "scrapeLogs", "notifications", "priceReads", "sentAlerts", "monitorEvents"] as const) {
       await drain(ctx, ctx.db.query(table).withIndex("by_monitorId", (q) => q.eq("monitorId", id)), left);
       if (spent(left)) {
         await ctx.scheduler.runAfter(0, internal.monitors.sweepRemainingMonitorHistory, { ids: ids.slice(i) });

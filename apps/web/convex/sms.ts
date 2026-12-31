@@ -428,8 +428,8 @@ export const sendMatchAlert = internalAction({
     monitorId: v.string(),
     matchCount: v.number(),
   },
-  handler: async (ctx, args) => {
-    await sendAlert(
+  handler: async (ctx, args): Promise<boolean> => {
+    return sendAlert(
       ctx,
       args.userId,
       args.phone,
@@ -451,8 +451,8 @@ export const sendProductAlert = internalAction({
     what: v.string(),
     productTitle: v.string(),
   },
-  handler: async (ctx, args) => {
-    await sendAlert(
+  handler: async (ctx, args): Promise<boolean> => {
+    return sendAlert(
       ctx,
       args.userId,
       args.phone,

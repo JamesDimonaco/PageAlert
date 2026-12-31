@@ -105,13 +105,14 @@ export const sendToUser = internalAction({
     // error on one monitor are two things the user wants to see.
     kind: v.optional(v.union(v.literal("match"), v.literal("error"), v.literal("stock"), v.literal("price"))),
   },
-  handler: async (ctx, args) => {
-    await deliver(ctx, args.userId, {
+  handler: async (ctx, args): Promise<boolean> => {
+    const delivered = await deliver(ctx, args.userId, {
       title: args.title,
       body: args.body,
       url: `${APP_URL}/dashboard/monitors/${args.monitorId}`,
       tag: `${args.monitorId}:${args.kind ?? "alert"}`,
     });
+    return delivered > 0;
   },
 });
 

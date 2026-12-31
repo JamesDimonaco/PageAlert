@@ -72,7 +72,7 @@ export const createInternal = internalMutation({
  * window would mean a page that shows 60 days of empty space; the server
  * reports the window it actually applied and the page renders that.
  */
-async function windowFor(ctx: QueryCtx, userId: string, now: number) {
+export async function windowFor(ctx: QueryCtx, userId: string, now: number) {
   const record = await ctx.db
     .query("userTiers")
     .withIndex("by_userId", (q) => q.eq("userId", userId))

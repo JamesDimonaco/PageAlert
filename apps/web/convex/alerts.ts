@@ -90,10 +90,15 @@ export async function deliverAlert(ctx: ActionCtx, monitor: Doc<"monitors">, ale
   if (!hasAnyChannel) return;
   const linksFor = await storeAlert(ctx, monitor, alert);
   let delivered = false;
+  const told: string[] = [];
   const logFailure = (channel: string) => (e: unknown) =>
     console.error(`[alerts] ${alert.type} ${channel} failed for ${monitor._id}:`, e instanceof Error ? e.message : e);
   const send = (channel: string, attempt: Promise<unknown>) =>
-    attempt.then(() => { delivered = true; }, logFailure(channel));
+    attempt.then((sent) => {
+      delivered = true;
+      // A sender returns false when it held the message back.
+      if (channel !== "in-app" && sent !== false) told.push(channel);
+    }, logFailure(channel));
   const setting = (channel: "telegram" | "discord" | "sms") =>
     ctx.runQuery(internal.scheduler.getNotificationSetting, { userId: monitor.userId, channel });
 
@@ -134,6 +139,10 @@ export async function deliverAlert(ctx: ActionCtx, monitor: Doc<"monitors">, ale
   if (alert.sms && shouldSendSms) {
     const sms = await setting("sms");
     if (sms?.enabled && sms.target) await send("sms", alert.sms(sms.target));
+  }
+
+  if (told.length > 0) {
+    await ctx.runMutation(internal.timeline.noteTold, { monitorId: monitor._id, type: alert.type, channels: told }).catch(logFailure("timeline"));
   }
 
   if (!delivered) return;

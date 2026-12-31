@@ -1,6 +1,9 @@
 import { v } from "convex/values";
+import { MAX_HISTORY_WINDOW_DAYS } from "@prowl/shared";
+import { internal } from "./_generated/api";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { matchKey } from "./shared";
+import { addEvent } from "./timeline";
 
 /**
  * One-off: give live monitors an AI re-read so they pick up stock-aware
@@ -131,5 +134,41 @@ export const dropMatches = internalMutation({
       }
     }
     return { dryRun, rows: rows.length };
+  },
+});
+
+/**
+ * One-off: put the matches found before the timeline existed on it, a monitor
+ * at a time. Each match is added once, from the first check that listed it:
+ * rows from full reads and scans list every current match, not only new ones.
+ * What went, what failed and how many checks ran were not stored, so those
+ * start with the release. A dry run unless dryRun is false, and a second run
+ * adds nothing.
+ */
+export const seedTimeline = internalMutation({
+  args: { dryRun: v.optional(v.boolean()), cursor: v.optional(v.string()) },
+  handler: async (ctx, { dryRun = true, cursor }) => {
+    const page = await ctx.db.query("monitors").paginate({ numItems: 1, cursor: cursor ?? null });
+    for (const monitor of page.page) {
+      const first = await ctx.db.query("monitorEvents").withIndex("by_monitorId", (q) => q.eq("monitorId", monitor._id)).first();
+      const now = Date.now();
+      const rows = await ctx.db
+        .query("scrapeResults")
+        .withIndex("by_monitorId_scrapedAt", (q) =>
+          q.eq("monitorId", monitor._id).gte("scrapedAt", now - MAX_HISTORY_WINDOW_DAYS * 24 * 60 * 60 * 1000).lt("scrapedAt", first?.at ?? now)
+        )
+        .order("desc")
+        .take(500);
+      const seen = new Set<string>();
+      let added = 0;
+      for (const row of rows.reverse().filter((r) => r.hasNewMatches)) {
+        const items = row.matches.filter((m) => !seen.has(matchKey(m)) && (!row.newMatchKeys || row.newMatchKeys.includes(matchKey(m))));
+        for (const m of items) seen.add(matchKey(m));
+        if (!dryRun) await addEvent(ctx, monitor._id, { kind: "found", items, at: row.scrapedAt });
+        if (items.length > 0) added++;
+      }
+      console.log(`[backfill] timeline ${monitor._id}: ${added} event(s)${dryRun ? ", dry run" : ""}`);
+    }
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.backfill.seedTimeline, { dryRun, cursor: page.continueCursor });
   },
 });

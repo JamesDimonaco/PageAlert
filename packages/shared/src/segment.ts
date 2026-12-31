@@ -801,3 +801,13 @@ export const MATCH_CONFIDENCE_LABEL: Record<MatchConfidence, string> = {
   likely: "Likely match",
   weak: "Weak match",
 };
+
+/**
+ * Entries the scraper returns per check.
+ *
+ * Held well above the number anyone would be judged or alerted on, because
+ * the scheduler diffs this list to decide what is new and what has gone.
+ * Truncating it tighter makes entries drop out of the seen set as page order
+ * shifts and then re-announce themselves as new arrivals.
+ */
+export const MAX_PAGE_CANDIDATES = 100;

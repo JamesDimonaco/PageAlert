@@ -49,6 +49,7 @@ import type * as sms from "../sms.js";
 import type * as telegram from "../telegram.js";
 import type * as telegramWebhook from "../telegramWebhook.js";
 import type * as tiers from "../tiers.js";
+import type * as timeline from "../timeline.js";
 import type * as unsubscribe from "../unsubscribe.js";
 import type * as userNotifications from "../userNotifications.js";
 import type * as whatsNew from "../whatsNew.js";
@@ -101,6 +102,7 @@ declare const fullApi: ApiFromModules<{
   telegram: typeof telegram;
   telegramWebhook: typeof telegramWebhook;
   tiers: typeof tiers;
+  timeline: typeof timeline;
   unsubscribe: typeof unsubscribe;
   userNotifications: typeof userNotifications;
   whatsNew: typeof whatsNew;
