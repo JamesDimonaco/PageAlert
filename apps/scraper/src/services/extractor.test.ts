@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 
-const create = vi.fn<(request: { messages: { content: string }[] }) => Promise<unknown>>(async () => ({ content: [{ type: "text", text: '{"scores":[]}' }], stop_reason: "end_turn" }));
+const create = vi.fn<(request: { messages: { content: string }[]; output_config?: { effort?: string; format?: { type: string; schema: { properties: { scores: { items: { required: string[] } } } } } } }) => Promise<unknown>>(async () => ({ content: [{ type: "text", text: '{"scores":[]}' }], stop_reason: "end_turn" }));
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { create }; } }));
 vi.stubEnv("POSTHOG_KEY", "");
 
@@ -12,6 +12,18 @@ it("shows the judge an entry's address without its tracking", async () => {
   await scoreCandidates([{ title: "A Light in the ...", url: "https://books.test/a-light-in-the-attic_1000/?utm_source=x#top", price: 51.77, snippet: "£51.77" }], "A Light in the Attic");
   const sent = create.mock.calls[0]![0].messages[0]!.content;
   expect(sent).toContain("[1] A Light in the ...\nAddress: /a-light-in-the-attic_1000/\nPrice: 51.77\n£51.77");
+});
+
+// About one reply in six was not JSON, two checks running on one campsite, and
+// its free nights were never judged. The API holds the reply to a schema.
+it("holds the judge's reply to a schema, with stock only when it is asked for", async () => {
+  const asked = async (readStock: boolean) => {
+    await scoreCandidates([{ title: "a", url: null, price: null, snippet: "a" }], "a", undefined, undefined, readStock);
+    const { effort, format } = create.mock.calls.at(-1)![0].output_config!;
+    return [effort, format?.type, format?.schema.properties.scores.items.required];
+  };
+  expect(await asked(false)).toEqual(["low", "json_schema", ["index", "matchScore", "matchReason"]]);
+  expect(await asked(true)).toEqual(["low", "json_schema", ["index", "matchScore", "matchReason", "inStock", "price", "currency"]]);
 });
 
 // "Nights in February" says nothing about availability, so a month listed as
