@@ -8,6 +8,7 @@ import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
 import { Latest, type Scores } from "@/components/prowl/monitor-page/latest";
 import { LookFor } from "@/components/prowl/monitor-page/look-for";
+import { Picture } from "@/components/prowl/monitor-page/picture";
 import { Timeline } from "@/components/prowl/monitor-page/timeline";
 import { IntervalSelector } from "@/components/prowl/interval-selector";
 import { BlockedStores } from "@/components/prowl/find-stores";
@@ -154,6 +155,8 @@ export function Overview({ monitorId, monitor, matches, items, conditions, timel
   const failing = monitor.status === "error" || (monitor.retryCount ?? 0) > 0;
   const events = timeline?.events ?? [];
   const editedAt = events.find((event) => event.kind === "edited")?.at;
+
+  const picture = <Picture monitorId={monitorId} failing={failing} now={now} />;
 
   function openSettings() {
     onSettingsOpenChange(true);
@@ -303,6 +306,9 @@ export function Overview({ monitorId, monitor, matches, items, conditions, timel
         </Card>
       )}
 
+      {/* Beside the banner that says what went wrong */}
+      {failing && picture}
+
       <Latest
         matches={matches}
         totalItems={items.length}
@@ -326,6 +332,8 @@ export function Overview({ monitorId, monitor, matches, items, conditions, timel
         onChange={openSettings}
         onRescan={onRescan}
       />
+
+      {!failing && picture}
 
       <PriceHistory monitorId={monitorId} priceBelow={monitor.alertOn?.priceBelow} now={now} reading={wantsProductRead(monitor)} />
 

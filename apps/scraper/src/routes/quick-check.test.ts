@@ -4,9 +4,16 @@ const ENTRY = "Kingston FURY 16GB £199. ";
 const PAGE = ENTRY.repeat(20);
 const scraped = (text: string) => ({ url: "https://shop.test/ram", text, title: "RAM", scrapedAt: "2026-12-10T00:00:00.000Z" });
 
+const PageGone = vi.hoisted(() => class extends Error {
+  constructor(status: number, readonly picture?: object) {
+    super(`Page not found (HTTP ${status}). The shop may have removed or moved it.`);
+  }
+});
+
 vi.mock("../services/scraper.js", () => ({
   FALLBACK_PROVIDER_ERROR: "Fallback provider",
   ServiceFault: class ServiceFault extends Error {},
+  PageGone,
   scrapeUrl: vi.fn(async () => scraped(PAGE)),
 }));
 
@@ -101,6 +108,19 @@ describe("quick-check route", () => {
     const first = await product("3 people are looking");
     expect(first?.matched).toBe(false);
     expect((await product("8 people are looking"))?.hash).toBe(first?.hash);
+  });
+
+  it("sends the picture back whether the page was read, blocked, empty or gone", async () => {
+    const picture = { jpeg: "/9j/", of: "hash" };
+    vi.mocked(scrapeUrl).mockResolvedValueOnce({ ...scraped(PAGE), picture });
+    expect(await check({ pictureUnless: "old" })).toMatchObject({ accessible: true, picture });
+    expect(vi.mocked(scrapeUrl)).toHaveBeenLastCalledWith("https://shop.test/ram", expect.objectContaining({ pictureUnless: "old" }));
+    vi.mocked(scrapeUrl).mockResolvedValueOnce({ ...scraped(PAGE), blocked: true, picture });
+    expect(await check({})).toMatchObject({ blocked: true, picture });
+    vi.mocked(scrapeUrl).mockResolvedValueOnce({ ...scraped("x"), picture });
+    expect(await check({})).toMatchObject({ accessible: false, picture });
+    vi.mocked(scrapeUrl).mockRejectedValueOnce(new PageGone(404, picture));
+    expect(await check({})).toMatchObject({ message: expect.stringMatching(/^Page not found \(HTTP 404\)/), picture });
   });
 
   // The web app counts a failed check against the monitor and, on the

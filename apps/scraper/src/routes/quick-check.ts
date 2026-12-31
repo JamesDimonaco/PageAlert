@@ -3,7 +3,7 @@ import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
 import { entryPrices, findCosts, isDocBooking, matchPageSegments, productExcerpt, segmentPage, stripLinkTargets } from "@prowl/shared";
 import { MAX_PAGE_CANDIDATES, PAGE_NOT_FOUND, type MatchConditions } from "@prowl/shared";
-import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/scraper.js";
+import { FALLBACK_PROVIDER_ERROR, PageGone, ServiceFault, scrapeUrl } from "../services/scraper.js";
 import { MAX_ABOUT_LENGTH, MAX_URL_LENGTH } from "../utils/url-validation.js";
 import { hashContent } from "../utils/content-hash.js";
 
@@ -44,6 +44,8 @@ const quickCheckSchema = z.object({
   productTitle: z.string().max(500).optional(),
   // Set when the caller will hand the text straight to /api/extract, so the page is fetched once.
   includeText: z.boolean().optional(),
+  // Asks for a picture, unless the page's text still has this hash.
+  pictureUnless: z.string().max(64).optional(),
 });
 
 // Case-insensitive: an AbortSignal timeout says "aborted due to timeout"
@@ -98,10 +100,10 @@ function snippetOf(text: string, price: number | null): string {
 export const quickCheckRoutes = new Hono();
 
 quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
-  const { url, matchConditions, timeout, retryAttempt, useProxy, productTitle, includeText, about } = c.req.valid("json");
+  const { url, matchConditions, timeout, retryAttempt, useProxy, productTitle, includeText, about, pictureUnless } = c.req.valid("json");
 
   try {
-    const scraped = await scrapeUrl(url, { about, timeout, retryAttempt, useProxy, proxyTimeout: PROXY_WAIT_MS });
+    const scraped = await scrapeUrl(url, { about, pictureUnless, timeout, retryAttempt, useProxy, proxyTimeout: PROXY_WAIT_MS });
 
     const text = scraped.text;
 
@@ -112,6 +114,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
         accessible: false,
         blocked: true,
         blockReason: scraped.blockReason,
+        picture: scraped.picture,
         matches: [],
         totalTextLength: text.length,
         hasNewMatches: false,
@@ -126,6 +129,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       return c.json({
         url,
         accessible: false,
+        picture: scraped.picture,
         matches: [],
         totalTextLength: text.length,
         hasNewMatches: false,
@@ -140,6 +144,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       url,
       accessible: true,
       contentHash: hashContent(text),
+      picture: scraped.picture,
       candidates,
       entryPrices,
       // The excerpt is all the AI reads, so nothing else on the page is worth a read.
@@ -192,6 +197,7 @@ quickCheckRoutes.post("/", zValidator("json", quickCheckSchema), async (c) => {
       userMessage = "Check failed — please try again later.";
     }
 
-    return c.json({ error: "check_failed", message: userMessage }, statusCode as 400 | 404 | 429 | 500 | 502 | 504);
+    const picture = error instanceof PageGone ? error.picture : undefined;
+    return c.json({ error: "check_failed", message: userMessage, picture }, statusCode as 400 | 404 | 429 | 500 | 502 | 504);
   }
 });

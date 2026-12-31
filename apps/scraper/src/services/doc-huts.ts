@@ -1,5 +1,6 @@
 import { isDocBooking, PAGE_NOT_FOUND, type ScrapeResponse } from "@prowl/shared";
 import { z } from "zod";
+import type { BookingCalendar } from "./picture.js";
 
 /**
  * Huts on New Zealand's DOC booking site. The page's own calendar stops at
@@ -95,16 +96,21 @@ export function calendarText({ name, url, dates, about, full, fullOf, open }: {
   ].join("\n\n");
 }
 
-function hutText({ Name: name, EnableCheckOccupancy: byPerson, Dates }: Grid["Facility"], hash: string): string {
+/** A page read from its data, and the nights to draw when a picture is wanted. */
+export type BookingRead = ScrapeResponse & { calendar?: BookingCalendar };
+
+function readNights({ Name: name, EnableCheckOccupancy: byPerson, Dates }: Grid["Facility"], hash: string): { text: string; calendar: BookingCalendar } {
   const nights = Object.values(Dates).sort((a, b) => a.Date.localeCompare(b.Date));
   const page = "https://bookings.doc.govt.nz/Web/Default.aspx";
   const open = nights.filter((n) => n.IsAvailable && n.TotalAvailable > 0);
-  return calendarText({
+  const dates = nights.map((n) => n.Date);
+  const full = nights.filter((n) => n.InSeason && !open.includes(n)).map((n) => n.Date);
+  const text = calendarText({
     name,
     url: `${page}${hash}`,
-    dates: nights.map((n) => n.Date),
+    dates,
     about: byPerson ? "Space is counted in people, one bed or bunk each" : "Space is counted in sites or rooms, not people",
-    full: nights.filter((n) => n.InSeason && !open.includes(n)).map((n) => n.Date),
+    full,
     fullOf: "night",
     open: open.map((n) => {
       // In the query, because a listing's identity leaves the hash out
@@ -113,6 +119,7 @@ function hutText({ Name: name, EnableCheckOccupancy: byPerson, Dates }: Grid["Fa
       return `[${name}, ${longDate(n.Date)}: ${space}](${link})`;
     }),
   });
+  return { text, calendar: { title: name, dates, open: open.map((n) => n.Date), full } };
 }
 
 /**
@@ -139,10 +146,10 @@ export async function readDocHut(
   url: string,
   scrape: (gridUrl: string) => Promise<ScrapeResponse>,
   now = new Date()
-): Promise<ScrapeResponse | null> {
+): Promise<BookingRead | null> {
   const hut = hutHash(url);
   if (!hut) return null;
   const { today, nights } = docWindow(now);
   const { scraped, data } = await readDocData(gridSchema, () => scrape(`${DOC_API}/occupancygrid/${hut.facilityId}/startdate/${today}/nights/${nights}/0`));
-  return { ...scraped, url, ...(data ? { text: hutText(data.Facility, hut.hash) } : {}) };
+  return { ...scraped, url, ...(data ? readNights(data.Facility, hut.hash) : {}) };
 }

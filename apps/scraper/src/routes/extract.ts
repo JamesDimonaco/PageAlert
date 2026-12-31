@@ -1,8 +1,8 @@
 import { Hono } from "hono";
 import { zValidator } from "@hono/zod-validator";
 import { z } from "zod";
-import { PAGE_NOT_FOUND } from "@prowl/shared";
-import { FALLBACK_PROVIDER_ERROR, ServiceFault, scrapeUrl } from "../services/scraper.js";
+import { PAGE_NOT_FOUND, type PagePicture } from "@prowl/shared";
+import { FALLBACK_PROVIDER_ERROR, PageGone, ServiceFault, scrapeUrl } from "../services/scraper.js";
 import { SERVICE_FAULT_MESSAGE } from "./quick-check.js";
 import { extractWithAI, scoreCandidates } from "../services/extractor.js";
 import { judgeMatches } from "../services/judge-matches.js";
@@ -26,13 +26,17 @@ const extractSchema = z.object({
   // /scrape in the split scan flow (PROWL-039), or from /quick-check with
   // includeText on the scheduler's drift refresh.
   scrapedText: z.string().max(5 * 1024 * 1024).optional(),
+  // Asks for a picture, unless the page's text still has this hash.
+  pictureUnless: z.string().max(64).optional(),
 });
 
 export const extractRoutes = new Hono();
 
 extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
-  const { url, prompt, name, about = `${name ?? ""} ${prompt}`.trim(), timeout, retryAttempt, skipBlockCheck, useProxy, scrapedText, userId } = c.req.valid("json");
+  const { url, prompt, name, about = `${name ?? ""} ${prompt}`.trim(), timeout, retryAttempt, skipBlockCheck, useProxy, scrapedText, userId, pictureUnless } = c.req.valid("json");
 
+  let picture: PagePicture | undefined;
+  let blocked: boolean | undefined;
   try {
     let text: string;
     let scrapedAt: string;
@@ -42,7 +46,7 @@ extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
       text = scrapedText;
       scrapedAt = new Date().toISOString();
     } else {
-      const scraped = await scrapeUrl(url, { about, timeout, retryAttempt, useProxy });
+      const scraped = await scrapeUrl(url, { about, pictureUnless, timeout, retryAttempt, useProxy });
 
       // Don't waste AI credits on anti-bot challenge pages — unless caller
       // explicitly skips (e.g., forced retry where we want the AI to try anyway).
@@ -53,11 +57,14 @@ extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
         return c.json({
           error: "blocked",
           message: `Site is blocking automated access: ${scraped.blockReason ?? "anti-bot protection detected"}`,
+          picture: scraped.picture,
         }, 403);
       }
 
       text = scraped.text;
       scrapedAt = scraped.scrapedAt;
+      picture = scraped.picture;
+      blocked = scraped.blocked;
     }
 
     const read = await extractWithAI(text, prompt, url, name, userId);
@@ -74,6 +81,8 @@ extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
       // path never calls scrapeUrl, and the fingerprint has to cover both or
       // the scheduler's unchanged short-circuit silently stops working.
       contentHash: hashContent(text),
+      picture,
+      blocked,
       scrapedAt,
     });
   } catch (error) {
@@ -128,6 +137,8 @@ extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
       clientMessage = `AI service error ${(error as { status: number }).status}: ${message}`;
     }
 
-    return c.json({ error: "extract_failed", message: clientMessage }, statusCode as 400 | 403 | 404 | 429 | 500 | 502 | 504);
+    // The web app shows it as what was there instead, so never one of a page that read well
+    const failure = error instanceof PageGone ? error.picture : blocked ? picture : undefined;
+    return c.json({ error: "extract_failed", message: clientMessage, picture: failure }, statusCode as 400 | 403 | 404 | 429 | 500 | 502 | 504);
   }
 });

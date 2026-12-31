@@ -39,6 +39,11 @@ const read = async (about: string, places: Place[]) => (await readGreatWalk(FORM
 const entries = (text: string) => readPage(text, {}).candidates.map((c) => c.title).filter((t) => !["Kepler Track", "Milford Track", "Great Walks search"].includes(t));
 
 describe("readGreatWalk", () => {
+  it("gives the nights to draw, open only where the whole trip fits", async () => {
+    const { calendar } = (await readGreatWalk(FORM, LUCY, async () => page(grid(kepler({ "Luxmore Hut": [4, 0, 0, 0], "Iris Burn Hut": [0, 2, 0, 0] }))), NOW))!;
+    expect(calendar).toMatchObject({ title: "Kepler Track: Luxmore Hut, then Iris Burn Hut", open: [calendar!.dates[0]], full: calendar!.dates.slice(1, 3) });
+  });
+
   it("asks DOC for the walk the user named, from today in New Zealand to the end of the fifth month on", async () => {
     const scrape = vi.fn(async () => page(grid(KEPLER)));
     await readGreatWalk(FORM, LUCY, scrape, NOW);

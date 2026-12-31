@@ -125,6 +125,17 @@ export default defineSchema({
     checkCount: v.optional(v.number()),
     /** checkCount when monitorEvents began to be kept: 0, or higher on a monitor older than them. */
     timelineFrom: v.optional(v.number()),
+    /** The page as a check last saw it. */
+    picture: v.optional(v.object({
+      file: v.id("_storage"),
+      at: v.number(),
+      /** Hash of the page's text then. The scraper takes no new one while it is the same. */
+      of: v.string(),
+      /** That check could not read the page, so it shows what was there instead. */
+      failed: v.boolean(),
+      /** PagePicture's, in shared. */
+      drawn: v.optional(v.boolean()),
+    })),
     retryCount: v.optional(v.number()),
     // When the last error alert went out, so a flapping monitor sends one per
     // ERROR_ALERT_COOLDOWN_MS rather than one per flap. Not set by the park notice.

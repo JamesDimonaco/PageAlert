@@ -1,6 +1,6 @@
 import { isGreatWalkForm, type ScrapeResponse } from "@prowl/shared";
 import { z } from "zod";
-import { calendarText, capSpace, DOC_API, docWindow, longDate, readDocData } from "./doc-huts.js";
+import { calendarText, capSpace, DOC_API, docWindow, longDate, readDocData, type BookingRead } from "./doc-huts.js";
 
 /**
  * New Zealand's Great Walks. Their page is a search form whose address never
@@ -148,7 +148,7 @@ export async function readGreatWalk(
   about: string,
   scrape: (url: string, post: object) => Promise<ScrapeResponse>,
   now = new Date()
-): Promise<ScrapeResponse | null> {
+): Promise<BookingRead | null> {
   if (!isGreatWalkForm(url)) return null;
   // Whanganui Hut is on the Lake Waikaremoana Track
   const words = plain(about).replaceAll(" whanganui hut ", " ");
@@ -175,6 +175,7 @@ export async function readGreatWalk(
   const stays = single ? stay.nights : 1;
   const trips = single ? named.map((place) => Array<Place>(stays).fill(place)) : [named, ...(walk.oneWay ? [] : [[...named].reverse()])];
   const open: string[] = [];
+  const openDates: string[] = [];
   const full: string[] = [];
   const dates = named[0]!.GreatWalkFacilityDateData.map((d) => d.ArrivalDate.slice(0, 10)).sort();
   const nightsOf = new Map(named.map((p) => [p, new Map(p.GreatWalkFacilityDateData.map((d) => [d.ArrivalDate.slice(0, 10), d]))]));
@@ -196,13 +197,15 @@ export async function readGreatWalk(
       const where = single ? `${trip[0]!.FacilityName}${stays > 1 ? ` for ${stays} nights` : ""}` : trip.map((p) => p.FacilityName).join(", then ");
       open.push(`[${walk.name}, ${trip.length > 1 ? "from " : ""}${longDate(date)}: ${where}, space for ${space} ${space === 1 ? "person" : "people"}](${link})`);
     }
-    if (booked && !fits) full.push(date);
+    if (fits) openDates.push(date);
+    else if (booked) full.push(date);
   });
 
   const route = named.map((p) => p.FacilityName).join(single ? " or " : ", then ");
   return {
     ...scraped,
     url,
+    calendar: { title: `${walk.name}: ${route}`, dates, open: openDates, full },
     text: calendarText({
       name: walk.name,
       url: FORM,
