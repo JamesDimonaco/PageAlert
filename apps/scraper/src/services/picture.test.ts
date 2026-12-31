@@ -72,8 +72,8 @@ describe("taking pop-ups off a page before its picture", () => {
   });
 
   // A site can fix its whole page in place so it cannot scroll under the box.
-  it("keeps a page that is held still behind its cookie box", async () => {
-    const held = `<style>body { position: fixed; width: 100% }</style><div style="${COVER}">We use cookies</div>`;
+  it.each(["body", "html"])("keeps a page whose %s is held still behind its cookie box", async (element) => {
+    const held = `<style>${element} { position: fixed; width: 100% }</style><div style="${COVER}">We use cookies</div>`;
     expect(await left(SHOP + held)).toEqual(["shop", "shop"]);
   });
 
