@@ -78,7 +78,8 @@ Respond with ONLY valid JSON in this exact format:
     "mustExclude": ["unwanted1"],
     "priceMin": 0,
     "priceMax": 1500,
-    "inStockOnly": true
+    "inStockOnly": true,
+    "booking": false
   }
 }
 
@@ -111,6 +112,7 @@ Rules for extraction:
 - matchConditions.mustExclude: keywords that must NOT appear anywhere
 - priceMin/priceMax: price range filter
 - matchConditions.inStockOnly: true only when the user asks for the item to be in stock, available or back in stock, or for a free space, such as an opening, a vacancy or a place someone else cancels. Leave it out otherwise, and when they ask whether something itself is cancelled.
+- matchConditions.booking: true when what the user wants is a time or place to book, such as a night, table, seat, ticket, appointment or class. false for goods to buy, and for anything else.
 - If you can't determine a field value, use null
 - Do NOT wrap your response in markdown code fences - output raw JSON only`;
 
@@ -217,6 +219,8 @@ export async function extractWithAI(
   };
 
   // Normalise into our expected schema shape - be lenient about what AI returns
+  const asked = (raw.matchConditions as Record<string, unknown> | undefined) ?? {};
+  const isDoc = baseUrl !== undefined && isDocBooking(baseUrl);
   const parsed: ExtractionSchema = {
     fields: (raw.fields as Record<string, string>) ?? {},
     items: Array.isArray(raw.items)
@@ -227,14 +231,13 @@ export async function extractWithAI(
           .map((i) => ({ ...i, inStock: typeof i.inStock === "boolean" ? i.inStock : null }))
       : [],
     matchConditions: {
+      ...(asked.booking === true || isDoc ? { booking: true } : {}),
       priceMax: getNumber(raw.matchConditions, "priceMax"),
       priceMin: getNumber(raw.matchConditions, "priceMin"),
       mustInclude: getStringArray(raw.matchConditions, "mustInclude"),
       mustExclude: getStringArray(raw.matchConditions, "mustExclude"),
       // Nobody watches a hut for its full nights, whether or not they said so.
-      ...((raw.matchConditions as Record<string, unknown> | undefined)?.inStockOnly === true || (baseUrl && isDocBooking(baseUrl))
-        ? { inStockOnly: true }
-        : {}),
+      ...(asked.inStockOnly === true || isDoc ? { inStockOnly: true } : {}),
     },
     insights,
   };

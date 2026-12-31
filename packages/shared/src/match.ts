@@ -84,6 +84,13 @@ export function applyMatchConditions(
   return items.filter((item) => item.turnedDown !== true && explainMatch(item, conditions).every((check) => check.pass));
 }
 
+/** What the app calls stock: a hut is "available", a graphics card is "in stock". */
+export function stockWords(conditions: MatchConditions) {
+  return conditions.booking
+    ? { wanted: "Available", yes: "available now", no: "Not available", unknown: "Availability not shown", only: "Available only", soldOut: "Full or sold-out", subject: "availability", unchecked: "Availability isn't checked.", alertMe: "Alert me when it's available" }
+    : { wanted: "In stock", yes: "in stock now", no: "Out of stock", unknown: "Stock not shown", only: "In stock only", soldOut: "Sold-out", subject: "stock", unchecked: "Stock isn't checked.", alertMe: "Alert me when it's back in stock" };
+}
+
 /** Page text in an alert is capped, so one long title can't swamp it. */
 const NOTE_TITLE_MAX = 80;
 
@@ -99,10 +106,11 @@ export function stockNotShownNote(matches: ExtractedItem[], conditions: MatchCon
   if (!conditions?.inStockOnly) return null;
   const unknown = matches.filter((item) => item.inStock === null);
   if (unknown.length === 0) return null;
+  const notShown = `${stockWords(conditions).unknown} on page for`;
   if (unknown.length === 1) {
     const title = String(unknown[0].title ?? "this item");
     const short = title.length > NOTE_TITLE_MAX ? `${title.slice(0, NOTE_TITLE_MAX - 1)}…` : title;
-    return `Stock not shown on page for “${short}”.`;
+    return `${notShown} “${short}”.`;
   }
-  return `Stock not shown on page for ${unknown.length} of these matches.`;
+  return `${notShown} ${unknown.length} of these matches.`;
 }

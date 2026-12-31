@@ -3,11 +3,13 @@
 import { CheckCircle2, CircleDashed, CircleHelp, XCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ExtractedItem, MatchCheck, MatchConditions } from "@prowl/shared";
-import { explainMatch } from "@prowl/shared";
+import { explainMatch, stockWords } from "@prowl/shared";
 import { formatPrice } from "@/lib/format";
 import { cn } from "@/lib/utils";
 
-function conditionLabel(check: MatchCheck, currency: unknown): string {
+type StockWords = ReturnType<typeof stockWords>;
+
+function conditionLabel(check: MatchCheck, currency: unknown, words: StockWords): string {
   switch (check.kind) {
     case "price": {
       const min = check.min !== undefined && check.min > 0 ? formatPrice(check.min, currency) : null;
@@ -26,26 +28,24 @@ function conditionLabel(check: MatchCheck, currency: unknown): string {
     case "mustExclude":
       return `Doesn't mention “${check.word}”`;
     case "stock":
-      return "In stock";
+      return words.wanted;
   }
 }
 
-const STOCK_NOT_SHOWN = "Stock not shown on page";
-
 /** What the one item on a product page shows for this condition. */
-function singleItemDetail(check: MatchCheck, currency: unknown): string | null {
+function singleItemDetail(check: MatchCheck, currency: unknown, words: StockWords): string | null {
   if (check.kind === "stock") {
-    return check.inStock === null ? STOCK_NOT_SHOWN : check.inStock ? "in stock now" : "out of stock";
+    return check.inStock === null ? `${words.unknown} on page` : check.inStock ? words.yes : words.no.toLowerCase();
   }
   if (check.kind !== "price") return null;
   return check.price === undefined ? "no price found" : `now ${formatPrice(check.price, currency)}`;
 }
 
 /** On a listing: how many items pass, and how many passed only because the page did not say. */
-function listingDetail(checks: MatchCheck[], passing: number): string {
+function listingDetail(checks: MatchCheck[], passing: number, words: StockWords): string {
   const unknown = checks.filter((check) => check.kind === "stock" && check.inStock === null).length;
   const detail = `${passing} of ${checks.length} items`;
-  return unknown > 0 ? `${detail}, ${unknown} with stock not shown` : detail;
+  return unknown > 0 ? `${detail}, ${unknown} with ${words.unknown.toLowerCase()}` : detail;
 }
 
 /**
@@ -71,6 +71,7 @@ export function MatchChecks({
   const rows = perItem[0];
   const currency = items.find((item) => typeof item.currency === "string")?.currency;
   const single = items.length === 1;
+  const words = stockWords(conditions);
 
   if (rows.length === 0 && !showStockHint) return null;
 
@@ -83,7 +84,7 @@ export function MatchChecks({
           // passing is neither: ticking it hid that no one item passed them all.
           const passing = perItem.filter((checks) => checks[i].pass).length;
           const state = passing === items.length ? "pass" : passing === 0 ? "fail" : "some";
-          const detail = single ? singleItemDetail(check, currency) : listingDetail(perItem.map((checks) => checks[i]), passing);
+          const detail = single ? singleItemDetail(check, currency, words) : listingDetail(perItem.map((checks) => checks[i]), passing, words);
           const Icon = state === "pass" ? CheckCircle2 : state === "fail" ? XCircle : CircleDashed;
           return (
             <li key={i} className="flex items-center gap-2 text-sm">
@@ -93,7 +94,7 @@ export function MatchChecks({
                   state === "pass" ? "text-success" : state === "fail" ? "text-destructive" : "text-warning",
                 )}
               />
-              <span>{conditionLabel(check, currency)}</span>
+              <span>{conditionLabel(check, currency, words)}</span>
               {detail && (
                 <span className={cn("tabular-nums", state === "fail" ? "text-destructive" : "text-muted-foreground")}>
                   · {detail}
@@ -108,9 +109,9 @@ export function MatchChecks({
         {showStockHint && (
           <li className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             <CircleHelp className="h-4 w-4 shrink-0" />
-            <span>Stock isn&apos;t checked.</span>
+            <span>{words.unchecked}</span>
             <Button variant="link" size="sm" className="h-auto p-0" onClick={onOpenSettings}>
-              Alert me when it&apos;s back in stock
+              {words.alertMe}
             </Button>
           </li>
         )}
