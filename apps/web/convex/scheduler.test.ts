@@ -1235,10 +1235,10 @@ type Offer = { title: string; url: string; price: number | null; snippet: string
 
 /**
  * A listing monitor with no stock condition, whose page shows `pages[n]` on
- * check n+1 (the last repeats) and changes every check. The scorer gives each
- * entry `score(entry)`. Returns the URLs sent to each scoring call.
+ * check n+1 (the last repeats) and changes every check, unless `still`. The scorer
+ * gives each entry `score(entry)`. Returns the URLs sent to each scoring call.
  */
-async function offerListing(pages: Offer[][], score: (entry: Offer) => number | null, seed: Partial<Doc<"monitors">> = {}) {
+async function offerListing(pages: Offer[][], score: (entry: Offer) => number | null, seed: Partial<Doc<"monitors">> = {}, still = false) {
   vi.stubEnv("SCRAPER_URL", "https://scraper.test");
   vi.stubEnv("SCRAPER_API_KEY", "key");
   let checkNo = 0;
@@ -1247,7 +1247,8 @@ async function offerListing(pages: Offer[][], score: (entry: Offer) => number | 
     if (url.endsWith("/api/quick-check")) {
       checkNo++;
       const candidates = pages[Math.min(checkNo - 1, pages.length - 1)]!;
-      return Response.json({ accessible: true, contentHash: `page-${checkNo}`, candidates, totalEntries: candidates.length });
+      const contentHash = `page-${still ? Math.min(checkNo, pages.length) : checkNo}`;
+      return Response.json({ accessible: true, contentHash, candidates, totalEntries: candidates.length });
     }
     if (url.endsWith("/api/score")) {
       const { candidates } = JSON.parse(String(init?.body)) as { candidates: Offer[] };
@@ -1330,6 +1331,49 @@ test("a price change the scorer did not judge does not alert, and is judged next
   fail = false;
   expect((await check())?.lastMatchAt).toBeDefined();
   expect(judged).toHaveLength(2);
+});
+
+// Prod, 31/12/2026: the scorer failed on two free campsite nights. They were
+// left for the next check, which found the page unchanged and never looked.
+describe("an entry left for the next check is judged there, though the page has not changed", () => {
+  const wantsStock = { schema: { items: [], matchConditions: { mustInclude: ["B650I"], inStockOnly: true } } };
+
+  test("a new one the scorer did not judge", async () => {
+    let fail = true;
+    const { check, judged } = await offerListing([[pbtech(305)]], (e) => (fail ? null : under310(e)), wantsStock, true);
+    expect((await check())?.lastMatchAt).toBeUndefined();
+    fail = false;
+    expect((await check())?.lastMatchAt).toBeDefined();
+    // Judged now, so an unchanged page costs nothing again.
+    await check();
+    expect(judged).toHaveLength(2);
+  });
+
+  test("a new one past the most judged in one check", async () => {
+    const offers = Array.from({ length: 26 }, (_, i): Offer => ({ ...pbtech(400), url: `https://pricespy.co.nz/go/${i}` }));
+    const { check, judged } = await offerListing([offers], under310, {}, true);
+    for (let i = 0; i < 3; i++) await check();
+    expect(judged.map((urls) => urls.length)).toEqual([25, 1]);
+  });
+
+  test("a price change the scorer did not judge", async () => {
+    let fail = true;
+    const { check } = await offerListing([[pbtech(329)], [pbtech(309)]], (e) => (fail ? null : under310(e)), {
+      candidateKeys: ["pricespy.co.nz/go/pbtech"],
+    }, true);
+    await check();
+    expect((await check())?.lastMatchAt).toBeUndefined();
+    fail = false;
+    expect((await check())?.lastMatchAt).toBeDefined();
+  });
+
+  test("a sold-out one past the most rechecked in one check", async () => {
+    const offers = Array.from({ length: 11 }, (_, i): Offer => ({ ...pbtech(305), url: `https://pricespy.co.nz/go/${i}` }));
+    const keys = offers.map((o) => o.url.replace("https://", ""));
+    const { check, judged } = await offerListing([offers], () => 20, { ...wantsStock, candidateKeys: keys, soldOutKeys: keys }, true);
+    for (let i = 0; i < 3; i++) await check();
+    expect(new Set(judged.flat()).size).toBe(11);
+  });
 });
 
 // A product's listing alerts on stock and price through its product read, never
