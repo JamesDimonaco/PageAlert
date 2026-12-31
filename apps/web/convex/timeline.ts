@@ -4,7 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, query, type MutationCtx } from "./_generated/server";
 import { windowFor } from "./logs";
 import { alertType, type eventKind } from "./schema";
-import { filterBlacklisted, matchKey, webUrl } from "./shared";
+import { filterBlacklisted, matchKey, productTitle, webUrl } from "./shared";
 
 /** Items or prices one event keeps. `total` holds the full count. */
 const MAX_EVENT_ITEMS = 20;
@@ -25,6 +25,29 @@ export function shownMatches(monitor: Doc<"monitors">): ExtractedItem[] {
 export function notShownBefore(monitor: Doc<"monitors">, matches: Record<string, unknown>[]): Record<string, unknown>[] {
   const before = new Set(shownMatches(monitor).map(matchKey));
   return matches.filter((match) => !before.has(matchKey(match)));
+}
+
+/** The AI lists at most this many items, so a longer page's read says nothing about the rest. */
+const MAX_READ_ITEMS = 50;
+
+/**
+ * The matches showing before a scan or full read that it no longer lists, by
+ * link or by name. None when it may have missed them: an empty read is a page
+ * that did not render. None after the owner's own edit either, as the AI then
+ * read for something else.
+ */
+export async function goneAtFullRead(ctx: MutationCtx, monitor: Doc<"monitors">, schema: unknown): Promise<Record<string, unknown>[]> {
+  const items = (schema as { items?: Record<string, unknown>[] } | null | undefined)?.items;
+  if (monitor.groupId !== undefined || !Array.isArray(items) || items.length === 0 || items.length >= MAX_READ_ITEMS) return [];
+  const edited = await ctx.db
+    .query("monitorEvents")
+    .withIndex("by_monitorId", (q) => q.eq("monitorId", monitor._id).gt("at", monitor.lastAiExtractAt ?? 0))
+    .filter((q) => q.eq(q.field("kind"), "edited"))
+    .first();
+  if (edited) return [];
+  const name = (item: Record<string, unknown>) => String(item.title ?? "").trim().toLowerCase();
+  const listed = new Set(items.flatMap((item) => [matchKey(item), name(item)]));
+  return shownMatches(monitor).filter((match) => !listed.has(matchKey(match)) && !listed.has(name(match)));
 }
 
 type NewEvent = {
@@ -96,7 +119,10 @@ export const noteTold = internalMutation({
       .withIndex("by_monitorId", (q) => q.eq("monitorId", monitorId).gt("at", Date.now() - TOLD_WINDOW_MS))
       .order("desc")
       .take(EVENT_LOOKBACK);
-    const event = recent.find((e) => e.kind === kind);
+    const monitor = await ctx.db.get(monitorId);
+    if (!monitor) return;
+    // The same check can also record a price for a match beside the product.
+    const event = recent.find((e) => e.kind === kind && (type !== "price" || e.prices?.[0]?.title === productTitle(monitor)));
     if (event) await ctx.db.patch(event._id, { told: channels });
   },
 });
@@ -114,7 +140,7 @@ export const forMonitor = query({
       .query("monitorEvents")
       .withIndex("by_monitorId", (q) => q.eq("monitorId", monitorId).gte("at", cutoff))
       .order("desc")
-      .take(MAX_EVENTS);
-    return { events, windowDays };
+      .take(MAX_EVENTS + 1);
+    return { events: events.slice(0, MAX_EVENTS), windowDays, cut: events.length > MAX_EVENTS };
   },
 });

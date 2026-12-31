@@ -10,9 +10,14 @@ const NOT_A_CHECK = new Set<TimelineEvent["kind"]>(["edited", "failed", "stopped
 /**
  * Events newest first, with the checks between them folded into one row.
  * `checkCount` is the monitor's count now. `reachesStart` is false when older
- * events exist past what the plan shows, so nothing is claimed about those.
+ * events may exist past what is shown, so nothing is claimed about those.
+ * `countedFrom` is the count when events began to be kept, for the same reason.
  */
-export function timelineRows(events: TimelineEvent[], checkCount: number, reachesStart: boolean): TimelineRow[] {
+export function timelineRows(
+  events: TimelineEvent[],
+  checkCount: number,
+  { reachesStart, countedFrom }: { reachesStart: boolean; countedFrom: number | undefined }
+): TimelineRow[] {
   const rows: TimelineRow[] = [];
   const quiet = (newer: number | undefined, older: number | undefined) => {
     if (newer !== undefined && older !== undefined && newer > older) rows.push({ type: "quiet", checks: newer - older });
@@ -20,11 +25,12 @@ export function timelineRows(events: TimelineEvent[], checkCount: number, reache
   // Checks made before the event last pushed, its own left out.
   let before: number | undefined = checkCount;
   for (const event of events) {
-    quiet(before, event.checkCount);
+    // An event with no count was filled in from before they were kept.
+    quiet(before, event.checkCount ?? countedFrom);
     rows.push({ type: "event", event });
     before = event.checkCount === undefined || NOT_A_CHECK.has(event.kind) ? event.checkCount : event.checkCount - 1;
   }
-  if (reachesStart) quiet(before, 0);
+  if (reachesStart) quiet(before, countedFrom);
   return rows;
 }
 

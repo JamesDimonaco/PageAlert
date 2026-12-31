@@ -41,6 +41,8 @@ test("a blocked first scan that later reads fine emails the owner and activates 
   const t = setup();
   const owner = await seedUser(t, "a@example.com");
   const id = await owner.mutation(api.monitors.create, MONITOR);
+  // Its timeline is kept from the first check.
+  expect((await t.run((ctx) => ctx.db.get(id)))!.timelineFrom).toBe(0);
   await owner.mutation(api.monitors.saveScanError, { id, error: "Site is blocking automated access: HTTP 403" });
 
   const success = { monitorId: id, hasNewMatches: true, matchCount: 2, totalItems: 5, matches: [] };

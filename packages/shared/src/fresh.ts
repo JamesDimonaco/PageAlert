@@ -2,7 +2,7 @@ import { priceChange, type PriceChange } from "./changes";
 import { applyMatchConditions } from "./match";
 import { fromMinorUnits } from "./money";
 import { productItem, wantsProductAlerts, type AlertChoices } from "./product";
-import { currencyFits, withoutLinkTargets, type EntryPrices } from "./segment";
+import { currencyFits, inRange, withoutLinkTargets, type EntryPrices } from "./segment";
 import type { ExtractedItem, MatchConditions } from "./types";
 import { canonicalUrl } from "./url-identity";
 
@@ -146,8 +146,8 @@ function isRelated(title: string, product: string): boolean {
  * `productRead` says the AI reads the page's product itself, which beats a
  * price found beside its link.
  *
- * `left` is the keys of entries the last check saw and this one did not. A
- * match among them is gone, unless a new price is what ruled it out.
+ * `left` is the keys of entries that passed the filter on the last check and
+ * not on this one. A match among them is gone, unless its price ruled it out.
  */
 export function readFresh(
   monitor: MonitorItems,
@@ -166,9 +166,19 @@ export function readFresh(
     return !(check.productRead && product && key === keyOf(product)) && currencyFits(printed, typeof known === "string" ? known : currency);
   };
 
+  const conditions = (monitor.schema as { matchConditions?: MatchConditions } | null | undefined)?.matchConditions ?? {};
+  const left = new Set(check.left ?? []);
+  if (product) left.delete(keyOf(product));
+
   for (const { url, prices, currency: printed } of check.entries) {
     const key = canonicalUrl(url);
     const item = before.get(key);
+    // Still on the page, at prices that all rule it out. Which is its own does not matter: the lowest is out too.
+    if (left.has(key) && prices.length > 0 && !prices.some((price) => inRange(price, conditions))) {
+      left.delete(key);
+      if (item && takesPrice(key, printed)) update(key, { price: Math.min(...prices) });
+      continue;
+    }
     if (item && prices.length === 1 && prices[0] !== item.price && takesPrice(key, printed)) update(key, { price: prices[0]! });
   }
 
@@ -198,9 +208,6 @@ export function readFresh(
     });
   }
 
-  const conditions = (monitor.schema as { matchConditions?: MatchConditions } | null | undefined)?.matchConditions ?? {};
-  const left = new Set(check.left ?? []);
-  if (product) left.delete(keyOf(product));
   const gone = applyMatchConditions(currentItems({ ...monitor, freshReads: [...reads.values()] }), conditions).filter((item) => left.has(keyOf(item)));
   for (const item of gone) update(keyOf(item), { gone: true });
 

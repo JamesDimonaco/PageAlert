@@ -27,20 +27,26 @@ const DOT: Record<TimelineEvent["kind"], string> = {
 export function Timeline({
   events,
   windowDays,
+  cut,
   createdAt,
   checkCount,
+  countedFrom,
   conditions,
   now,
 }: {
   events: TimelineEvent[];
   windowDays: number;
+  /** There are older events that did not fit. */
+  cut: boolean;
   createdAt: number;
   checkCount: number;
+  /** The monitor's timelineFrom. */
+  countedFrom: number | undefined;
   conditions: MatchConditions;
   now: number;
 }) {
-  const reachesStart = createdAt >= now - windowDays * 24 * 60 * 60 * 1000;
-  const rows = timelineRows(events, checkCount, reachesStart);
+  const reachesStart = !cut && createdAt >= now - windowDays * 24 * 60 * 60 * 1000;
+  const rows = timelineRows(events, checkCount, { reachesStart, countedFrom });
   return (
     <section aria-label="What happened">
       <h2 className="section-title mb-3">What happened</h2>
@@ -66,7 +72,7 @@ export function Timeline({
         ) : (
           <Entry dot="bg-muted">
             <p className="text-sm text-muted-foreground">
-              {events.length === 0 ? `Nothing new in the last ${windowDays} days.` : `Your plan shows the last ${windowDays} days.`}
+              {cut ? `Only the newest ${events.length} show here.` : events.length === 0 ? `Nothing new in the last ${windowDays} days.` : `Your plan shows the last ${windowDays} days.`}
             </p>
           </Entry>
         )}

@@ -123,6 +123,8 @@ export default defineSchema({
     lastError: v.optional(v.string()),
     matchCount: v.number(),
     checkCount: v.optional(v.number()),
+    /** checkCount when monitorEvents began to be kept: 0, or higher on a monitor older than them. */
+    timelineFrom: v.optional(v.number()),
     retryCount: v.optional(v.number()),
     // When the last error alert went out, so a flapping monitor sends one per
     // ERROR_ALERT_COOLDOWN_MS rather than one per flap. Not set by the park notice.
@@ -138,6 +140,9 @@ export default defineSchema({
     // still remembered as seen — otherwise it reads as new every check and
     // buys another scoring call forever.
     candidateKeys: v.optional(v.array(v.string())),
+    // Those of candidateKeys that only a full read has seen. A quick check
+    // may not be able to list them, so one missing there has not gone.
+    unlistedKeys: v.optional(v.array(v.string())),
     // How many entries the page held at the last quick check that was
     // believed. A read with under half of them and none of candidateKeys is
     // the wrong page (a consent wall, a soft block), and replaces neither.

@@ -655,7 +655,7 @@ function listingTitles(marks: LinkMark[], links: ListingLink[]): Map<string, str
 /** A buy button links to the basket, not the listing, and the stock can be printed after it. */
 const BUY_LINK = /^(?:add to (?:cart|basket|bag|trolley)|buy now)$/i;
 
-function inRange(price: number, c: MatchConditions): boolean {
+export function inRange(price: number, c: MatchConditions): boolean {
   if (c.priceMin != null && price < c.priceMin) return false;
   if (c.priceMax != null && price > c.priceMax) return false;
   return true;

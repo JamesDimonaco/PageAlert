@@ -1,6 +1,7 @@
 import { v } from "convex/values";
 import { MAX_HISTORY_WINDOW_DAYS } from "@prowl/shared";
 import { internal } from "./_generated/api";
+import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
 import { matchKey } from "./shared";
 import { addEvent } from "./timeline";
@@ -137,6 +138,11 @@ export const dropMatches = internalMutation({
   },
 });
 
+/** History rows one monitor's seeding reads, newest first. */
+const SEED_MAX_ROWS = 500;
+/** Convex stops a mutation that reads 16 MB. */
+const SEED_MAX_CHARS = 5_000_000;
+
 /**
  * One-off: put the matches found before the timeline existed on it, a monitor
  * at a time. Each match is added once, from the first check that listed it:
@@ -151,14 +157,22 @@ export const seedTimeline = internalMutation({
     const page = await ctx.db.query("monitors").paginate({ numItems: 1, cursor: cursor ?? null });
     for (const monitor of page.page) {
       const first = await ctx.db.query("monitorEvents").withIndex("by_monitorId", (q) => q.eq("monitorId", monitor._id)).first();
+      // Only a row this added has no count, so this monitor is done.
+      if (first && first.checkCount === undefined) continue;
       const now = Date.now();
-      const rows = await ctx.db
+      const rows: Doc<"scrapeResults">[] = [];
+      let chars = 0;
+      const history = ctx.db
         .query("scrapeResults")
         .withIndex("by_monitorId_scrapedAt", (q) =>
           q.eq("monitorId", monitor._id).gte("scrapedAt", now - MAX_HISTORY_WINDOW_DAYS * 24 * 60 * 60 * 1000).lt("scrapedAt", first?.at ?? now)
         )
-        .order("desc")
-        .take(500);
+        .order("desc");
+      for await (const row of history) {
+        rows.push(row);
+        chars += JSON.stringify(row).length;
+        if (rows.length >= SEED_MAX_ROWS || chars > SEED_MAX_CHARS) break;
+      }
       const seen = new Set<string>();
       let added = 0;
       for (const row of rows.reverse().filter((r) => r.hasNewMatches)) {

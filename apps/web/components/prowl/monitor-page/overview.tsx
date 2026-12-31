@@ -51,6 +51,7 @@ interface OverviewProps {
     checkCount?: number;
     createdAt: number;
     lastAiExtractAt?: number;
+    timelineFrom?: number;
     schema?: unknown;
     groupId?: Id<"monitorGroups">;
     status: string;
@@ -68,7 +69,7 @@ interface OverviewProps {
   items: ExtractedItem[];
   conditions: MatchConditions;
   /** Undefined while it loads. */
-  timeline?: { events: TimelineEvent[]; windowDays: number } | null;
+  timeline?: { events: TimelineEvent[]; windowDays: number; cut: boolean } | null;
   scores: Scores;
   now: number;
   onRescan: () => Promise<void>;
@@ -332,8 +333,10 @@ export function Overview({ monitorId, monitor, matches, items, conditions, timel
         <Timeline
           events={events}
           windowDays={timeline.windowDays}
+          cut={timeline.cut}
           createdAt={monitor.createdAt}
           checkCount={monitor.checkCount ?? 0}
+          countedFrom={monitor.timelineFrom}
           conditions={conditions}
           now={now}
         />

@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { pauseToast } from "@/lib/monitor-list";
 import { isPausedOrPausing, pausePending } from "@/convex/shared";
 import { PausePendingBadge } from "@/components/prowl/monitor-card";
@@ -66,6 +66,11 @@ export default function MonitorDetailPage({
   const { id } = use(params);
   const monitorId = id as Id<"monitors">;
   const monitor = useMonitor(monitorId);
+  // "Rescan now" in the toast after a save was made before the new words arrived.
+  const latestMonitor = useRef(monitor);
+  useEffect(() => {
+    latestMonitor.current = monitor;
+  }, [monitor]);
   // Tells a running scan from a stuck one; a minute is fine enough.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
@@ -107,6 +112,10 @@ export default function MonitorDetailPage({
 
   function openSettings() {
     setSettingsOpen(true);
+    if (viewingItems) {
+      router.push(`/dashboard/monitors/${id}#monitor-settings`);
+      return;
+    }
     requestAnimationFrame(() => document.getElementById("monitor-settings")?.scrollIntoView({ behavior: "smooth" }));
   }
 
@@ -129,6 +138,7 @@ export default function MonitorDetailPage({
   }
 
   async function handleRescan() {
+    const monitor = latestMonitor.current;
     if (!monitor) return;
     const id = monitorId;
 

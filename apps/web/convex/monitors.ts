@@ -8,7 +8,7 @@ import { effectiveTier, spendScan, type ScanSpend, type Tier } from "./tiers";
 import { drain, isBanned, requireLiveAccount, spent, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS, type Allowance } from "./account";
 import { reserveFallback, scraperDown } from "./admin";
 import { deliverAlert } from "./alerts";
-import { addEvent, addOutage, notShownBefore } from "./timeline";
+import { addEvent, addOutage, goneAtFullRead, notShownBefore } from "./timeline";
 import { alertOnValidator, checkIntervalValidator, notificationChannelsValidator, type CheckInterval } from "./schema";
 
 // ---- Resource Limits ----
@@ -276,6 +276,7 @@ export async function createMonitorForUser(
     scanStartedAt: now,
     matchCount: 0,
     checkCount: 0,
+    timelineFrom: 0,
     retryCount: 0,
     nextCheckAt: now + intervalToMs(checkInterval),
     createdAt: now,
@@ -397,6 +398,7 @@ export async function saveScanResultForUser(
     items: notShownBefore(monitor, (matches ?? []) as Record<string, unknown>[]),
     checkCount: (monitor.checkCount ?? 0) + 1,
   });
+  await addEvent(ctx, id, { kind: "gone", items: await goneAtFullRead(ctx, monitor, schema), checkCount: (monitor.checkCount ?? 0) + 1 });
 
   await claimActivation(ctx, monitor, matchCount, "got their first scan", true);
 

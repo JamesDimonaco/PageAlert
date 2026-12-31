@@ -4,8 +4,8 @@ import { channelList, foundAt, goneAfter, timelineRows, type TimelineEvent } fro
 const HOUR = 60 * 60 * 1000;
 const event = (kind: TimelineEvent["kind"], checkCount?: number, extra: Partial<TimelineEvent> = {}): TimelineEvent => ({ kind, at: (checkCount ?? 0) * HOUR, checkCount, ...extra });
 /** Rows as "kind" or the number of quiet checks. */
-const read = (events: TimelineEvent[], checkCount: number, reachesStart = true) =>
-  timelineRows(events, checkCount, reachesStart).map((row) => (row.type === "quiet" ? row.checks : row.event.kind));
+const read = (events: TimelineEvent[], checkCount: number, reachesStart = true, countedFrom: number | undefined = 0) =>
+  timelineRows(events, checkCount, { reachesStart, countedFrom }).map((row) => (row.type === "quiet" ? row.checks : row.event.kind));
 
 // Newest first throughout, as the query returns them.
 test("folds the checks between two events into one count", () => {
@@ -25,10 +25,14 @@ test("a failure or an edit is not itself one of the checks", () => {
   expect(read([event("edited", 8), event("failed", 5), event("found", 5)], 8)).toEqual(["edited", 3, "failed", "found", 4]);
 });
 
-// Rows filled in from before the timeline existed do not know the count.
-test("claims no quiet checks where the count is not known", () => {
-  expect(read([event("gone", 9), event("found")], 9)).toEqual(["gone", "found"]);
-  expect(read([event("found")], 9)).toEqual(["found"]);
+// A monitor older than the timeline had finds and failures nobody recorded.
+test("claims no quiet checks from before the timeline was kept", () => {
+  expect(read([], 900, true, 890)).toEqual([10]);
+  expect(read([event("found", 895)], 900, true, 890)).toEqual([5, "found", 4]);
+  expect(timelineRows([event("found", 895)], 900, { reachesStart: true, countedFrom: undefined })).toHaveLength(2);
+  // Rows filled in from before it do not know their count.
+  expect(read([event("gone", 895), event("found")], 900, true, 890)).toEqual([5, "gone", 4, "found"]);
+  expect(read([event("found"), event("found")], 900, true, 890)).toEqual([10, "found", "found"]);
 });
 
 // Older events are there, just past what the plan shows.

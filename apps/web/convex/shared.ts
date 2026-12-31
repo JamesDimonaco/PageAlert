@@ -14,6 +14,20 @@ export function wantsProductRead(monitor: Pick<Doc<"monitors">, "alertOn" | "sch
   return wantsProductAlerts(monitor.alertOn) && isProductMonitor(monitor);
 }
 
+/** The scraper rejects longer titles with a 400, which would fail every check until the monitor parks. */
+const MAX_PRODUCT_TITLE = 500;
+
+/**
+ * The product's name, for finding it on the page and naming it in alerts. A
+ * listing in a product uses its search result's title. Otherwise it is the
+ * product item from the last full read (see productItem).
+ */
+export function productTitle(monitor: Pick<Doc<"monitors">, "name" | "schema" | "productTitle" | "url">): string {
+  const title = monitor.productTitle ?? productItem(monitor.schema, monitor.url)?.title;
+  const name = typeof title === "string" && title.trim() ? title.trim() : monitor.name;
+  return name.slice(0, MAX_PRODUCT_TITLE);
+}
+
 /** The alerts a monitor's prompt asks for, once its page is read as one product. */
 export function promptAlerts(monitor: Pick<Doc<"monitors">, "prompt" | "schema" | "url">): AlertChoices | undefined {
   const product = productItem(monitor.schema, monitor.url);

@@ -140,7 +140,7 @@ function Price({ item, events, className }: { item: ExtractedItem; events: Timel
 function NothingYet({ totalItems, booking, events, status, failing, nextCheckAt, displayInterval, now, onRescan }: LatestProps) {
   if (status === "scanning") {
     return (
-      <Panel title="First scan running">
+      <Panel title="Reading the page now">
         <p>What we find shows here in about a minute.</p>
       </Panel>
     );

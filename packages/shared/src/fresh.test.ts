@@ -262,6 +262,20 @@ describe("a match that leaves the page", () => {
     expect(priceChanges).toMatchObject([{ newPrice: 1799 }]);
   });
 
+  // "was £1,999, now £1,799": two prices, so neither is known to be the price, but both are over.
+  it("is not reported gone when every price it now shows rules it out", () => {
+    const { gone, reads } = readFresh(listing, { entries: [{ url: url("twin"), prices: [1999, 1799] }], judged: [], left: [twinKey] });
+    expect(gone).toEqual([]);
+    expect(matching(reads)).toEqual(["RTX 5080 Triple Fan"]);
+    expect(currentItems({ ...listing, freshReads: reads })[1]).toMatchObject({ price: 1799 });
+  });
+
+  // A booked night keeps its price and its link, so only the price ruling it out says it is still there.
+  it("is gone when it is still priced in range", () => {
+    const { gone } = readFresh(listing, { entries: [{ url: url("twin"), prices: [1649] }], judged: [], left: [twinKey] });
+    expect(gone.map((i) => i.title)).toEqual(["RTX 5080 Twin Fan"]);
+  });
+
   it("says nothing about an entry that was never a match", () => {
     const { gone, reads } = readFresh(monitor, { entries: [], judged: [], left: ["shop.test/p/twin", "shop.test/about"] });
     expect(gone).toEqual([]);

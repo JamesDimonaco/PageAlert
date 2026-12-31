@@ -25,7 +25,7 @@ import {
   type PriceChange,
 } from "@prowl/shared";
 import { alertChannels, deliverAlert } from "./alerts";
-import { addEvent, addOutage, notShownBefore, shownMatches } from "./timeline";
+import { addEvent, addOutage, goneAtFullRead, notShownBefore, shownMatches } from "./timeline";
 import { claimSlot } from "./admin";
 import {
   displayHost,
@@ -64,6 +64,7 @@ import {
   alertsAfterRead,
   wantsProductRead,
   FIRST_CHECK_DELAY_MS,
+  productTitle,
   scanStuck,
 } from "./shared";
 
@@ -153,20 +154,6 @@ const PRODUCT_SCAN_WATCHED_MS = 15 * 60 * 1000;
 
 /** Reads that may try to confirm a held price before it is dropped. Each one is paid for. */
 const MAX_CONFIRM_ATTEMPTS = 3;
-
-/** The scraper rejects longer titles with a 400, which would fail every check until the monitor parks. */
-const MAX_PRODUCT_TITLE = 500;
-
-/**
- * The product's name, for finding it on the page and naming it in alerts. A
- * listing in a product uses its search result's title. Otherwise it is the
- * product item from the last full read (see productItem).
- */
-function productTitle(monitor: Pick<Doc<"monitors">, "name" | "schema" | "productTitle" | "url">): string {
-  const title = monitor.productTitle ?? productItem(monitor.schema, monitor.url)?.title;
-  const name = typeof title === "string" && title.trim() ? title.trim() : monitor.name;
-  return name.slice(0, MAX_PRODUCT_TITLE);
-}
 
 // Web push payloads are capped around 4KB once encrypted, and going over makes
 // the send throw rather than truncate — the alert would vanish silently.
@@ -497,6 +484,7 @@ export const recordCheckResult = internalMutation({
       updates.schema = args.schema;
       updates.freshReads = [];
     }
+    if (monitor.timelineFrom === undefined) updates.timelineFrom = monitor.checkCount ?? 0;
 
     // A full read records no seen entries, price or stock: only a quick check
     // does. With none yet, that check comes next, not a whole interval later.
@@ -543,6 +531,7 @@ export const recordCheckResult = internalMutation({
       if (monitor.wrongPageSince === undefined) updates.wrongPageSince = now;
     } else if (args.candidateKeys) {
       updates.candidateKeys = args.candidateKeys;
+      updates.unlistedKeys = undefined;
       updates.pageEntries = args.totalItems;
       if (monitor.wrongPageSince !== undefined) updates.wrongPageSince = undefined;
     }
@@ -584,7 +573,9 @@ export const recordCheckResult = internalMutation({
       // the next one finds it new and announces it a second time. Only onto a
       // baseline that exists: with none, the next quick check seeds one silently.
       if (monitor.candidateKeys !== undefined) {
-        updates.candidateKeys = [...new Set([...monitor.candidateKeys, ...updates.matchedKeys as string[]])];
+        const unlisted = newMatchKeys(monitor.candidateKeys, updates.matchedKeys as string[]);
+        updates.candidateKeys = [...monitor.candidateKeys, ...unlisted];
+        updates.unlistedKeys = [...(monitor.unlistedKeys ?? []), ...unlisted];
       }
     } else if (!args.trackMatchKeys && args.matches.length > 0 && monitor.matchedKeys !== undefined) {
       // What a quick check alerted on is announced too. Left out, the next
@@ -609,6 +600,7 @@ export const recordCheckResult = internalMutation({
           ? notShownBefore(monitor, args.matches)
           : args.matches.filter((match) => newKeys.includes(matchKey(match)));
     await addEvent(ctx, monitor._id, { kind: "found", items: found, checkCount });
+    if (args.schema) await addEvent(ctx, monitor._id, { kind: "gone", items: await goneAtFullRead(ctx, monitor, args.schema), checkCount });
 
     // Keyed off new matches, not the running count. The count is "entries on
     // the page meeting your conditions", which stays non-zero for as long as
@@ -621,11 +613,11 @@ export const recordCheckResult = internalMutation({
     // A quick check's prices and matches, so the monitor page agrees with the
     // alert. Not from a held read: that was the wrong page.
     const judged = (args.scoredCandidates ?? []) as ScoredCandidate[];
-    // Entries the last check saw and this one did not. A product's listing
+    // Entries the last quick check saw and this one did not. A product's listing
     // never alerts on its page's entries, so its owner is not told of one going.
     const left =
       args.candidateKeys && !args.candidatesCut && monitor.groupId === undefined
-        ? filterBlacklisted(newMatchKeys(args.candidateKeys, seenBefore).map((url) => ({ url })), monitor.blacklistedItems ?? []).map(({ url }) => url)
+        ? filterBlacklisted(newMatchKeys([...args.candidateKeys, ...(monitor.unlistedKeys ?? [])], seenBefore).map((url) => ({ url })), monitor.blacklistedItems ?? []).map(({ url }) => url)
         : [];
     const fresh =
       !args.schema && !held && (args.entryPrices || judged.length > 0 || left.length > 0)

@@ -116,7 +116,7 @@ describe("what a check found or lost", () => {
 
   // It never alerts on its page's entries, so its owner was never told of one.
   test("a product's listing does not report its page's entries", async () => {
-    const { t, id, check, story } = await hut();
+    const { t, id, check, record, story } = await hut();
     const groupId = await t.run((ctx) =>
       ctx.db.insert("monitorGroups", {
         userId: "user_1", name: "Hut", region: "NZ", alertOn: { priceDrop: true }, checkInterval: "1h", listings: [], createdAt: 0, updatedAt: 0,
@@ -125,6 +125,10 @@ describe("what a check found or lost", () => {
     await check([12]);
     await t.run((ctx) => ctx.db.patch(id, { groupId }));
     await check([]);
+    expect(await story()).toEqual(["found Tuesday 12 January"]);
+    // Nor at a full read, which still lists the night it shows.
+    await t.run((ctx) => ctx.db.patch(id, { schema: { items: [night(12)], matchConditions: {} }, freshReads: [] }));
+    await record({ schema: { items: [night(26)], matchConditions: {} }, items: [night(26)], totalItems: 1, trackMatchKeys: true, aiExtracted: true });
     expect(await story()).toEqual(["found Tuesday 12 January"]);
   });
 
@@ -156,6 +160,61 @@ describe("what a check found or lost", () => {
     await scan([12, 19]);
     await scan([12, 19]);
     expect(await story()).toEqual(["found Tuesday 12 January", "found Tuesday 19 January"]);
+  });
+
+  // A quick check cannot list a match with no link, or one only the AI saw.
+  test("a match only a full read has seen is not called gone by the quick checks after it", async () => {
+    const { record, check, story, shown } = await hut();
+    const items = [night(12), { title: "Tuesday 19 January" }];
+    await record({ schema: { items, matchConditions: { booking: true } }, items, matches: items, trackMatchKeys: true, aiExtracted: true, hasNewMatches: true, matchCount: 2 });
+    await check([12]);
+    await check([12]);
+    expect(await story()).toEqual(["found Tuesday 12 January Tuesday 19 January"]);
+    // One a quick check has listed since can go.
+    await check([]);
+    expect(await story()).toEqual(["found Tuesday 12 January Tuesday 19 January", "gone Tuesday 12 January"]);
+    expect(await shown()).toEqual(["Tuesday 19 January"]);
+  });
+
+  const full = (nights: number[]) => {
+    const items = nights.map(night);
+    return { schema: { items, matchConditions: { booking: true } }, items, matches: items, totalItems: items.length, trackMatchKeys: true, aiExtracted: true, hasNewMatches: items.length > 0, matchCount: items.length };
+  };
+  const showing = { schema: { items: [night(12), night(19)], matchConditions: { booking: true } }, matchedKeys: [key(12), key(19)] };
+
+  test("a match that is gone at a full read or a rescan is recorded", async () => {
+    const { t, id, owner, record, story } = await hut(showing);
+    await record(full([12, 26]));
+    expect(await story()).toEqual(["found Tuesday 26 January", "gone Tuesday 19 January"]);
+    await t.run((ctx) => ctx.db.patch(id, { status: "scanning" }));
+    await owner.mutation(api.monitors.saveScanResult, { id, schema: full([26]).schema, matchCount: 1, matches: [night(26)] });
+    expect((await story()).at(-1)).toBe("gone Tuesday 12 January");
+  });
+
+  // An empty read is a page that did not render. A full one was cut at 50.
+  test("a full read that may have missed it does not call a match gone", async () => {
+    for (const nights of [[], Array.from({ length: 50 }, (_, i) => i + 100)]) {
+      const { record, story } = await hut(showing);
+      await record(full(nights));
+      expect((await story()).filter((line) => line.startsWith("gone"))).toEqual([]);
+    }
+  });
+
+  test("a match still listed under another link or with no link is not gone", async () => {
+    const { record, story } = await hut(showing);
+    const items = [night(12), { title: night(19).title }];
+    await record({ ...full([]), schema: { items, matchConditions: { booking: true } }, items, matches: [night(12)], totalItems: 2 });
+    expect(await story()).toEqual([]);
+  });
+
+  // The page changed nothing: the owner did.
+  test("a match the owner's new words leave out is not gone", async () => {
+    const { t, id, owner, story } = await hut(showing);
+    vi.advanceTimersByTime(1000);
+    await owner.mutation(api.monitors.update, { id, prompt: "a Wednesday in January" });
+    await t.run((ctx) => ctx.db.patch(id, { status: "scanning" }));
+    await owner.mutation(api.monitors.saveScanResult, { id, schema: full([13]).schema, matchCount: 1, matches: [night(13)] });
+    expect(await story()).toEqual(["edited", "found Tuesday 13 January"]);
   });
 
   // Each holds a row; a page of hundreds of matches must not fill it.
@@ -267,7 +326,41 @@ test("an event names the channels that took its alert, and no others", async () 
   expect(await events()).toMatchObject([{ kind: "found", told: ["telegram"] }]);
 });
 
+// One check can record the product's own price and a related item's.
+test("a price alert is noted on the product's own change, not the item beside it", async () => {
+  const { t, id, events } = await hut({ productTitle: "RTX 5080" });
+  const change = (title: string) => ({ title, oldPrice: 1449, newPrice: 1399, change: -50, changePercent: -3.5 });
+  await t.run(async (ctx) => {
+    await ctx.db.insert("monitorEvents", { monitorId: id, at: Date.now(), kind: "price", prices: [change("RTX 5080")] });
+    await ctx.db.insert("monitorEvents", { monitorId: id, at: Date.now() + 1, kind: "price", prices: [change("RTX 5080 White")] });
+  });
+  await t.mutation(internal.timeline.noteTold, { monitorId: id, type: "price", channels: ["email"] });
+  expect((await events()).map((e) => [e.prices![0]!.title, e.told])).toEqual([["RTX 5080 White", undefined], ["RTX 5080", ["email"]]]);
+});
+
+test("the checks a monitor made before the timeline was kept are marked off", async () => {
+  const { check, monitor } = await hut();
+  await check([]);
+  await check([]);
+  expect((await monitor()).timelineFrom).toBe(5);
+});
+
 describe("reading the timeline", () => {
+  test("a list cut at 200 says so", async () => {
+    const { t, id, owner } = await hut();
+    const add = (n: number) => t.run(async (ctx) => {
+      for (let i = 0; i < n; i++) await ctx.db.insert("monitorEvents", { monitorId: id, at: Date.now() - i, kind: "edited" });
+    });
+    const read = async () => {
+      const { events, cut } = (await owner.query(api.timeline.forMonitor, { monitorId: id }))!;
+      return [events.length, cut];
+    };
+    await add(200);
+    expect(await read()).toEqual([200, false]);
+    await add(1);
+    expect(await read()).toEqual([200, true]);
+  });
+
   test("only the owner can", async () => {
     const { t, id, check } = await hut();
     await check([12]);
@@ -320,5 +413,30 @@ describe("filling in the timeline from before it existed", () => {
     expect(await story()).toEqual(all);
     await t.mutation(internal.backfill.seedTimeline, { dryRun: false });
     expect(await story()).toEqual(all);
+  });
+
+  // A run reads the newest rows first and stops at a limit, so a second one would reach older rows.
+  test("a second run adds nothing on a history longer than one run reads", async () => {
+    const { t, id, story } = await hut();
+    await t.run(async (ctx) => {
+      for (let i = 0; i < 510; i++) await ctx.db.insert("scrapeResults", row(id, 1 + i / 100, i % 100 === 0 || i > 505 ? [night(12)] : []));
+    });
+    await t.mutation(internal.backfill.seedTimeline, { dryRun: false });
+    await t.mutation(internal.backfill.seedTimeline, { dryRun: false });
+    expect(await story()).toEqual(["found Tuesday 12 January"]);
+  });
+
+  // One read over Convex's limit would stop the run, and every monitor after it.
+  test("stops reading a heavy history before it is too much", async () => {
+    const { t, id, story } = await hut();
+    const heavy = (n: number) => [{ ...night(n), snippet: "x".repeat(900_000) }];
+    await t.run(async (ctx) => {
+      for (let i = 1; i <= 12; i++) await ctx.db.insert("scrapeResults", row(id, i, heavy(i)));
+    });
+    await t.mutation(internal.backfill.seedTimeline, { dryRun: false });
+    const stored = await t.run((ctx) => ctx.db.query("monitorEvents").collect());
+    expect(stored.length).toBeGreaterThan(3);
+    expect(stored.length).toBeLessThan(9);
+    expect((await story()).at(-1)).toBe("found Tuesday 1 January");
   });
 });
