@@ -13,6 +13,7 @@ import {
   isGreatWalkForm,
   isProductMonitor,
   listingCurrency,
+  MAX_PAGE_CANDIDATES,
   priceChange,
   printedCurrency,
   productItem,
@@ -24,9 +25,11 @@ import {
   type PriceChange,
 } from "@prowl/shared";
 import { alertChannels, deliverAlert } from "./alerts";
+import { addEvent, addOutage, goneAtFullRead, notShownBefore, repriced } from "./timeline";
 import { claimSlot } from "./admin";
 import {
   displayHost,
+  filterBlacklisted,
   isBlockedError,
   isProxyFirstHost,
   sprintOfferTo,
@@ -61,6 +64,7 @@ import {
   alertsAfterRead,
   wantsProductRead,
   FIRST_CHECK_DELAY_MS,
+  productTitle,
   scanStuck,
 } from "./shared";
 
@@ -83,25 +87,6 @@ function dedupeByKey<T extends ItemLike>(items: T[]): T[] {
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
-  });
-}
-
-/** Filter out blacklisted items from a matches array based on item title/url keys */
-function filterBlacklisted<T extends ItemLike>(matches: T[], blacklist: string[]): T[] {
-  if (!blacklist || blacklist.length === 0) return matches;
-  // Both forms of every stored key. A blacklist entry saved from a listing
-  // whose URL carries a per-request token would otherwise stop matching the
-  // moment the page was scraped again, and the hidden item would come back.
-  const blacklistSet = new Set<string>();
-  for (const key of blacklist) {
-    blacklistSet.add(key);
-    blacklistSet.add(canonicalUrl(key));
-  }
-  return matches.filter((m) => {
-    // Match the same key logic as getItemKey in @prowl/shared
-    const url = m.url ? String(m.url) : null;
-    const key = url ?? `${String(m.title ?? "")}-${String(m.price ?? "")}`;
-    return !blacklistSet.has(key) && !blacklistSet.has(canonicalUrl(key));
   });
 }
 
@@ -169,20 +154,6 @@ const PRODUCT_SCAN_WATCHED_MS = 15 * 60 * 1000;
 
 /** Reads that may try to confirm a held price before it is dropped. Each one is paid for. */
 const MAX_CONFIRM_ATTEMPTS = 3;
-
-/** The scraper rejects longer titles with a 400, which would fail every check until the monitor parks. */
-const MAX_PRODUCT_TITLE = 500;
-
-/**
- * The product's name, for finding it on the page and naming it in alerts. A
- * listing in a product uses its search result's title. Otherwise it is the
- * product item from the last full read (see productItem).
- */
-function productTitle(monitor: Pick<Doc<"monitors">, "name" | "schema" | "productTitle" | "url">): string {
-  const title = monitor.productTitle ?? productItem(monitor.schema, monitor.url)?.title;
-  const name = typeof title === "string" && title.trim() ? title.trim() : monitor.name;
-  return name.slice(0, MAX_PRODUCT_TITLE);
-}
 
 // Web push payloads are capped around 4KB once encrypted, and going over makes
 // the send throw rather than truncate — the alert would vanish silently.
@@ -315,6 +286,8 @@ export const recordCheckResult = internalMutation({
     trackMatchKeys: v.optional(v.boolean()),
     // Every entry the keyword filter picked this check, judged or not.
     candidateKeys: v.optional(v.array(v.string())),
+    /** The page had more entries than the scraper sends, so one missing here may still be on it. */
+    candidatesCut: v.optional(v.boolean()),
     candidatePrices: v.optional(v.array(v.object({ key: v.string(), price: v.number() }))),
     /** Every priced listing on the page, from a quick check. */
     entryPrices: v.optional(v.array(v.object({ url: v.string(), prices: v.array(v.number()), currency: v.optional(v.string()) }))),
@@ -383,6 +356,7 @@ export const recordCheckResult = internalMutation({
             : null;
 
       if (parkReason) {
+        await addOutage(ctx, monitor, "stopped", parkMessage(parkReason));
         await ctx.db.patch(args.monitorId, {
           status: "error",
           lastError: parkMessage(parkReason),
@@ -397,6 +371,7 @@ export const recordCheckResult = internalMutation({
       }
 
       if (retryCount >= MAX_RETRIES) {
+        await addOutage(ctx, monitor, "failed", args.error);
         await ctx.db.patch(args.monitorId, {
           status: "error",
           lastError: args.error,
@@ -509,6 +484,7 @@ export const recordCheckResult = internalMutation({
       updates.schema = args.schema;
       updates.freshReads = [];
     }
+    if (monitor.timelineFrom === undefined) updates.timelineFrom = monitor.checkCount ?? 0;
 
     // A full read records no seen entries, price or stock: only a quick check
     // does. With none yet, that check comes next, not a whole interval later.
@@ -555,6 +531,7 @@ export const recordCheckResult = internalMutation({
       if (monitor.wrongPageSince === undefined) updates.wrongPageSince = now;
     } else if (args.candidateKeys) {
       updates.candidateKeys = args.candidateKeys;
+      updates.unlistedKeys = undefined;
       updates.pageEntries = args.totalItems;
       if (monitor.wrongPageSince !== undefined) updates.wrongPageSince = undefined;
     }
@@ -596,7 +573,9 @@ export const recordCheckResult = internalMutation({
       // the next one finds it new and announces it a second time. Only onto a
       // baseline that exists: with none, the next quick check seeds one silently.
       if (monitor.candidateKeys !== undefined) {
-        updates.candidateKeys = [...new Set([...monitor.candidateKeys, ...updates.matchedKeys as string[]])];
+        const unlisted = newMatchKeys(monitor.candidateKeys, updates.matchedKeys as string[]);
+        updates.candidateKeys = [...monitor.candidateKeys, ...unlisted];
+        updates.unlistedKeys = [...(monitor.unlistedKeys ?? []), ...unlisted];
       }
     } else if (!args.trackMatchKeys && args.matches.length > 0 && monitor.matchedKeys !== undefined) {
       // What a quick check alerted on is announced too. Left out, the next
@@ -607,6 +586,25 @@ export const recordCheckResult = internalMutation({
     if (!args.trackMatchKeys && args.matches.length > 0) {
       const passed = (args.matches as Record<string, unknown>[]).map(matchKey);
       updates.passedKeys = [...new Set([...(monitor.passedKeys ?? monitor.matchedKeys ?? []), ...passed])];
+    }
+
+    const checkCount = (monitor.checkCount ?? 0) + 1;
+    if (monitor.lastError !== undefined) await addOutage(ctx, monitor, "recovered");
+    // Full reads list every current match. With no baseline to say which are
+    // new, the new ones are those the page was not already showing. One that
+    // went has its key in the baseline still.
+    const went = new Set(monitor.freshReads?.filter((read) => read.gone).map((read) => read.key));
+    const found = !args.hasNewMatches || args.unchanged
+      ? []
+      : !args.trackMatchKeys
+        ? args.matches
+        : monitor.matchedKeys === undefined
+          ? notShownBefore(monitor, args.matches)
+          : args.matches.filter((match) => newKeys.includes(matchKey(match)) || went.has(matchKey(match)));
+    await addEvent(ctx, monitor._id, { kind: "found", items: found, checkCount });
+    if (args.schema) {
+      await addEvent(ctx, monitor._id, { kind: "gone", items: await goneAtFullRead(ctx, monitor, args.schema), checkCount });
+      await addEvent(ctx, monitor._id, { kind: "price", prices: repriced(monitor, { schema: args.schema, freshReads: [] }, found), checkCount });
     }
 
     // Keyed off new matches, not the running count. The count is "entries on
@@ -620,15 +618,26 @@ export const recordCheckResult = internalMutation({
     // A quick check's prices and matches, so the monitor page agrees with the
     // alert. Not from a held read: that was the wrong page.
     const judged = (args.scoredCandidates ?? []) as ScoredCandidate[];
+    // Entries the last quick check saw and this one did not. A product's listing
+    // never alerts on its page's entries, so its owner is not told of one going.
+    const left =
+      args.candidateKeys && !args.candidatesCut && monitor.groupId === undefined
+        ? filterBlacklisted(newMatchKeys([...args.candidateKeys, ...(monitor.unlistedKeys ?? [])], seenBefore).map((url) => ({ url })), monitor.blacklistedItems ?? []).map(({ url }) => url)
+        : [];
     const fresh =
-      !args.schema && !held && (args.entryPrices || judged.length > 0)
+      !args.schema && !held && (args.entryPrices || judged.length > 0 || left.length > 0)
         ? readFresh(monitor, {
             entries: args.entryPrices ?? [],
             judged: judgedEntries(judged, args.matches as Record<string, unknown>[]),
             productRead: wantsProductRead(monitor),
+            left,
           })
         : null;
-    if (fresh) updates.freshReads = fresh.reads;
+    if (fresh) {
+      updates.freshReads = fresh.reads;
+      await addEvent(ctx, monitor._id, { kind: "gone", items: fresh.gone, checkCount });
+      await addEvent(ctx, monitor._id, { kind: "price", prices: repriced(monitor, { freshReads: fresh.reads }, found), checkCount });
+    }
 
     await ctx.db.patch(args.monitorId, updates);
 
@@ -1405,6 +1414,7 @@ async function runQuickCheck(
   const totalEntries = typeof result.totalEntries === "number" ? result.totalEntries : candidates.length;
   const blacklist = (monitor.blacklistedItems ?? []) as string[];
   const visible = dedupeByKey(filterBlacklisted(candidates, blacklist));
+  const candidatesCut = candidates.length === MAX_PAGE_CANDIDATES;
 
   const candidateKeys = visible.map(matchKey).filter(Boolean);
   // Entries already seen last check are not worth judging again, whatever the
@@ -1486,6 +1496,7 @@ async function runQuickCheck(
       matches: [],
       contentFingerprint: contentHash,
       candidateKeys: seenAfterCheck,
+      candidatesCut,
       candidatePrices: pricesAfterCheck(new Set()),
       entryPrices: result.entryPrices,
       productChange,
@@ -1562,6 +1573,7 @@ async function runQuickCheck(
     scoredCandidates: scored,
     contentFingerprint: leftForNext ? undefined : contentHash,
     candidateKeys: seenAfterCheck.filter((k) => !unjudged.has(k)),
+    candidatesCut,
     candidatePrices: pricesAfterCheck(repricedLater),
     entryPrices: result.entryPrices,
     productChange,
@@ -2026,6 +2038,12 @@ export const recordProductRead = internalMutation({
     const from = oldPrice !== undefined && oldCurrency === currency && oldPrice !== newPrice ? fromMinorUnits(oldPrice, oldCurrency!) : null;
     const to = newPrice !== undefined && currency !== undefined ? fromMinorUnits(newPrice, currency) : null;
     const change = from !== null && to !== null ? priceChange(productTitle(monitor), from, to, currency) : undefined;
+
+    const checkCount = (monitor.checkCount ?? 0) + 1;
+    if (change) await addEvent(ctx, monitor._id, { kind: "price", prices: [change], checkCount });
+    if (args.inStock !== null && previous.inStock !== undefined && args.inStock !== previous.inStock) {
+      await addEvent(ctx, monitor._id, { kind: args.inStock ? "in_stock" : "out_of_stock", checkCount });
+    }
 
     const inStock = args.inStock ?? previous.inStock;
     // Only what this read made out: the last known price can be older than the full read on show.

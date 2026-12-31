@@ -59,6 +59,19 @@ export const priceCardValidator = v.object({
   buyable: v.optional(v.boolean()),
 });
 
+/** What a monitor's timeline can say happened. */
+export const eventKind = v.union(
+  v.literal("found"),
+  v.literal("gone"),
+  v.literal("price"),
+  v.literal("in_stock"),
+  v.literal("out_of_stock"),
+  v.literal("failed"),
+  v.literal("stopped"),
+  v.literal("recovered"),
+  v.literal("edited"),
+);
+
 export const alertType = v.union(v.literal("match"), v.literal("stock"), v.literal("price"));
 
 /**
@@ -110,6 +123,8 @@ export default defineSchema({
     lastError: v.optional(v.string()),
     matchCount: v.number(),
     checkCount: v.optional(v.number()),
+    /** checkCount when monitorEvents began to be kept: 0, or higher on a monitor older than them. */
+    timelineFrom: v.optional(v.number()),
     retryCount: v.optional(v.number()),
     // When the last error alert went out, so a flapping monitor sends one per
     // ERROR_ALERT_COOLDOWN_MS rather than one per flap. Not set by the park notice.
@@ -125,6 +140,9 @@ export default defineSchema({
     // still remembered as seen — otherwise it reads as new every check and
     // buys another scoring call forever.
     candidateKeys: v.optional(v.array(v.string())),
+    // Those of candidateKeys that only a full read has seen. A quick check
+    // may not be able to list them, so one missing there has not gone.
+    unlistedKeys: v.optional(v.array(v.string())),
     // How many entries the page held at the last quick check that was
     // believed. A read with under half of them and none of candidateKeys is
     // the wrong page (a consent wall, a soft block), and replaces neither.
@@ -147,6 +165,7 @@ export default defineSchema({
       currency: v.optional(v.string()),
       inStock: v.optional(v.union(v.boolean(), v.null())),
       turnedDown: v.optional(v.boolean()),
+      gone: v.optional(v.boolean()),
       text: v.optional(v.string()),
       found: v.optional(v.object({ title: v.string(), url: v.string(), currency: v.optional(v.string()) })),
     }))),
@@ -296,6 +315,37 @@ export default defineSchema({
     currency: v.string(),
     readAt: v.number(),
   }).index("by_monitorId", ["monitorId", "readAt"]),
+
+  // What happened on a monitor, for the timeline on its page. A check that
+  // found nothing new adds no row: checkCount tells how many came between two.
+  monitorEvents: defineTable({
+    monitorId: v.id("monitors"),
+    at: v.number(),
+    kind: eventKind,
+    /** Successful checks by then. Absent on rows filled in from before the timeline existed. */
+    checkCount: v.optional(v.number()),
+    items: v.optional(v.array(v.object({
+      key: v.string(),
+      title: v.string(),
+      url: v.optional(v.string()),
+      price: v.optional(v.number()),
+      currency: v.optional(v.string()),
+    }))),
+    prices: v.optional(v.array(v.object({
+      title: v.string(),
+      oldPrice: v.number(),
+      newPrice: v.number(),
+      change: v.number(),
+      changePercent: v.number(),
+      currency: v.optional(v.string()),
+    }))),
+    /** How many there were, when more than the row keeps. */
+    total: v.optional(v.number()),
+    /** Why a check failed. */
+    note: v.optional(v.string()),
+    /** The channels that took the alert about it. */
+    told: v.optional(v.array(v.string())),
+  }).index("by_monitorId", ["monitorId", "at"]),
 
   // One read of a page in WATCHED_PAGES: every card on it, so the rule for the
   // price a chart shows can change without losing the past. Public data that

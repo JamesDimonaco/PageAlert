@@ -1,11 +1,10 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use, useEffect, useRef, useState } from "react";
 import { pauseToast } from "@/lib/monitor-list";
 import { isPausedOrPausing, pausePending } from "@/convex/shared";
 import { PausePendingBadge } from "@/components/prowl/monitor-card";
 import { Button, buttonVariants } from "@/components/ui/button";
-import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Badge } from "@/components/ui/badge";
 import { StatusBadge } from "@/components/prowl/status-badge";
 import { AutoPauseNote } from "@/components/prowl/auto-pause-note";
@@ -13,9 +12,8 @@ import { FindStoresButton, OutOfStockCallout, showOutOfStock, useFindStores } fr
 import { SpeedUpsell } from "@/components/prowl/speed-upsell";
 import { DeleteDialog } from "@/components/prowl/delete-dialog";
 import { intervalLabel } from "@/components/prowl/interval-selector";
-import { OverviewTab } from "@/components/prowl/monitor-tabs/overview-tab";
-import { ItemsTab } from "@/components/prowl/monitor-tabs/items-tab";
-import { HistoryTab } from "@/components/prowl/monitor-tabs/history-tab";
+import { Overview } from "@/components/prowl/monitor-page/overview";
+import { Items } from "@/components/prowl/monitor-page/items";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -28,11 +26,9 @@ import {
   Pause,
   Trash2,
   Loader2,
-  LayoutDashboard,
-  List,
-  History,
   MoreVertical,
   Copy,
+  RotateCw,
   Bell,
   BellOff,
   Clock,
@@ -42,7 +38,7 @@ import {
 import Link from "next/link";
 import { BackLink } from "@/components/prowl/back-link";
 import { useRouter, useSearchParams } from "next/navigation";
-import { useMonitor, useMonitorResults, useMonitors } from "@/hooks/use-monitors";
+import { useMonitor, useMonitors } from "@/hooks/use-monitors";
 import { useTier } from "@/hooks/use-tier";
 import { useMutation, useQuery } from "convex/react";
 import { api } from "@/convex/_generated/api";
@@ -53,7 +49,8 @@ import type { Id } from "@/convex/_generated/dataModel";
 import type { ExtractedItem, ExtractionSchema } from "@prowl/shared";
 import { toast } from "sonner";
 import { trackEvent, captureException } from "@/lib/posthog";
-import { timeAgo } from "@/lib/time";
+import { timeAgo, timeUntil } from "@/lib/time";
+import { CHANNEL_NAMES } from "@/lib/timeline";
 import { errorText } from "@/lib/utils";
 
 // Extended monitor type until Convex types are regenerated with npx convex dev
@@ -69,13 +66,18 @@ export default function MonitorDetailPage({
   const { id } = use(params);
   const monitorId = id as Id<"monitors">;
   const monitor = useMonitor(monitorId);
+  // "Rescan now" in the toast after a save was made before the new words arrived.
+  const latestMonitor = useRef(monitor);
+  useEffect(() => {
+    latestMonitor.current = monitor;
+  }, [monitor]);
   // Tells a running scan from a stuck one; a minute is fine enough.
   const [now, setNow] = useState(() => Date.now());
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 60_000);
     return () => clearInterval(id);
   }, []);
-  const results = useMonitorResults(monitorId);
+  const timeline = useQuery(api.timeline.forMonitor, { monitorId });
   const { monitors, togglePause, deleteMonitor, toggleMute } = useMonitors();
   const { maxMonitors, tier, resolved: tierResolved } = useTier();
   // Set by the create sheet when a first scan lands here. Read once, then
@@ -103,13 +105,25 @@ export default function MonitorDetailPage({
   }, [searchParams, openFindStores, id, router]);
 
   const [deleteOpen, setDeleteOpen] = useState(false);
-  const [tab, setTab] = useState<"overview" | "items" | "history">("overview");
+  // In the URL, so the browser's Back button returns to the monitor.
+  const viewingItems = searchParams.get("view") === "items";
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   function openSettings() {
-    setTab("overview");
     setSettingsOpen(true);
+    if (viewingItems) {
+      router.push(`/dashboard/monitors/${id}#monitor-settings`);
+      return;
+    }
+    requestAnimationFrame(() => document.getElementById("monitor-settings")?.scrollIntoView({ behavior: "smooth" }));
+  }
+
+  function viewItems() {
+    // Leaving unmounts the settings form and its edits, so close it rather
+    // than reopen it blank on the way back.
+    setSettingsOpen(false);
+    router.push(`/dashboard/monitors/${id}?view=items`);
   }
 
   async function handleToggleMute() {
@@ -123,8 +137,10 @@ export default function MonitorDetailPage({
     }
   }
 
-  async function handleRescan(id: Id<"monitors">) {
+  async function handleRescan() {
+    const monitor = latestMonitor.current;
     if (!monitor) return;
+    const id = monitorId;
 
     const startTime = Date.now();
 
@@ -153,7 +169,7 @@ export default function MonitorDetailPage({
         aiConfidence: json.schema?.insights?.confidence,
         strategy: "manual-rescan",
       }).catch((e) => captureException(e, { context: "createLog_rescan", monitorId: id }));
-      toast.success("Rescan complete", { description: `${totalItems} items, ${matchCount} matches` });
+      toast.success("Rescan complete", { description: `${matchCount} match${matchCount === 1 ? "" : "es"} on the page`  });
     } catch (e) {
       const msg = errorText(e, e instanceof Error ? e.message : "Rescan failed");
       const durationMs = Date.now() - startTime;
@@ -205,7 +221,6 @@ export default function MonitorDetailPage({
 
   const proxyFloored = isProxyFloored(monitor);
 
-  const CHANNEL_NAMES: Record<string, string> = { email: "email", push: "browser", telegram: "Telegram", discord: "Discord", sms: "text" };
   // An unset list means "send on every configured channel" (alertChannels in convex/alerts.ts),
   // not "send on none" — monitors created before the field existed have no list.
   const explicitChannels = monitor.notificationChannels;
@@ -251,9 +266,6 @@ export default function MonitorDetailPage({
               </Badge>
             </Link>
           )}
-          <p className="text-muted-foreground mt-1.5 text-sm leading-relaxed line-clamp-2" title={monitor.prompt}>
-            &ldquo;{monitor.prompt}&rdquo;
-          </p>
           {monitor.autoPausedAt !== undefined && (
             <div className="mt-2">
               <AutoPauseNote autoPausedAt={monitor.autoPausedAt} />
@@ -274,7 +286,7 @@ export default function MonitorDetailPage({
               <Clock className="h-3 w-3" />
               {intervalLabel(proxyFloored ? "6h" : monitor.checkInterval)}
             </span>
-            <span>{monitor.lastCheckedAt ? `Checked ${timeAgo(monitor.lastCheckedAt).toLowerCase()}` : "Not checked yet"}</span>
+            <span>{monitor.lastCheckedAt ? `Checked ${timeAgo(monitor.lastCheckedAt).toLowerCase()}` : "Not checked yet"}{monitor.status === "active" && timeUntil(monitor.nextCheckAt) ? `, next ${timeUntil(monitor.nextCheckAt)}` : ""}</span>
             <span>{monitor.checkCount ?? 0} check{(monitor.checkCount ?? 0) !== 1 && "s"}</span>
             {!alertsOff ? (
               <button
@@ -340,6 +352,9 @@ export default function MonitorDetailPage({
                   <><Pause className="mr-2 h-4 w-4" /> Pause</>
                 )}
               </DropdownMenuItem>
+              <DropdownMenuItem disabled={monitor.status === "scanning"} onClick={handleRescan}>
+                <RotateCw className="mr-2 h-4 w-4" /> Rescan
+              </DropdownMenuItem>
               <DropdownMenuItem onClick={handleToggleMute}>
                 {m.muted ? (
                   <><Bell className="mr-2 h-4 w-4" /> Unmute</>
@@ -373,60 +388,13 @@ export default function MonitorDetailPage({
       {canConvert && soldOut && <OutOfStockCallout url={monitor.url} onFind={findStores.open} />}
       {canConvert && findStores.dialog}
 
-      {/* Tabs */}
-      <Tabs
-        value={tab}
-        onValueChange={(v) => {
-          // Leaving Overview unmounts the settings form and its edit state, so
-          // close it rather than reopening it blank on the way back.
-          if (v !== "overview") setSettingsOpen(false);
-          setTab(v as typeof tab);
-        }}
-      >
-        <TabsList>
-          <TabsTrigger value="overview">
-            <LayoutDashboard className="hidden sm:block" />
-            Overview
-          </TabsTrigger>
-          <TabsTrigger value="items">
-            <List className="hidden sm:block" />
-            Items
-            {allItems.length > 0 && (
-              <span className="ml-1.5 text-xs text-muted-foreground">{allItems.length}</span>
-            )}
-          </TabsTrigger>
-          <TabsTrigger value="history">
-            <History className="hidden sm:block" />
-            History
-            {results.length > 0 && (
-              <span className="ml-1.5 text-xs text-muted-foreground">{results.length}</span>
-            )}
-          </TabsTrigger>
-        </TabsList>
-
-        <TabsContent value="overview" className="mt-6">
-          <OverviewTab
-            monitorId={monitorId}
-            monitor={monitor}
-            matches={matches}
-            items={allItems.filter((item) => !isHidden(item))}
-            conditions={conditions}
-            results={results}
-            scores={scores}
-            now={now}
-            onRescan={handleRescan}
-            onFindStores={findInBanner ? findStores.open : undefined}
-            onToggleMute={handleToggleMute}
-            settingsOpen={settingsOpen}
-            onSettingsOpenChange={setSettingsOpen}
-            onAdjustFilters={() => { setFiltersOpen(true); setTab("items"); }}
-            onViewItems={() => setTab("items")}
-            displayInterval={proxyFloored ? "6h" : monitor.checkInterval}
-          />
-        </TabsContent>
-
-        <TabsContent value="items" className="mt-6">
-          <ItemsTab
+      {viewingItems ? (
+        <div className="space-y-4">
+          <div>
+            <BackLink href={`/dashboard/monitors/${id}`}>Back to the latest</BackLink>
+            <h2 className="section-title mt-2">Everything we read</h2>
+          </div>
+          <Items
             monitorId={monitorId}
             allItems={allItems}
             schema={schema}
@@ -435,12 +403,27 @@ export default function MonitorDetailPage({
             showFilters={filtersOpen}
             onShowFiltersChange={setFiltersOpen}
           />
-        </TabsContent>
-
-        <TabsContent value="history" className="mt-6">
-          <HistoryTab results={results} />
-        </TabsContent>
-      </Tabs>
+        </div>
+      ) : (
+        <Overview
+          monitorId={monitorId}
+          monitor={monitor}
+          matches={matches}
+          items={allItems.filter((item) => !isHidden(item))}
+          conditions={conditions}
+          timeline={timeline}
+          scores={scores}
+          now={now}
+          onRescan={handleRescan}
+          onFindStores={findInBanner ? findStores.open : undefined}
+          onToggleMute={handleToggleMute}
+          settingsOpen={settingsOpen}
+          onSettingsOpenChange={setSettingsOpen}
+          onAdjustFilters={() => { setFiltersOpen(true); viewItems(); }}
+          onViewItems={viewItems}
+          displayInterval={intervalLabel(proxyFloored ? "6h" : monitor.checkInterval)}
+        />
+      )}
 
       <DeleteDialog
         open={deleteOpen}

@@ -170,7 +170,7 @@ export const sendMatchAlert = internalAction({
     /** The owner's user id when they are on Free: adds the Sprint pass offer. */
     offerSprintTo: v.optional(v.string()),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<boolean> => {
     const safeName = esc(args.monitorName);
     const sprintUrl = `${APP_URL}/dashboard/settings?tab=billing&from=match_email`;
     const sprintPitch = "Free checks every 6 hours, and restocks can sell out in minutes. A $4 Sprint pass checks every 15 minutes for 30 days, with no subscription.";
@@ -260,6 +260,7 @@ export const sendMatchAlert = internalAction({
         properties: { placement: "match_email", current_tier: "free", target_plan: "sprint" },
       });
     }
+    return sent;
   },
 });
 
@@ -343,7 +344,7 @@ export const sendProductAlert = internalAction({
     headline: v.string(),
     message: v.string(),
   },
-  handler: async (ctx, args) => {
+  handler: async (ctx, args): Promise<boolean> => {
     const html = `
 <!DOCTYPE html>
 <html>
@@ -371,7 +372,7 @@ export const sendProductAlert = internalAction({
 </body>
 </html>`;
 
-    await send(ctx, {
+    return send(ctx, {
       to: args.to,
       subject: `${args.headline}: ${args.productTitle}`,
       html,

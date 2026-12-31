@@ -40,7 +40,3 @@ export function useMonitors() {
 export function useMonitor(id: Id<"monitors"> | null | undefined) {
   return useQuery(api.monitors.get, id ? { id } : "skip");
 }
-
-export function useMonitorResults(monitorId: Id<"monitors">) {
-  return useQuery(api.monitors.getResults, { monitorId }) ?? [];
-}

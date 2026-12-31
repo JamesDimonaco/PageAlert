@@ -398,7 +398,8 @@ async function sendAlert(
     if (reservation.notice) {
       const { limit, at, canUpgrade } = reservation.notice;
       await postToTwilio(ctx, to, formatQuotaExhaustedSms({ limit, now: new Date(at), canUpgrade }));
-      return true;
+      // They got the notice, not the alert.
+      return false;
     }
     console.log(`[sms] refused for ${userId}: ${reservation.reason}`);
     return false;
@@ -428,8 +429,8 @@ export const sendMatchAlert = internalAction({
     monitorId: v.string(),
     matchCount: v.number(),
   },
-  handler: async (ctx, args) => {
-    await sendAlert(
+  handler: async (ctx, args): Promise<boolean> => {
+    return sendAlert(
       ctx,
       args.userId,
       args.phone,
@@ -451,8 +452,8 @@ export const sendProductAlert = internalAction({
     what: v.string(),
     productTitle: v.string(),
   },
-  handler: async (ctx, args) => {
-    await sendAlert(
+  handler: async (ctx, args): Promise<boolean> => {
+    return sendAlert(
       ctx,
       args.userId,
       args.phone,

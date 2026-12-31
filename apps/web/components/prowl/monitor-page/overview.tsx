@@ -2,21 +2,20 @@
 
 import { useState, useEffect } from "react";
 import { Card, CardContent } from "@/components/ui/card";
-import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Label } from "@/components/ui/label";
-import { AiInsightsCard } from "@/components/prowl/ai-insights";
+import { Latest, type Scores } from "@/components/prowl/monitor-page/latest";
+import { LookFor } from "@/components/prowl/monitor-page/look-for";
+import { Timeline } from "@/components/prowl/monitor-page/timeline";
 import { IntervalSelector } from "@/components/prowl/interval-selector";
 import { BlockedStores } from "@/components/prowl/find-stores";
 import { MonitorChannelNudge } from "@/components/prowl/channel-coverage";
 import { ChannelSelector, defaultChannels, useConfiguredChannels, type Channel } from "@/components/prowl/channel-selector";
 import { AlertOnFields, alertOnFromFields, targetText, type PriceChoice } from "@/components/prowl/alert-on-fields";
 import {
-  ExternalLink,
   List,
-  CheckCircle2,
   ChevronDown,
   ChevronUp,
   Settings2,
@@ -27,42 +26,37 @@ import {
   RotateCw,
   Bell,
   BellOff,
-  TrendingDown,
-  TrendingUp,
   SlidersHorizontal,
 } from "lucide-react";
 import type { Id } from "@/convex/_generated/dataModel";
-import type { Doc } from "@/convex/_generated/dataModel";
-import type { ExtractedItem, ExtractionSchema, MatchConditions, PriceChange } from "@prowl/shared";
-import { MatchChecks } from "@/components/prowl/match-checks";
+import type { ExtractedItem, ExtractionSchema, MatchConditions } from "@prowl/shared";
 import { PriceHistory } from "@/components/prowl/price-history";
-import { currencyExponent, getItemKey, isProductMonitor, itemIdentity, matchConfidence, MATCH_CONFIDENCE_LABEL, productItem } from "@prowl/shared";
+import { currencyExponent, isProductMonitor, productItem } from "@prowl/shared";
 import { useMutation } from "convex/react";
 import { api } from "@/convex/_generated/api";
 import { parkReasonOf, wantsProductRead } from "@/convex/shared";
-import { timeAgo, timeUntil } from "@/lib/time";
-import { formatPrice, toSafeUrl } from "@/lib/format";
-import { cn, errorText } from "@/lib/utils";
+import { timeUntil } from "@/lib/time";
+import type { TimelineEvent } from "@/lib/timeline";
+import { errorText } from "@/lib/utils";
 import { toast } from "sonner";
 import { trackEvent } from "@/lib/posthog";
 
-interface OverviewTabProps {
+interface OverviewProps {
   monitorId: Id<"monitors">;
   monitor: {
     name: string;
     url: string;
     prompt: string;
     checkInterval: string;
-    lastCheckedAt?: number;
-    lastMatchAt?: number;
-    matchCount: number;
     checkCount?: number;
+    createdAt: number;
+    lastAiExtractAt?: number;
+    timelineFrom?: number;
     schema?: unknown;
     groupId?: Id<"monitorGroups">;
     status: string;
     lastError?: string;
     retryCount?: number;
-    proxyBlockCount?: number;
     nextCheckAt?: number;
     notificationChannels?: string[];
     proxyPreferred?: boolean;
@@ -74,10 +68,11 @@ interface OverviewTabProps {
   /** Every item on the page, matching or not */
   items: ExtractedItem[];
   conditions: MatchConditions;
-  results: Doc<"scrapeResults">[];
-  scores: Record<string, { matchScore: number; matchReason: string }>;
+  /** Undefined while it loads. */
+  timeline?: { events: TimelineEvent[]; windowDays: number; cut: boolean } | null;
+  scores: Scores;
   now: number;
-  onRescan?: (id: Id<"monitors">) => Promise<void>;
+  onRescan: () => Promise<void>;
   onToggleMute?: () => Promise<unknown>;
   /** Set while the page has never been read, when another shop may be the way through. */
   onFindStores?: () => void;
@@ -96,7 +91,7 @@ type CheckInterval = "5m" | "15m" | "30m" | "1h" | "6h" | "24h";
  * else the full extract's. Empty when neither is known, so the user picks
  * one rather than a guess turning their target into another currency.
  */
-function productCurrency(monitor: OverviewTabProps["monitor"]): string {
+function productCurrency(monitor: OverviewProps["monitor"]): string {
   const itemCurrency = productItem(monitor.schema, monitor.url)?.currency;
   const candidate = monitor.lastSeen?.currency ?? (typeof itemCurrency === "string" ? itemCurrency.toUpperCase() : "");
   return currencyExponent(candidate) === null ? "" : candidate;
@@ -104,15 +99,10 @@ function productCurrency(monitor: OverviewTabProps["monitor"]): string {
 
 const RETRY_LIMIT = 3;
 const RETRY_WINDOW_MS = 60 * 60 * 1000; // 1 hour
-const ROWS_SHOWN = 8;
 
-export function OverviewTab({ monitorId, monitor, matches, items, conditions, results, scores, now, onRescan, onToggleMute, onFindStores, settingsOpen, onSettingsOpenChange, onAdjustFilters, onViewItems, displayInterval }: OverviewTabProps) {
-  const totalItems = items.length;
-  const itemsWord = totalItems === 1 ? "item" : "items";
+export function Overview({ monitorId, monitor, matches, items, conditions, timeline, scores, now, onRescan, onToggleMute, onFindStores, settingsOpen, onSettingsOpenChange, onAdjustFilters, onViewItems, displayInterval }: OverviewProps) {
   // From the items as last seen, so "now £1,449" is not a fortnight old.
   const product = productItem({ items }, monitor.url);
-  const [insightsOpen, setInsightsOpen] = useState(false);
-  const [showAll, setShowAll] = useState(false);
   const [retrying, setRetrying] = useState(false);
 
   // Dismissing the low-confidence banner is per-monitor and sticky — a
@@ -147,139 +137,28 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
   }, [retryTimestamps, storageKey]);
 
   const recentRetries = retryTimestamps.filter((t) => now - t < RETRY_WINDOW_MS);
-  const canRetry = monitor.status === "error" && onRescan && recentRetries.length < RETRY_LIMIT && !retrying;
+  const canRetry = monitor.status === "error" && recentRetries.length < RETRY_LIMIT && !retrying;
 
   async function handleRetry() {
     if (!canRetry) return;
     setRetrying(true);
     setRetryTimestamps((prev) => [...prev, Date.now()]);
     try {
-      await onRescan!(monitorId);
+      await onRescan();
     } finally {
       setRetrying(false);
     }
   }
 
-  const schema = monitor.schema as ExtractionSchema | undefined;
+  const insights = (monitor.schema as ExtractionSchema | undefined)?.insights;
+  const failing = monitor.status === "error" || (monitor.retryCount ?? 0) > 0;
+  const events = timeline?.events ?? [];
+  const editedAt = events.find((event) => event.kind === "edited")?.at;
 
-  const insights = schema?.insights;
-
-  // Titles that appeared on the most recent check. `changes.added` is the only
-  // honest source: hasNewMatches is written from matchCount on the initial-scan
-  // and full-extract paths, where the stored `matches` is every current match,
-  // so keying off it badged the whole list as new. On the very first check
-  // there is no previous result to diff, and everything really is new.
-  const titleKey = (item: ExtractedItem) =>
-    String(item.title ?? item.name ?? "").toLowerCase();
-  // On a first scan everything is new, but 28 badges teaches the reader the
-  // badge means nothing. Say it once above the list instead, so the badge only
-  // ever means "appeared since your last alert".
-  const isFirstScan = results.length <= 1;
-  const newTitles = new Set<string>(
-    isFirstScan
-      ? []
-      : ((results[0]?.changes?.added ?? []) as ExtractedItem[]).map(titleKey),
-  );
-
-  // Newest price change per title across the loaded results window, keyed by
-  // lowercase title (the same join HistoryTab uses). Only kept when the change
-  // landed on the price we are showing now, so a stale delta never appears.
-  const priceChangeByTitle = new Map<string, PriceChange>();
-  for (const r of results) {
-    for (const pc of r.changes?.priceChanges ?? []) {
-      const k = pc.title.toLowerCase();
-      if (!priceChangeByTitle.has(k)) priceChangeByTitle.set(k, pc);
-    }
-  }
-
-  const sortedMatches = [...matches].sort((a, b) => {
-    const aNew = newTitles.has(titleKey(a));
-    const bNew = newTitles.has(titleKey(b));
-    if (aNew !== bNew) return aNew ? -1 : 1;
-    return 0;
-  });
-  const visibleMatches = showAll ? sortedMatches : sortedMatches.slice(0, ROWS_SHOWN);
-  const hiddenCount = sortedMatches.length - visibleMatches.length;
-
-  function renderDelta(item: ExtractedItem, title: string, price: string | null) {
-    const pc = priceChangeByTitle.get(title.toLowerCase());
-    if (pc && pc.newPrice === item.price) {
-      const isDrop = pc.change < 0;
-      const Icon = isDrop ? TrendingDown : TrendingUp;
-      return (
-        <span className={cn("text-xs inline-flex items-center gap-0.5", isDrop ? "text-success" : "text-destructive")}>
-          <Icon className="h-3 w-3" />
-          {Math.abs(pc.changePercent)}% <s className="text-muted-foreground">{formatPrice(pc.oldPrice, item.currency)}</s>
-        </span>
-      );
-    }
-    const origPrice = formatPrice(item.originalPrice, item.currency);
-    if (origPrice && origPrice !== price) {
-      return <s className="text-xs text-muted-foreground">{origPrice}</s>;
-    }
-    return null;
-  }
-
-  function renderEmptyCell() {
-    if (totalItems > 0) {
-      const next = timeUntil(monitor.nextCheckAt);
-      return (
-        <div className="px-4 py-5">
-          <p className="text-sm font-medium">
-            {totalItems === 1 ? "Not a match yet." : `None of the ${totalItems} items match yet.`}
-          </p>
-          <p className="mt-1 text-sm text-muted-foreground">
-            We check every {displayInterval}{next ? `, next ${next}` : ""}, and alert you as soon as {totalItems === 1 ? "it matches" : "one matches"}.
-          </p>
-          <div className="mt-4 flex flex-col sm:flex-row sm:items-center gap-2">
-            <Button
-              variant="outline"
-              size="sm"
-              className="gap-1.5 w-full sm:w-auto"
-              onClick={() => { trackEvent("empty_state_view_items"); onViewItems(); }}
-            >
-              <List className="h-3.5 w-3.5" />
-              {totalItems === 1 ? "See the item we're watching" : `See the ${totalItems} items we're watching`}
-            </Button>
-            <Button
-              variant="ghost"
-              size="sm"
-              className="gap-1.5 w-full sm:w-auto"
-              onClick={() => { trackEvent("empty_state_adjust_filters"); onAdjustFilters(); }}
-            >
-              <SlidersHorizontal className="h-3.5 w-3.5" />
-              Adjust filters
-            </Button>
-          </div>
-        </div>
-      );
-    }
-    if (monitor.status === "scanning") {
-      return (
-        <div className="px-4 py-8 text-center">
-          <p className="text-sm font-medium">First scan running.</p>
-          <p className="mt-1 text-sm text-muted-foreground">Matches show here in about a minute.</p>
-        </div>
-      );
-    }
-    return (
-      <div className="px-4 py-8 text-center">
-        <p className="text-sm font-medium">Nothing extracted yet.</p>
-        <p className="mt-1 text-sm text-muted-foreground">
-          We loaded the page but found no items to compare. Check the URL points at the listing, or run the scan again.
-        </p>
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-3 gap-1.5"
-          onClick={() => onRescan?.(monitorId)}
-          disabled={!onRescan}
-        >
-          <RotateCw className="h-3.5 w-3.5" />
-          Rescan
-        </Button>
-      </div>
-    );
+  function openSettings() {
+    onSettingsOpenChange(true);
+    // They sit below the timeline, often off screen.
+    requestAnimationFrame(() => document.getElementById("monitor-settings")?.scrollIntoView({ behavior: "smooth" }));
   }
 
   return (
@@ -364,29 +243,27 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
                       : `We'll try again ${next}. If the page opens fine for you, press Retry. If it needs a login, we can't read it yet.`}
                   </p>
                 )}
-                {onRescan && recentRetries.length >= RETRY_LIMIT && (
+                {recentRetries.length >= RETRY_LIMIT && (
                   <p className="text-sm text-muted-foreground mt-2">
                     You&apos;ve used {RETRY_LIMIT} retries this hour. Try again later{isParked ? "" : ", or wait for the next automatic check"}.
                   </p>
                 )}
                 {onFindStores && <BlockedStores onFind={onFindStores} />}
               </div>
-              {onRescan && (
-                <Button
-                  variant="outline"
-                  size="sm"
-                  className="gap-1.5 shrink-0 border-red-500/20 hover:bg-red-500/10"
-                  disabled={!canRetry}
-                  onClick={handleRetry}
-                >
-                  {retrying ? (
-                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  ) : (
-                    <RotateCw className="h-3.5 w-3.5" />
-                  )}
-                  {retrying ? "Retrying..." : `Retry${recentRetries.length > 0 ? ` (${RETRY_LIMIT - recentRetries.length} left)` : ""}`}
-                </Button>
-              )}
+              <Button
+                variant="outline"
+                size="sm"
+                className="gap-1.5 shrink-0 border-red-500/20 hover:bg-red-500/10"
+                disabled={!canRetry}
+                onClick={handleRetry}
+              >
+                {retrying ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <RotateCw className="h-3.5 w-3.5" />
+                )}
+                {retrying ? "Retrying..." : `Retry${recentRetries.length > 0 ? ` (${RETRY_LIMIT - recentRetries.length} left)` : ""}`}
+              </Button>
             </div>
           </CardContent>
         </Card>
@@ -404,7 +281,7 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
                   The AI wasn&apos;t sure what you meant ({insights.confidence}% confidence)
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  Check the filters it built, or reword what you&apos;re looking for in Monitor settings.
+                  Check the filters it built, or reword what you&apos;re looking for in Settings.
                 </p>
               </div>
               <div className="flex items-center gap-1 shrink-0">
@@ -426,126 +303,58 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
         </Card>
       )}
 
-      {/* Matches */}
-      <div>
-        <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 mb-3">
-          <div className="flex items-baseline gap-2">
-            <h2 className="section-title flex items-center gap-2">
-              {/* Green only once something matched: a green 0 read as success. */}
-              <CheckCircle2 className={cn("h-4 w-4", matches.length > 0 ? "text-success" : "text-muted-foreground")} />
-              Matches
-              <Badge
-                variant={matches.length > 0 ? "default" : "outline"}
-                className={cn("text-xs", matches.length > 0 && "bg-emerald-500/10 text-success border-emerald-500/20")}
-              >
-                {matches.length}
-              </Badge>
-            </h2>
-            <span className="text-xs text-muted-foreground">of {totalItems} {itemsWord}</span>
-          </div>
-          {monitor.lastMatchAt !== undefined && (
-            <span className="text-xs text-muted-foreground">Last found {timeAgo(monitor.lastMatchAt)}</span>
-          )}
-        </div>
+      <Latest
+        matches={matches}
+        totalItems={items.length}
+        booking={conditions.booking === true}
+        scores={scores}
+        events={events}
+        status={monitor.status}
+        failing={failing}
+        nextCheckAt={monitor.nextCheckAt}
+        displayInterval={displayInterval}
+        now={now}
+        onRescan={onRescan}
+      />
 
-        {isFirstScan && matches.length > 0 && (
-          <p className="mb-2 text-xs text-success">First scan — all of these are new to you.</p>
-        )}
-
-        <MatchChecks
-          // On a product page the checks are about the product, not the related items listed with it.
-          items={product ? [product] : items}
-          conditions={conditions}
-          showStockHint={
-            isProductMonitor(monitor) && monitor.alertOn?.backInStock !== true && !conditions.inStockOnly
-          }
-          onOpenSettings={() => {
-            onSettingsOpenChange(true);
-            // The settings sit below the matches list, often off screen.
-            requestAnimationFrame(() => document.getElementById("monitor-settings")?.scrollIntoView({ behavior: "smooth" }));
-          }}
-        />
-
-        <div className="rounded-xl border border-border bg-card divide-y divide-border overflow-hidden">
-          {visibleMatches.length > 0 ? (
-            visibleMatches.map((item, i) => {
-              const key = getItemKey(item);
-              const isNew = newTitles.has(titleKey(item));
-              const title = String(item.title ?? item.name ?? `Item ${i + 1}`);
-              const safeUrl = toSafeUrl(item.url);
-              const price = formatPrice(item.price, item.currency);
-              const judged = scores[itemIdentity(item)];
-              const band = typeof judged?.matchScore === "number" ? MATCH_CONFIDENCE_LABEL[matchConfidence(judged.matchScore)] : "";
-              const reason = judged?.matchReason ?? "";
-              const delta = renderDelta(item, title, price);
-
-              const Row = safeUrl ? "a" : "div";
-              return (
-                <Row
-                  key={`${key}-${i}`}
-                  {...(safeUrl ? { href: safeUrl, target: "_blank", rel: "noopener noreferrer" } : {})}
-                  className={cn(
-                    "group grid grid-cols-[1fr_auto] items-center gap-x-3 gap-y-1 px-4 py-3",
-                    "sm:grid-cols-[1fr_auto_auto] sm:gap-x-4",
-                    safeUrl && "transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:bg-muted/40",
-                    isNew && "bg-emerald-500/[0.06] border-l-2 border-l-emerald-400",
-                  )}
-                >
-                  {/* col 1: title + sub-line */}
-                  <div className="min-w-0">
-                    <p className="text-sm font-medium leading-snug line-clamp-2 sm:line-clamp-1">
-                      {isNew && <Badge className="mr-1.5 align-middle bg-emerald-500/15 text-success border-emerald-500/20">New</Badge>}
-                      {title}
-                    </p>
-                    {(band || reason) && (
-                      <p className="mt-0.5 text-xs text-muted-foreground line-clamp-1" title={reason}>
-                        {band}{band && reason ? " · " : ""}{reason}
-                      </p>
-                    )}
-                  </div>
-
-                  {/* col 1 on mobile (second row), col 2 on sm+: price */}
-                  <div className="col-start-1 sm:col-start-2 flex items-baseline gap-2 tabular-nums whitespace-nowrap">
-                    {price && <span className="text-base font-semibold">{price}</span>}
-                    {delta}
-                  </div>
-
-                  {/* col 2 spanning both rows on mobile, col 3 on sm+: the open chip */}
-                  {safeUrl && (
-                    <span
-                      className="col-start-2 row-start-1 row-span-2 sm:col-start-3 sm:row-start-auto sm:row-span-1
-                        inline-flex items-center gap-1 rounded-md border border-border/60 px-2 py-1
-                        text-xs font-medium text-muted-foreground
-                        group-hover:border-primary/50 group-hover:text-primary transition-colors"
-                    >
-                      Open <ExternalLink className="h-3.5 w-3.5" />
-                    </span>
-                  )}
-                </Row>
-              );
-            })
-          ) : (
-            renderEmptyCell()
-          )}
-        </div>
-
-        {hiddenCount > 0 && (
-          <Button variant="ghost" size="sm" className="mt-2" onClick={() => setShowAll(true)}>
-            Show {hiddenCount} more
-          </Button>
-        )}
-      </div>
+      <LookFor
+        monitor={monitor}
+        product={product}
+        items={items}
+        // Zero means the next check re-reads the page by itself, as after a new link.
+        unread={monitor.status !== "scanning" && !!monitor.lastAiExtractAt && editedAt !== undefined && editedAt > monitor.lastAiExtractAt}
+        onChange={openSettings}
+        onRescan={onRescan}
+      />
 
       <PriceHistory monitorId={monitorId} priceBelow={monitor.alertOn?.priceBelow} now={now} reading={wantsProductRead(monitor)} />
 
-      {/* Monitor settings — collapsible */}
+      {timeline && (
+        <Timeline
+          events={events}
+          windowDays={timeline.windowDays}
+          cut={timeline.cut}
+          createdAt={monitor.createdAt}
+          checkCount={monitor.checkCount ?? 0}
+          countedFrom={monitor.timelineFrom}
+          conditions={conditions}
+          now={now}
+        />
+      )}
+
+      {items.length > 0 && (
+        <Button variant="link" className="h-auto gap-2 p-0" onClick={onViewItems}>
+          <List className="h-4 w-4" /> See everything we read ({items.length})
+        </Button>
+      )}
+
       <div id="monitor-settings" className="scroll-mt-6">
         <button
           onClick={() => onSettingsOpenChange(!settingsOpen)}
           className="section-title flex w-full items-center gap-2 hover:text-primary transition-colors"
         >
           <Settings2 className="h-4 w-4" />
-          Monitor settings
+          Settings
           {settingsOpen ? <ChevronUp className="h-4 w-4 ml-auto" /> : <ChevronDown className="h-4 w-4 ml-auto" />}
         </button>
         {settingsOpen && (
@@ -553,36 +362,11 @@ export function OverviewTab({ monitorId, monitor, matches, items, conditions, re
             monitorId={monitorId}
             monitor={monitor}
             onClose={() => onSettingsOpenChange(false)}
+            onRescan={onRescan}
           />
         )}
       </div>
 
-      {/* AI insights - collapsible */}
-      {schema?.insights && (
-        <div>
-          <button
-            onClick={() => setInsightsOpen(!insightsOpen)}
-            className="section-title flex w-full items-center gap-2 hover:text-primary transition-colors"
-          >
-            {insightsOpen ? <ChevronUp className="h-4 w-4" /> : <ChevronDown className="h-4 w-4" />}
-            How the AI read this page
-            {(schema.insights.confidence ?? 100) < 80 && (
-              <Badge variant="outline" className={`text-xs ml-1 ${
-                (schema.insights.confidence ?? 0) >= 50
-                  ? "bg-amber-500/10 text-warning border-amber-500/20"
-                  : "bg-red-500/10 text-destructive border-red-500/20"
-              }`}>
-                {schema.insights.confidence}%
-              </Badge>
-            )}
-          </button>
-          {insightsOpen && (
-            <div className="mt-4">
-              <AiInsightsCard insights={schema.insights} />
-            </div>
-          )}
-        </div>
-      )}
     </div>
   );
 }
@@ -596,10 +380,12 @@ function MonitorSettingsForm({
   monitorId,
   monitor,
   onClose,
+  onRescan,
 }: {
   monitorId: Id<"monitors">;
-  monitor: OverviewTabProps["monitor"];
+  monitor: OverviewProps["monitor"];
   onClose: () => void;
+  onRescan: () => void;
 }) {
   const [name, setName] = useState(monitor.name);
   const [prompt, setPrompt] = useState(monitor.prompt);
@@ -651,7 +437,12 @@ function MonitorSettingsForm({
       }
       await updateMutation(payload as Parameters<typeof updateMutation>[0]);
       onClose();
-      toast.success("Monitor updated");
+      // The page is matched on what the AI made of the old words until it reads them again.
+      if (prompt.trim() !== monitor.prompt) {
+        toast.success("Saved. Rescan to use the new words", { duration: 15_000, action: { label: "Rescan now", onClick: onRescan } });
+      } else {
+        toast.success("Monitor updated");
+      }
     } catch (e) {
       toast.error("Failed to update", { description: errorText(e, "Try again.") });
     } finally {
@@ -671,7 +462,7 @@ function MonitorSettingsForm({
             <Label className="text-sm font-medium">What are you looking for?</Label>
             <Textarea value={prompt} onChange={(e) => setPrompt(e.target.value)} rows={3} />
             <p className="text-xs text-muted-foreground">
-              Note: changing the prompt won&apos;t rescan automatically. You&apos;ll need to rescan to apply changes.
+              New words apply after a rescan. We offer one when you save.
             </p>
           </div>
           <div className="space-y-2">

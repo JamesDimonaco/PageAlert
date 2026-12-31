@@ -655,7 +655,7 @@ function listingTitles(marks: LinkMark[], links: ListingLink[]): Map<string, str
 /** A buy button links to the basket, not the listing, and the stock can be printed after it. */
 const BUY_LINK = /^(?:add to (?:cart|basket|bag|trolley)|buy now)$/i;
 
-function inRange(price: number, c: MatchConditions): boolean {
+export function inRange(price: number, c: MatchConditions): boolean {
   if (c.priceMin != null && price < c.priceMin) return false;
   if (c.priceMax != null && price > c.priceMax) return false;
   return true;
@@ -801,3 +801,13 @@ export const MATCH_CONFIDENCE_LABEL: Record<MatchConfidence, string> = {
   likely: "Likely match",
   weak: "Weak match",
 };
+
+/**
+ * Entries the scraper returns per check.
+ *
+ * Held well above the number anyone would be judged or alerted on, because
+ * the scheduler diffs this list to decide what is new and what has gone.
+ * Truncating it tighter makes entries drop out of the seen set as page order
+ * shifts and then re-announce themselves as new arrivals.
+ */
+export const MAX_PAGE_CANDIDATES = 100;

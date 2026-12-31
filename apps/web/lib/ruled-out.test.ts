@@ -36,3 +36,7 @@ test("says the AI ruled an item out only when nothing plainer did", () => {
   expect(ruledOutReason(card, GPU)).toBe("Ruled out by the AI");
   expect(ruledOutReason({ ...card, price: 1679 }, GPU)).toBe("Over £1,500");
 });
+
+test("says a match has gone, not that it still counts", () => {
+  expect(ruledOutReason({ title: "RTX 5080", price: 1449, currency: "GBP", inStock: true, gone: true }, GPU)).toBe("Not there at the last check");
+});

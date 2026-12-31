@@ -14,6 +14,20 @@ export function wantsProductRead(monitor: Pick<Doc<"monitors">, "alertOn" | "sch
   return wantsProductAlerts(monitor.alertOn) && isProductMonitor(monitor);
 }
 
+/** The scraper rejects longer titles with a 400, which would fail every check until the monitor parks. */
+const MAX_PRODUCT_TITLE = 500;
+
+/**
+ * The product's name, for finding it on the page and naming it in alerts. A
+ * listing in a product uses its search result's title. Otherwise it is the
+ * product item from the last full read (see productItem).
+ */
+export function productTitle(monitor: Pick<Doc<"monitors">, "name" | "schema" | "productTitle" | "url">): string {
+  const title = monitor.productTitle ?? productItem(monitor.schema, monitor.url)?.title;
+  const name = typeof title === "string" && title.trim() ? title.trim() : monitor.name;
+  return name.slice(0, MAX_PRODUCT_TITLE);
+}
+
 /** The alerts a monitor's prompt asks for, once its page is read as one product. */
 export function promptAlerts(monitor: Pick<Doc<"monitors">, "prompt" | "schema" | "url">): AlertChoices | undefined {
   const product = productItem(monitor.schema, monitor.url);
@@ -399,6 +413,25 @@ export const BAD_MATCH_LABELS = {
   sold_out: "Sold out",
   other: "Something else",
 } as const;
+
+/** Filter out blacklisted items from a matches array based on item title/url keys */
+export function filterBlacklisted<T extends { title?: unknown; url?: unknown; price?: unknown }>(matches: T[], blacklist: string[]): T[] {
+  if (!blacklist || blacklist.length === 0) return matches;
+  // Both forms of every stored key. A blacklist entry saved from a listing
+  // whose URL carries a per-request token would otherwise stop matching the
+  // moment the page was scraped again, and the hidden item would come back.
+  const blacklistSet = new Set<string>();
+  for (const key of blacklist) {
+    blacklistSet.add(key);
+    blacklistSet.add(canonicalUrl(key));
+  }
+  return matches.filter((m) => {
+    // Match the same key logic as getItemKey in @prowl/shared
+    const url = m.url ? String(m.url) : null;
+    const key = url ?? `${String(m.title ?? "")}-${String(m.price ?? "")}`;
+    return !blacklistSet.has(key) && !blacklistSet.has(canonicalUrl(key));
+  });
+}
 
 /** An http(s) address safe to link to, or undefined. Shop pages can hold any scheme. */
 export function webUrl(url: unknown): string | undefined {

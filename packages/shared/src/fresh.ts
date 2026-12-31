@@ -1,8 +1,9 @@
 import { priceChange, type PriceChange } from "./changes";
+import { applyMatchConditions } from "./match";
 import { fromMinorUnits } from "./money";
 import { productItem, wantsProductAlerts, type AlertChoices } from "./product";
-import { currencyFits, withoutLinkTargets, type EntryPrices } from "./segment";
-import type { ExtractedItem } from "./types";
+import { currencyFits, inRange, withoutLinkTargets, type EntryPrices } from "./segment";
+import type { ExtractedItem, MatchConditions } from "./types";
 import { canonicalUrl } from "./url-identity";
 
 /**
@@ -22,6 +23,8 @@ export interface FreshRead {
   inStock?: boolean | null;
   /** The AI judged the listing since the full read, and said no. */
   turnedDown?: boolean;
+  /** It was a match, and the page stopped showing it as one. */
+  gone?: boolean;
   /** The entry's own text when it alerted, so it matches here on the words it matched on there. */
   text?: string;
   /** Set for a listing the full read never saw. */
@@ -91,6 +94,7 @@ export function currentItems(monitor: MonitorItems): ExtractedItem[] {
     ...(read?.inStock !== undefined ? { inStock: read.inStock } : {}),
     ...(read?.text !== undefined ? { pageText: read.text } : {}),
     ...(read?.turnedDown ? { turnedDown: true } : {}),
+    ...(read?.gone ? { gone: true } : {}),
   });
 
   const known = items.map((item) => apply(item, reads.get(keyOf(item))));
@@ -141,11 +145,14 @@ function isRelated(title: string, product: string): boolean {
  *
  * `productRead` says the AI reads the page's product itself, which beats a
  * price found beside its link.
+ *
+ * `left` is the keys of entries that passed the filter on the last check and
+ * not on this one. A match among them is gone, unless its price ruled it out.
  */
 export function readFresh(
   monitor: MonitorItems,
-  check: { entries: EntryPrices[]; judged: JudgedEntry[]; productRead?: boolean }
-): { reads: FreshRead[]; priceChanges: PriceChange[]; added: ExtractedItem[] } {
+  check: { entries: EntryPrices[]; judged: JudgedEntry[]; productRead?: boolean; left?: string[] }
+): { reads: FreshRead[]; priceChanges: PriceChange[]; added: ExtractedItem[]; gone: ExtractedItem[] } {
   const reads = new Map(readsOf(monitor).map((read) => [read.key, read]));
   const before = new Map(currentItems(monitor).map((item) => [keyOf(item), item]));
   const update = (key: string, fields: Partial<FreshRead>) => reads.set(key, { ...reads.get(key), ...fields, key });
@@ -159,9 +166,19 @@ export function readFresh(
     return !(check.productRead && product && key === keyOf(product)) && currencyFits(printed, typeof known === "string" ? known : currency);
   };
 
+  const conditions = (monitor.schema as { matchConditions?: MatchConditions } | null | undefined)?.matchConditions ?? {};
+  const left = new Set(check.left ?? []);
+  if (product) left.delete(keyOf(product));
+
   for (const { url, prices, currency: printed } of check.entries) {
     const key = canonicalUrl(url);
     const item = before.get(key);
+    // Still on the page, at prices that all rule it out. Which is its own does not matter: the lowest is out too.
+    if (left.has(key) && prices.length > 0 && !prices.some((price) => inRange(price, conditions))) {
+      left.delete(key);
+      if (item && takesPrice(key, printed)) update(key, { price: Math.min(...prices) });
+      continue;
+    }
     if (item && prices.length === 1 && prices[0] !== item.price && takesPrice(key, printed)) update(key, { price: prices[0]! });
   }
 
@@ -186,9 +203,13 @@ export function readFresh(
       ...(entry.matched && entry.price !== null && takesPrice(key, entry.currency) ? { price: entry.price } : {}),
       // Neither one is a check that could not ask the AI, which keeps the last answer.
       ...(entry.matched ? { turnedDown: undefined } : entry.turnedDown ? { turnedDown: true } : {}),
+      ...(entry.matched || entry.turnedDown ? { gone: undefined } : {}),
       ...(!before.has(key) ? { found: { title: entry.title, url: entry.url!, ...(foundCurrency ? { currency: foundCurrency } : {}) } } : {}),
     });
   }
+
+  const gone = applyMatchConditions(currentItems({ ...monitor, freshReads: [...reads.values()] }), conditions).filter((item) => left.has(keyOf(item)));
+  for (const item of gone) update(keyOf(item), { gone: true });
 
   const found = [...reads.values()].filter((read) => read.found);
   for (const read of found.slice(0, Math.max(0, found.length - MAX_FOUND))) reads.delete(read.key);
@@ -203,5 +224,5 @@ export function readFresh(
       priceChanges.push(priceChange(String(item.title ?? ""), was.price, item.price, typeof item.currency === "string" ? item.currency : undefined));
     }
   }
-  return { reads: next, priceChanges, added };
+  return { reads: next, priceChanges, added, gone };
 }

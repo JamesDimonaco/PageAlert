@@ -9,7 +9,7 @@ import type { ExtractedItem, MatchConditions } from "./types";
  * left out for the same reason: "true" is not text on the page.
  */
 function itemHaystack(item: ExtractedItem): string {
-  const { inStock: _stock, turnedDown: _turnedDown, ...text } = item;
+  const { inStock: _stock, turnedDown: _turnedDown, gone: _gone, ...text } = item;
   return Object.values(text)
     .filter((v) => v !== null && v !== undefined)
     .join(" ");
@@ -80,8 +80,8 @@ export function applyMatchConditions(
   items: ExtractedItem[],
   conditions: MatchConditions
 ): ExtractedItem[] {
-  // A routine check's AI said no to it, whatever its words and price say. See currentItems.
-  return items.filter((item) => item.turnedDown !== true && explainMatch(item, conditions).every((check) => check.pass));
+  // A routine check's AI said no to it, or it left the page, whatever its words and price say. See currentItems.
+  return items.filter((item) => item.turnedDown !== true && item.gone !== true && explainMatch(item, conditions).every((check) => check.pass));
 }
 
 /** What the app calls stock: a hut is "available", a graphics card is "in stock". */

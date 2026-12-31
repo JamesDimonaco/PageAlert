@@ -226,6 +226,69 @@ describe("a page about one product", () => {
   });
 });
 
+// Prod, 31/12/2026: a Kepler Track opening went after an hour. The page would
+// have called it a match until the next full read, up to 14 days on.
+describe("a match that leaves the page", () => {
+  const cheap = { ...schema, matchConditions: { priceMax: 1700 } };
+  const listing = { schema: cheap, url: LIST };
+  const twinKey = "shop.test/p/twin";
+  const matching = (reads: FreshRead[]) =>
+    applyMatchConditions(currentItems({ ...listing, freshReads: reads }), cheap.matchConditions).map((i) => i.title);
+
+  it("stops being a match, and is reported once", () => {
+    const { reads, gone } = readFresh(listing, { entries: [], judged: [], left: [twinKey] });
+    expect(gone.map((i) => i.title)).toEqual(["RTX 5080 Twin Fan"]);
+    expect(matching(reads)).toEqual(["RTX 5080 Triple Fan"]);
+    expect(readFresh({ ...listing, freshReads: reads }, { entries: [], judged: [], left: [twinKey] }).gone).toEqual([]);
+  });
+
+  it("goes for one a routine check found, too", () => {
+    const found = readFresh(listing, { entries: [], judged: [judged("new", { title: "RTX 5080 White" })] }).reads;
+    expect(matching(found)).toContain("RTX 5080 White");
+    const { reads, gone } = readFresh({ ...listing, freshReads: found }, { entries: [], judged: [], left: ["shop.test/p/new"] });
+    expect(gone.map((i) => i.title)).toEqual(["RTX 5080 White"]);
+    expect(matching(reads)).not.toContain("RTX 5080 White");
+  });
+
+  it("is a match again, listed once, when it comes back", () => {
+    const left = readFresh(listing, { entries: [], judged: [], left: [twinKey] }).reads;
+    const back = readFresh({ ...listing, freshReads: left }, { entries: [], judged: [judged("twin", { title: "RTX 5080 Twin Fan" })] });
+    expect(matching(back.reads)).toEqual(["RTX 5080 Triple Fan", "RTX 5080 Twin Fan"]);
+  });
+
+  it("is not reported gone when its price is what ruled it out", () => {
+    const { gone, priceChanges } = readFresh(listing, { entries: [{ url: url("twin"), prices: [1799] }], judged: [], left: [twinKey] });
+    expect(gone).toEqual([]);
+    expect(priceChanges).toMatchObject([{ newPrice: 1799 }]);
+  });
+
+  // "was £1,999, now £1,799": two prices, so neither is known to be the price, but both are over.
+  it("is not reported gone when every price it now shows rules it out", () => {
+    const { gone, reads } = readFresh(listing, { entries: [{ url: url("twin"), prices: [1999, 1799] }], judged: [], left: [twinKey] });
+    expect(gone).toEqual([]);
+    expect(matching(reads)).toEqual(["RTX 5080 Triple Fan"]);
+    expect(currentItems({ ...listing, freshReads: reads })[1]).toMatchObject({ price: 1799 });
+  });
+
+  // A booked night keeps its price and its link, so only the price ruling it out says it is still there.
+  it("is gone when it is still priced in range", () => {
+    const { gone } = readFresh(listing, { entries: [{ url: url("twin"), prices: [1649] }], judged: [], left: [twinKey] });
+    expect(gone.map((i) => i.title)).toEqual(["RTX 5080 Twin Fan"]);
+  });
+
+  it("says nothing about an entry that was never a match", () => {
+    const { gone, reads } = readFresh(monitor, { entries: [], judged: [], left: ["shop.test/p/twin", "shop.test/about"] });
+    expect(gone).toEqual([]);
+    expect(reads).toEqual([]);
+  });
+
+  // The page being watched did not leave itself: its words changed.
+  it("never calls a product page's own product gone", () => {
+    const page = { url: url("twin"), schema: { ...cheap, items: [cheap.items[1]!] } };
+    expect(readFresh(page, { entries: [], judged: [], left: [twinKey] }).gone).toEqual([]);
+  });
+});
+
 // Each one keeps page text on the monitor row, and Convex rejects a row over 1 MB.
 it("keeps the newest 100 listings found since the last full read", () => {
   const found = Array.from({ length: 101 }, (_, i) => judged(`new-${i}`, { title: `Card ${i}` }));

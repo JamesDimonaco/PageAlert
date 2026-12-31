@@ -6,7 +6,6 @@ import type { AiInsights } from "@prowl/shared";
 export function AiInsightsCard({ insights }: { insights: AiInsights }) {
   return (
     <div className="space-y-4 text-sm">
-      <p className="leading-relaxed text-muted-foreground">{insights.understanding}</p>
       <dl className="grid gap-3 sm:grid-cols-2">
         <div>
           <dt className="mb-1 font-medium text-foreground">Counts as a match</dt>
