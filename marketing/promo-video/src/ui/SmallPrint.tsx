@@ -4,8 +4,8 @@ import { C, FONT } from "../theme";
 
 const PLACE: Record<Shape, CSSProperties> = {
   wide: { left: 120, bottom: 56, fontSize: 24 },
-  square: { left: 72, bottom: 28, fontSize: 28 },
-  tall: { left: 80, top: 120, fontSize: 30 },
+  square: { left: 72, right: 72, bottom: 28, fontSize: 28 },
+  tall: { left: 80, right: 80, top: 96, fontSize: 30 },
 };
 
 /** Says what the prices are: made up, or real and from when. */

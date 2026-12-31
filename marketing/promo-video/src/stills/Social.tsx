@@ -1,9 +1,12 @@
 import { useVertical } from "../motion";
+import { HUT } from "../hut";
 import { REAL_DIP } from "../realDip";
 import { DEMO } from "../theme";
 import { GraphicsCard } from "../ui/GraphicsCard";
 import { MemoryKit } from "../ui/MemoryKit";
+import { HutEmail } from "../ui/HutEmail";
 import { MonitorCard } from "../ui/MonitorCard";
+import { NightCalendar } from "../ui/NightCalendar";
 import { DipSpan, RealAlert, RealChart } from "../ui/RealDip";
 import { SignOff } from "../ui/SignOff";
 import { EXAMPLE } from "../ui/SmallPrint";
@@ -62,6 +65,31 @@ export function RealDipPicture() {
       </At>
       <SignOff size={tall ? 84 : 58} style={{ position: "absolute", left: tall ? 60 : 56, bottom: tall ? 48 : 22 }} />
       <Print style={tall ? { right: 60, bottom: 72, fontSize: 26 } : { right: 56, bottom: 38, fontSize: 24 }}>{tall ? "From my campervan build" : "From my campervan build. PageAlert told me about both drops."}</Print>
+    </Slide>
+  );
+}
+
+export function HutPicture() {
+  const tall = useVertical();
+  return (
+    <Slide>
+      <Headline
+        style={tall ? { left: 60, top: 52 } : { left: 56, top: 36 }}
+        size={tall ? 120 : 64}
+        noteSize={tall ? 33 : 24}
+        lines={tall ? ["Every date is full.", "Then one isn't."] : ["Every date is full. Then one isn't."]}
+        note={`${HUT.name}, two huts in a row, two people`}
+      />
+      <div style={{ position: "absolute", left: tall ? 60 : 56, top: tall ? 420 : 176 }}>
+        <NightCalendar {...(tall ? { width: 960, row: 40, gap: 6, fontSize: 23, layout: "weeks" } : { width: 1088, row: 44, gap: 5, fontSize: 18, layout: "months" })} opened={1} />
+      </div>
+      <At {...(tall ? { left: 180, top: 860, width: 780, zoom: 2 } : { left: 640, top: 474, width: 500, zoom: 1.35 })}>
+        <div style={{ borderRadius: 22, boxShadow: "0 12px 40px rgb(0 0 0 / 60%)" }}>
+          <HutEmail />
+        </div>
+      </At>
+      <SignOff size={tall ? 84 : 58} style={{ position: "absolute", left: tall ? 60 : 56, bottom: tall ? 100 : 48 }} />
+      <Print style={tall ? { left: 60, bottom: 40, fontSize: 20, whiteSpace: "nowrap" } : { left: 56, bottom: 14, fontSize: 17 }}>{HUT.print}</Print>
     </Slide>
   );
 }
