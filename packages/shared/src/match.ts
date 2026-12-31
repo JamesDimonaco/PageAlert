@@ -87,8 +87,8 @@ export function applyMatchConditions(
 /** What the app calls stock: a hut is "available", a graphics card is "in stock". */
 export function stockWords(conditions: MatchConditions) {
   return conditions.booking
-    ? { wanted: "Available", yes: "available now", no: "Not available", unknown: "Availability not shown", only: "Available only", soldOut: "Full or sold-out", subject: "availability" }
-    : { wanted: "In stock", yes: "in stock now", no: "Out of stock", unknown: "Stock not shown", only: "In stock only", soldOut: "Sold-out", subject: "stock" };
+    ? { wanted: "Available", yes: "available now", no: "Not available", unknown: "Availability not shown", only: "Available only", soldOut: "Full or sold-out", subject: "availability", unchecked: "Availability isn't checked.", alertMe: "Alert me when it's available" }
+    : { wanted: "In stock", yes: "in stock now", no: "Out of stock", unknown: "Stock not shown", only: "In stock only", soldOut: "Sold-out", subject: "stock", unchecked: "Stock isn't checked.", alertMe: "Alert me when it's back in stock" };
 }
 
 /** Page text in an alert is capped, so one long title can't swamp it. */

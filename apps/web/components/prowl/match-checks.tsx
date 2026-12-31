@@ -109,9 +109,9 @@ export function MatchChecks({
         {showStockHint && (
           <li className="flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-muted-foreground">
             <CircleHelp className="h-4 w-4 shrink-0" />
-            <span>Stock isn&apos;t checked.</span>
+            <span>{words.unchecked}</span>
             <Button variant="link" size="sm" className="h-auto p-0" onClick={onOpenSettings}>
-              Alert me when it&apos;s back in stock
+              {words.alertMe}
             </Button>
           </li>
         )}
