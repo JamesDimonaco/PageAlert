@@ -2,7 +2,7 @@ import { expect, test } from "vitest";
 import { channelList, foundAt, goneAfter, timelineRows, type TimelineEvent } from "./timeline";
 
 const HOUR = 60 * 60 * 1000;
-const event = (kind: TimelineEvent["kind"], checkCount?: number, extra: Partial<TimelineEvent> = {}): TimelineEvent => ({ kind, at: (checkCount ?? 0) * HOUR, checkCount, ...extra });
+const event = (kind: TimelineEvent["kind"], checkCount?: number, extra: Partial<TimelineEvent> = {}): TimelineEvent => ({ _id: `${kind}-${checkCount}` as TimelineEvent["_id"], kind, at: (checkCount ?? 0) * HOUR, checkCount, ...extra });
 /** Rows as "kind" or the number of quiet checks. */
 const read = (events: TimelineEvent[], checkCount: number, reachesStart = true, countedFrom: number | undefined = 0) =>
   timelineRows(events, checkCount, { reachesStart, countedFrom }).map((row) => (row.type === "quiet" ? row.checks : row.event.kind));

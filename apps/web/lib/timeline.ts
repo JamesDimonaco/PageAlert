@@ -1,6 +1,6 @@
 import type { Doc } from "@/convex/_generated/dataModel";
 
-export type TimelineEvent = Pick<Doc<"monitorEvents">, "kind" | "at" | "checkCount" | "items" | "prices" | "total" | "note" | "told">;
+export type TimelineEvent = Pick<Doc<"monitorEvents">, "_id" | "kind" | "at" | "checkCount" | "items" | "prices" | "total" | "note" | "told">;
 
 export type TimelineRow = { type: "event"; event: TimelineEvent } | { type: "quiet"; checks: number };
 

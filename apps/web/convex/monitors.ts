@@ -8,7 +8,7 @@ import { effectiveTier, spendScan, type ScanSpend, type Tier } from "./tiers";
 import { drain, isBanned, requireLiveAccount, spent, SWEEP_BUDGET_BYTES, SWEEP_BUDGET_ROWS, type Allowance } from "./account";
 import { reserveFallback, scraperDown } from "./admin";
 import { deliverAlert } from "./alerts";
-import { addEvent, addOutage, goneAtFullRead, notShownBefore } from "./timeline";
+import { addEvent, addOutage, goneAtFullRead, notShownBefore, repriced } from "./timeline";
 import { alertOnValidator, checkIntervalValidator, notificationChannelsValidator, type CheckInterval } from "./schema";
 
 // ---- Resource Limits ----
@@ -393,12 +393,11 @@ export async function saveScanResultForUser(
   });
 
   if (monitor.lastError !== undefined) await addOutage(ctx, monitor, "recovered");
-  await addEvent(ctx, id, {
-    kind: "found",
-    items: notShownBefore(monitor, (matches ?? []) as Record<string, unknown>[]),
-    checkCount: (monitor.checkCount ?? 0) + 1,
-  });
-  await addEvent(ctx, id, { kind: "gone", items: await goneAtFullRead(ctx, monitor, schema), checkCount: (monitor.checkCount ?? 0) + 1 });
+  const checkCount = (monitor.checkCount ?? 0) + 1;
+  const found = notShownBefore(monitor, (matches ?? []) as Record<string, unknown>[]);
+  await addEvent(ctx, id, { kind: "found", items: found, checkCount });
+  await addEvent(ctx, id, { kind: "gone", items: await goneAtFullRead(ctx, monitor, schema), checkCount });
+  await addEvent(ctx, id, { kind: "price", prices: repriced(monitor, { schema, freshReads: [] }, found), checkCount });
 
   await claimActivation(ctx, monitor, matchCount, "got their first scan", true);
 

@@ -207,6 +207,30 @@ describe("what a check found or lost", () => {
     expect(await story()).toEqual([]);
   });
 
+  test("a match that comes back at a full read is found again", async () => {
+    const { check, record, story } = await hut(showing);
+    await check([12]);
+    await check([]);
+    await record(full([12, 19]));
+    expect((await story()).slice(-2)).toEqual(["gone Tuesday 12 January", "found Tuesday 12 January"]);
+  });
+
+  // Two items with no title are not the same item.
+  test("a match with no title goes, whatever else has no title", async () => {
+    const item = (n: number) => ({ description: `Night ${n}`, url: night(n).url });
+    const { record, events } = await hut({ schema: { items: [item(12)], matchConditions: {} }, matchedKeys: [key(12)] });
+    const items = [item(19)];
+    await record({ ...full([]), schema: { items, matchConditions: {} }, items, matches: items, totalItems: 1, hasNewMatches: true });
+    expect((await events()).map((e) => [e.kind, e.items![0]!.key]).sort()).toEqual([["found", key(19)], ["gone", key(12)]]);
+  });
+
+  test("a hidden match is not found again by every rescan", async () => {
+    const { t, id, owner, story } = await hut({ ...showing, blacklistedItems: [night(12).url] });
+    await t.run((ctx) => ctx.db.patch(id, { status: "scanning" }));
+    await owner.mutation(api.monitors.saveScanResult, { id, schema: showing.schema, matchCount: 2, matches: [night(12), night(19)] });
+    expect(await story()).toEqual([]);
+  });
+
   // The page changed nothing: the owner did.
   test("a match the owner's new words leave out is not gone", async () => {
     const { t, id, owner, story } = await hut(showing);
@@ -238,6 +262,31 @@ describe("prices and stock", () => {
       entryPrices: [{ url: card.url, prices: [1399] }, { url: "https://shop.test/p/5090", prices: [2899] }],
     });
     expect(await events()).toMatchObject([{ kind: "price", prices: [{ title: "RTX 5080", oldPrice: 1449, newPrice: 1399, currency: "GBP" }] }]);
+  });
+
+  test("an item that shares a match's name does not lend it a price change", async () => {
+    const twin = { ...card, url: "https://shop.test/p/5080-b", price: 2000 };
+    const { record, events } = await hut({ ...listing, schema: { ...listing.schema, items: [card, twin] }, candidateKeys: ["shop.test/p/5080"] });
+    await record({ candidateKeys: ["shop.test/p/5080"], entryPrices: [{ url: twin.url, prices: [2100] }] });
+    expect(await events()).toEqual([]);
+  });
+
+  test("a match's new price is recorded from a full read and a rescan too", async () => {
+    const { t, id, owner, record, events } = await hut({ ...listing, matchedKeys: ["shop.test/p/5080"] });
+    const at = (price: number) => ({ ...listing.schema, items: [{ ...card, price }, { ...listing.schema.items[1]!, price: price + 1500 }] });
+    await record({ schema: at(1399), items: at(1399).items, matches: [at(1399).items[0]], totalItems: 2, trackMatchKeys: true, aiExtracted: true, hasNewMatches: true, matchCount: 1 });
+    await t.run((ctx) => ctx.db.patch(id, { status: "scanning" }));
+    await owner.mutation(api.monitors.saveScanResult, { id, schema: at(1349), matchCount: 1, matches: [at(1349).items[0]] });
+    expect((await events()).map((e) => [e.kind, e.prices?.map((c) => [c.oldPrice, c.newPrice])])).toEqual([["price", [[1399, 1349]]], ["price", [[1449, 1399]]]]);
+  });
+
+  // The product's own read records its price. A full read's is a second opinion on the same page.
+  test("a full read does not record a product's price that its own read already does", async () => {
+    const page = { url: card.url, schema: { items: [card] }, alertOn: { priceDrop: true }, lastSeen: { price: 144900, currency: "GBP" } };
+    const { record, events } = await hut(page);
+    const items = [{ ...card, price: 1399 }];
+    await record({ schema: { items }, items, matches: items, totalItems: 1, trackMatchKeys: true, aiExtracted: true });
+    expect(await events()).toEqual([]);
   });
 
   test("a match found at a new price is one event, not two", async () => {
@@ -338,6 +387,15 @@ test("a price alert is noted on the product's own change, not the item beside it
   expect((await events()).map((e) => [e.prices![0]!.title, e.told])).toEqual([["RTX 5080 White", undefined], ["RTX 5080", ["email"]]]);
 });
 
+// A rescan that finds nothing new still sends its alert.
+test("a second alert about one find adds its channels", async () => {
+  const { t, id, check, events } = await hut();
+  await check([12]);
+  await t.mutation(internal.timeline.noteTold, { monitorId: id, type: "match", channels: ["email"] });
+  await t.mutation(internal.timeline.noteTold, { monitorId: id, type: "match", channels: ["telegram"] });
+  expect((await events())[0]!.told).toEqual(["email", "telegram"]);
+});
+
 test("the checks a monitor made before the timeline was kept are marked off", async () => {
   const { check, monitor } = await hut();
   await check([]);
@@ -413,6 +471,14 @@ describe("filling in the timeline from before it existed", () => {
     expect(await story()).toEqual(all);
     await t.mutation(internal.backfill.seedTimeline, { dryRun: false });
     expect(await story()).toEqual(all);
+  });
+
+  // An old browser saved every item on the page as a match.
+  test("leaves out what the monitor's rules rule out", async () => {
+    const { t, id, story } = await hut({ schema: { items: [], matchConditions: { titleContains: ["12"], mustInclude: ["12"] } } });
+    await t.run((ctx) => ctx.db.insert("scrapeResults", row(id, 1, [night(12), night(19)])));
+    await t.mutation(internal.backfill.seedTimeline, { dryRun: false });
+    expect(await story()).toEqual(["found Tuesday 12 January"]);
   });
 
   // A run reads the newest rows first and stops at a limit, so a second one would reach older rows.

@@ -1,10 +1,10 @@
 import { v, type Infer } from "convex/values";
-import { applyMatchConditions, currentItems, type ExtractedItem, type MatchConditions, type PriceChange } from "@prowl/shared";
+import { applyMatchConditions, currentItems, priceChange, productItem, type ExtractedItem, type MatchConditions, type PriceChange } from "@prowl/shared";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, query, type MutationCtx } from "./_generated/server";
 import { windowFor } from "./logs";
 import { alertType, type eventKind } from "./schema";
-import { filterBlacklisted, matchKey, productTitle, webUrl } from "./shared";
+import { filterBlacklisted, matchKey, productTitle, wantsProductRead, webUrl } from "./shared";
 
 /** Items or prices one event keeps. `total` holds the full count. */
 const MAX_EVENT_ITEMS = 20;
@@ -24,7 +24,30 @@ export function shownMatches(monitor: Doc<"monitors">): ExtractedItem[] {
 /** The matches that were not already showing before a scan or a first full read. */
 export function notShownBefore(monitor: Doc<"monitors">, matches: Record<string, unknown>[]): Record<string, unknown>[] {
   const before = new Set(shownMatches(monitor).map(matchKey));
-  return matches.filter((match) => !before.has(matchKey(match)));
+  return filterBlacklisted(matches, monitor.blacklistedItems ?? []).filter((match) => !before.has(matchKey(match)));
+}
+
+/**
+ * The matches a read shows at a new price. One it has just `found` shows its
+ * price already, and a product read by itself records its own.
+ */
+export function repriced(
+  monitor: Doc<"monitors">,
+  read: Partial<Pick<Doc<"monitors">, "schema" | "freshReads">>,
+  found: Record<string, unknown>[]
+): PriceChange[] {
+  const after = { ...monitor, ...read };
+  const before = new Map(currentItems(monitor).map((item) => [matchKey(item), item]));
+  const matching = new Set([...shownMatches(monitor), ...shownMatches(after)].map(matchKey));
+  for (const item of found) matching.delete(matchKey(item));
+  const product = wantsProductRead(monitor) ? productItem(monitor.schema, monitor.url) : null;
+  if (product) matching.delete(matchKey(product));
+  return currentItems(after).flatMap((item) => {
+    const was = before.get(matchKey(item));
+    if (!was || !matching.has(matchKey(item)) || was.currency !== item.currency) return [];
+    if (typeof was.price !== "number" || typeof item.price !== "number" || was.price === item.price) return [];
+    return [priceChange(String(item.title ?? ""), was.price, item.price, typeof item.currency === "string" ? item.currency : undefined)];
+  });
 }
 
 /** The AI lists at most this many items, so a longer page's read says nothing about the rest. */
@@ -45,7 +68,8 @@ export async function goneAtFullRead(ctx: MutationCtx, monitor: Doc<"monitors">,
     .filter((q) => q.eq(q.field("kind"), "edited"))
     .first();
   if (edited) return [];
-  const name = (item: Record<string, unknown>) => String(item.title ?? "").trim().toLowerCase();
+  // An item with neither is never the same as another.
+  const name = (item: Record<string, unknown>) => String(item.title ?? item.name ?? "").trim().toLowerCase() || matchKey(item);
   const listed = new Set(items.flatMap((item) => [matchKey(item), name(item)]));
   return shownMatches(monitor).filter((match) => !listed.has(matchKey(match)) && !listed.has(name(match)));
 }
@@ -123,7 +147,7 @@ export const noteTold = internalMutation({
     if (!monitor) return;
     // The same check can also record a price for a match beside the product.
     const event = recent.find((e) => e.kind === kind && (type !== "price" || e.prices?.[0]?.title === productTitle(monitor)));
-    if (event) await ctx.db.patch(event._id, { told: channels });
+    if (event) await ctx.db.patch(event._id, { told: [...new Set([...(event.told ?? []), ...channels])] });
   },
 });
 

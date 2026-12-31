@@ -1,5 +1,5 @@
 import { v } from "convex/values";
-import { MAX_HISTORY_WINDOW_DAYS } from "@prowl/shared";
+import { applyMatchConditions, MAX_HISTORY_WINDOW_DAYS, type MatchConditions } from "@prowl/shared";
 import { internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import { internalMutation, internalQuery } from "./_generated/server";
@@ -176,7 +176,12 @@ export const seedTimeline = internalMutation({
       const seen = new Set<string>();
       let added = 0;
       for (const row of rows.reverse().filter((r) => r.hasNewMatches)) {
-        const items = row.matches.filter((m) => !seen.has(matchKey(m)) && (!row.newMatchKeys || row.newMatchKeys.includes(matchKey(m))));
+        // An old browser saved a scan's every item as a match. Only a scan's row has neither field.
+        const matches =
+          row.newMatchKeys || row.scoredCandidates
+            ? row.matches
+            : applyMatchConditions(row.matches, (monitor.schema as { matchConditions?: MatchConditions } | undefined)?.matchConditions ?? {});
+        const items = matches.filter((m) => !seen.has(matchKey(m)) && (!row.newMatchKeys || row.newMatchKeys.includes(matchKey(m))));
         for (const m of items) seen.add(matchKey(m));
         if (!dryRun) await addEvent(ctx, monitor._id, { kind: "found", items, at: row.scrapedAt });
         if (items.length > 0) added++;

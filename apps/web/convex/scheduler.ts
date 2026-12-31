@@ -25,7 +25,7 @@ import {
   type PriceChange,
 } from "@prowl/shared";
 import { alertChannels, deliverAlert } from "./alerts";
-import { addEvent, addOutage, goneAtFullRead, notShownBefore, shownMatches } from "./timeline";
+import { addEvent, addOutage, goneAtFullRead, notShownBefore, repriced } from "./timeline";
 import { claimSlot } from "./admin";
 import {
   displayHost,
@@ -591,16 +591,21 @@ export const recordCheckResult = internalMutation({
     const checkCount = (monitor.checkCount ?? 0) + 1;
     if (monitor.lastError !== undefined) await addOutage(ctx, monitor, "recovered");
     // Full reads list every current match. With no baseline to say which are
-    // new, the new ones are those the page was not already showing.
+    // new, the new ones are those the page was not already showing. One that
+    // went has its key in the baseline still.
+    const went = new Set(monitor.freshReads?.filter((read) => read.gone).map((read) => read.key));
     const found = !args.hasNewMatches || args.unchanged
       ? []
       : !args.trackMatchKeys
         ? args.matches
         : monitor.matchedKeys === undefined
           ? notShownBefore(monitor, args.matches)
-          : args.matches.filter((match) => newKeys.includes(matchKey(match)));
+          : args.matches.filter((match) => newKeys.includes(matchKey(match)) || went.has(matchKey(match)));
     await addEvent(ctx, monitor._id, { kind: "found", items: found, checkCount });
-    if (args.schema) await addEvent(ctx, monitor._id, { kind: "gone", items: await goneAtFullRead(ctx, monitor, args.schema), checkCount });
+    if (args.schema) {
+      await addEvent(ctx, monitor._id, { kind: "gone", items: await goneAtFullRead(ctx, monitor, args.schema), checkCount });
+      await addEvent(ctx, monitor._id, { kind: "price", prices: repriced(monitor, { schema: args.schema, freshReads: [] }, found), checkCount });
+    }
 
     // Keyed off new matches, not the running count. The count is "entries on
     // the page meeting your conditions", which stays non-zero for as long as
@@ -631,13 +636,7 @@ export const recordCheckResult = internalMutation({
     if (fresh) {
       updates.freshReads = fresh.reads;
       await addEvent(ctx, monitor._id, { kind: "gone", items: fresh.gone, checkCount });
-      if (fresh.priceChanges.length > 0) {
-        // Only a match's price is news, and one just found shows its price already.
-        const title = (item: { title?: unknown }) => String(item.title ?? "");
-        const matching = new Set([...shownMatches(monitor), ...shownMatches({ ...monitor, freshReads: fresh.reads })].map(title));
-        for (const item of found) matching.delete(title(item));
-        await addEvent(ctx, monitor._id, { kind: "price", prices: fresh.priceChanges.filter((c) => matching.has(c.title)), checkCount });
-      }
+      await addEvent(ctx, monitor._id, { kind: "price", prices: repriced(monitor, { freshReads: fresh.reads }, found), checkCount });
     }
 
     await ctx.db.patch(args.monitorId, updates);

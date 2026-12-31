@@ -59,7 +59,7 @@ export function Timeline({
               </p>
             </Entry>
           ) : (
-            <Entry key={i} dot={DOT[row.event.kind]}>
+            <Entry key={row.event._id} dot={DOT[row.event.kind]}>
               <EventText event={row.event} events={events} conditions={conditions} now={now} />
             </Entry>
           ),
@@ -72,7 +72,7 @@ export function Timeline({
         ) : (
           <Entry dot="bg-muted">
             <p className="text-sm text-muted-foreground">
-              {cut ? `Only the newest ${events.length} show here.` : events.length === 0 ? `Nothing new in the last ${windowDays} days.` : `Your plan shows the last ${windowDays} days.`}
+              {cut ? `Only the newest ${events.length} show here.` : events.length === 0 ? `Nothing recorded in the last ${windowDays} days.` : `Your plan shows the last ${windowDays} days.`}
             </p>
           </Entry>
         )}
