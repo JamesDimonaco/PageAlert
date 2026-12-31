@@ -1,18 +1,17 @@
 "use client";
 
 import { useQuery } from "convex/react";
-import { isDocBooking } from "@prowl/shared";
 import { api } from "@/convex/_generated/api";
 import type { Id } from "@/convex/_generated/dataModel";
 import { dayAndTime } from "@/lib/time";
 import { cn } from "@/lib/utils";
 
 /** The page as the last check saw it, or what was there instead when it could not be read. */
-export function Picture({ monitorId, url, failing, now }: { monitorId: Id<"monitors">; url: string; failing: boolean; now: number }) {
+export function Picture({ monitorId, failing, now }: { monitorId: Id<"monitors">; failing: boolean; now: number }) {
   const picture = useQuery(api.pictures.latest, { monitorId });
   // Once the page reads again, what blocked it is old news.
   if (!picture || (picture.failed && !failing)) return null;
-  const drawn = isDocBooking(url) && !picture.failed;
+  const { drawn } = picture;
   const title = picture.failed ? "What we saw instead" : failing ? "The page when we last read it" : "What we saw";
   const when = dayAndTime(picture.at, now);
   return (

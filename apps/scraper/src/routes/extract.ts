@@ -39,6 +39,7 @@ extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
     let text: string;
     let scrapedAt: string;
     let picture: PagePicture | undefined;
+    let blocked: boolean | undefined;
 
     if (scrapedText) {
       // Pre-scraped text provided — skip Playwright entirely.
@@ -63,6 +64,7 @@ extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
       text = scraped.text;
       scrapedAt = scraped.scrapedAt;
       picture = scraped.picture;
+      blocked = scraped.blocked;
     }
 
     const read = await extractWithAI(text, prompt, url, name, userId);
@@ -80,6 +82,7 @@ extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
       // the scheduler's unchanged short-circuit silently stops working.
       contentHash: hashContent(text),
       picture,
+      blocked,
       scrapedAt,
     });
   } catch (error) {

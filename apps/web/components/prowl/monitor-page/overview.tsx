@@ -156,7 +156,7 @@ export function Overview({ monitorId, monitor, matches, items, conditions, timel
   const events = timeline?.events ?? [];
   const editedAt = events.find((event) => event.kind === "edited")?.at;
 
-  const picture = <Picture monitorId={monitorId} url={monitor.url} failing={failing} now={now} />;
+  const picture = <Picture monitorId={monitorId} failing={failing} now={now} />;
 
   function openSettings() {
     onSettingsOpenChange(true);

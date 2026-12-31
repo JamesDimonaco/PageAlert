@@ -707,8 +707,6 @@ export async function updateMonitorForUser(
     updates.wrongPageSince = undefined;
     updates.lastSeen = undefined;
     updates.productFingerprint = undefined;
-    updates.picture = undefined;
-    if (existing.picture) await ctx.storage.delete(existing.picture.file);
     // A new page is no longer the product's listing, so it leaves the
     // product rather than the listing taking on a page it doesn't describe.
     updates.productTitle = undefined;
@@ -735,9 +733,14 @@ export async function updateMonitorForUser(
   // A Great Walk's name and prompt say which walk is read, so a change to
   // either is a new page too, and none of its entries have been seen.
   const nameChanged = fields.name !== undefined && fields.name.trim() !== existing.name;
-  if ((nameChanged || promptChanged) && isGreatWalkForm(existing.url)) {
+  const walkChanged = (nameChanged || promptChanged) && isGreatWalkForm(existing.url);
+  if (walkChanged) {
     updates.lastAiExtractAt = 0;
     updates.candidateKeys = undefined;
+  }
+  if (existing.picture && (urlChanged || walkChanged)) {
+    updates.picture = undefined;
+    await ctx.storage.delete(existing.picture.file);
   }
 
   // Anything that takes a monitor out of "paused" clears the auto-pause and

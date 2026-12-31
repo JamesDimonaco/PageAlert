@@ -77,10 +77,10 @@ describe("extract route", () => {
   // A monitor whose first scan failed is retried here, not by a quick check.
   it("sends the picture back whether the page was read, blocked or gone", async () => {
     const picture = { jpeg: "/9j/", of: "hash" };
-    const send = async () => (await extractRoutes.request("/", {
+    const send = async (extra = {}) => (await extractRoutes.request("/", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ url: "https://shop.test/ram-list", prompt: "in stock", pictureUnless: "old" }),
+      body: JSON.stringify({ url: "https://shop.test/ram-list", prompt: "in stock", pictureUnless: "old", ...extra }),
     })).json();
     const page = { url: "", title: "", text: "page", scrapedAt: "2026-11-14T00:00:00.000Z", picture };
     vi.mocked(scrapeUrl).mockResolvedValueOnce(page);
@@ -88,6 +88,8 @@ describe("extract route", () => {
     expect(scrapeUrl).toHaveBeenLastCalledWith("https://shop.test/ram-list", expect.objectContaining({ pictureUnless: "old" }));
     vi.mocked(scrapeUrl).mockResolvedValueOnce({ ...page, blocked: true });
     expect(await send()).toMatchObject({ error: "blocked", picture });
+    vi.mocked(scrapeUrl).mockResolvedValueOnce({ ...page, blocked: true });
+    expect(await send({ skipBlockCheck: true })).toMatchObject({ totalItems: 2, blocked: true, picture });
     vi.mocked(scrapeUrl).mockRejectedValueOnce(new PageGone(404, picture));
     expect(await send()).toMatchObject({ error: "extract_failed", picture });
   });

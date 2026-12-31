@@ -133,6 +133,8 @@ export default defineSchema({
       of: v.string(),
       /** That check could not read the page, so it shows what was there instead. */
       failed: v.boolean(),
+      /** PagePicture's, in shared. */
+      drawn: v.optional(v.boolean()),
     })),
     retryCount: v.optional(v.number()),
     // When the last error alert went out, so a flapping monitor sends one per

@@ -829,7 +829,8 @@ export const runScheduledChecks = internalAction({
               if (!reprobeDirect || !refused || !(await claimProxy())) throw e;
               console.log(`[scheduler] Re-probe of ${monitor._id} refused, using the proxy: ${reason.slice(0, 100)}`);
               useProxy = true;
-              return runQuickCheck(ctx, monitor, scraperUrl, scraperKey, retryCount, useProxy);
+              // The refusal's picture has replaced the page's, so ask for that again.
+              return runQuickCheck(ctx, { ...monitor, picture: undefined }, scraperUrl, scraperKey, retryCount, useProxy);
             });
           }
           strategyLabel = checkResult.strategy;
@@ -1293,7 +1294,13 @@ async function keepPicture(
     if (!picture) return;
     const jpeg = Uint8Array.from(atob(picture.jpeg), (c) => c.charCodeAt(0));
     const file = await ctx.storage.store(new Blob([jpeg], { type: "image/jpeg" }));
-    await ctx.runMutation(internal.pictures.save, { monitorId: monitor._id, url: monitor.url, file, of: picture.of, failed });
+    await ctx
+      .runMutation(internal.pictures.save, { monitorId: monitor._id, url: monitor.url, file, of: picture.of, failed, drawn: picture.drawn })
+      .catch(async (e: unknown) => {
+        // Nothing points at it, so nothing else would ever delete it.
+        await ctx.storage.delete(file);
+        throw e;
+      });
   } catch (e) {
     console.warn(`[scheduler] No picture kept for ${monitor._id}:`, e instanceof Error ? e.message : e);
   }
@@ -1827,7 +1834,8 @@ async function runFullExtract(
   }
 
   const result = await res.json();
-  await keepPicture(ctx, monitor, result, false);
+  // A forced read goes on past a block.
+  await keepPicture(ctx, monitor, result, result.blocked === true);
   contentHash = result.contentHash ?? contentHash;
 
   // If low confidence + no items, keep existing schema

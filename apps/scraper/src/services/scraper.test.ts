@@ -152,6 +152,12 @@ beforeAll(async () => {
       res.end(html(`<p>${FILLER}</p><img src="/photo.png" width="200" height="200">`));
       return;
     }
+    // Gone, then its script moves on while the page is being read
+    if (path === "/gone-then-home") {
+      res.statusCode = 404;
+      res.end(html(`<p>${FILLER}</p><script>Object.defineProperty(document.body, "cloneNode", { value() { throw new Error("page moved on"); } })</script>`));
+      return;
+    }
     if (path === "/photo.png") {
       photoHits++;
       res.setHeader("content-type", "image/svg+xml");
@@ -225,6 +231,11 @@ describe("a picture of the page", () => {
     const error = await scrapeUrl(`${base}/status/404`, { pictureUnless: "" }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(PageGone);
     expect(isJpeg((error as InstanceType<typeof PageGone>).picture)).toBe(true);
+  });
+
+  it("does not hide that a page is gone when the page cannot be read", async () => {
+    await expect(scrapeUrl(`${base}/gone-then-home`)).rejects.toThrow("Page not found (HTTP 404)");
+    await expect(scrapeUrl(`${base}/gone-then-home`, { pictureUnless: "" })).rejects.toThrow("Page not found (HTTP 404)");
   });
 
   // The text leaves frames out, but a picture would show them.

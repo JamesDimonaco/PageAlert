@@ -25,6 +25,8 @@ export interface PagePicture {
   jpeg: string;
   /** Hash of the page's text at the time, to tell when a new picture is due. */
   of: string;
+  /** A calendar we drew from a site's booking data, not a screenshot. */
+  drawn?: boolean;
 }
 
 export interface AiInsights {

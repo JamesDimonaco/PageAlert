@@ -247,7 +247,7 @@ export async function scrapeUrl(url: string, options?: ScrapeOptions): Promise<S
   if (!booking) return scrapePage(url, options);
   const { calendar, ...read } = booking;
   const picture = calendar && (await pictureOf(read.text, options, () => drawCalendar(calendar)));
-  return { ...read, ...(picture ? { picture } : {}) };
+  return { ...read, ...(picture ? { picture: { ...picture, drawn: true } } : {}) };
 }
 
 /** A picture is an extra, so one that fails costs the check nothing. */
@@ -414,7 +414,9 @@ async function scrapePage(url: string, options?: ScrapeOptions, post?: object): 
 
       // Read as a page, a 404 is a quiet success with nothing on it.
       if (unblockedHtml === null && isGoneStatus(documentStatus)) {
-        throw new PageGone(documentStatus, await picture(await getTextWithLinks(page)));
+        // Gone is the news, so nothing that goes wrong with the picture may replace it
+        const wanted = options?.pictureUnless !== undefined;
+        throw new PageGone(documentStatus, wanted ? await getTextWithLinks(page).then(picture, () => undefined) : undefined);
       }
 
       const title = (await page.title()).slice(0, 500);

@@ -10,12 +10,13 @@ export const save = internalMutation({
     file: v.id("_storage"),
     of: v.string(),
     failed: v.boolean(),
+    drawn: v.optional(v.boolean()),
   },
-  handler: async (ctx, { monitorId, url, file, of, failed }) => {
+  handler: async (ctx, { monitorId, url, file, of, failed, drawn }) => {
     const monitor = await ctx.db.get(monitorId);
     if (monitor?.url !== url) return ctx.storage.delete(file);
     if (monitor.picture) await ctx.storage.delete(monitor.picture.file);
-    await ctx.db.patch(monitorId, { picture: { file, at: Date.now(), of, failed } });
+    await ctx.db.patch(monitorId, { picture: { file, at: Date.now(), of, failed, drawn } });
   },
 });
 
@@ -26,8 +27,8 @@ export const latest = query({
     const identity = await ctx.auth.getUserIdentity();
     const monitor = identity && (await ctx.db.get(monitorId));
     if (!monitor?.picture || monitor.userId !== identity?.subject) return null;
-    const { file, at, failed } = monitor.picture;
+    const { file, at, failed, drawn } = monitor.picture;
     const url = await ctx.storage.getUrl(file);
-    return url && { url, at, failed };
+    return url && { url, at, failed, drawn };
   },
 });

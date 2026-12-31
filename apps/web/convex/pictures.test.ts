@@ -6,6 +6,7 @@ import { api, internal } from "./_generated/api";
 import type { Doc } from "./_generated/dataModel";
 import betterAuthSchema from "./betterAuth/schema";
 import { deleteAllUserData } from "./account";
+import { PROXY_REPROBE_EVERY } from "./shared";
 
 const modules = import.meta.glob("./**/*.*s");
 const betterAuthModules = import.meta.glob("./betterAuth/**/*.*s");
@@ -22,7 +23,7 @@ const READ = { accessible: true, contentHash: "text-1", candidates: [], totalEnt
 async function setup(answer: () => Response, seed: Partial<Doc<"monitors">> = {}) {
   vi.stubEnv("SCRAPER_URL", "https://scraper.test");
   vi.stubEnv("SCRAPER_API_KEY", "key");
-  const asked: { path: string; pictureUnless?: string }[] = [];
+  const asked: { path: string; pictureUnless?: string; useProxy?: boolean }[] = [];
   vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
     const { pathname, hostname } = new URL(url);
     if (hostname !== "scraper.test") return new Response("not mocked", { status: 500 });
@@ -105,6 +106,55 @@ test("a picture of the page the monitor watched before is not kept", async () =>
   const file = await t.run((ctx) => ctx.storage.store(new Blob(["late"])));
   await t.mutation(internal.pictures.save, { monitorId: id, url: "https://shop.test/", file, of: "text-1", failed: false });
   expect(await files()).toEqual([]);
+});
+
+test("a picture that cannot be recorded leaves no file behind", async () => {
+  const { check, files } = await setup(() => Response.json({ ...READ, picture: { jpeg: btoa("x"), of: 7 } }));
+  expect((await check()).contentFingerprint).toBe("text-1");
+  expect(await files()).toEqual([]);
+});
+
+// Every Great Walk has the same link. The name and prompt say which is drawn.
+test("a calendar of the walk asked for before is not kept", async () => {
+  const url = "https://bookings.doc.govt.nz/Web/Default.aspx#!greatwalk-result";
+  const { id, owner, check, files } = await setup(() => Response.json({ ...READ, picture: { ...picture("kepler"), drawn: true } }), { url });
+  await check();
+  expect(await owner.query(api.pictures.latest, { monitorId: id })).toMatchObject({ drawn: true });
+  await owner.mutation(api.monitors.update, { id, notificationChannels: [] });
+  expect(await files()).toHaveLength(1);
+  await owner.mutation(api.monitors.update, { id, prompt: "milford" });
+  expect(await files()).toEqual([]);
+});
+
+// The direct try now and then is refused, and the proxy reads the page as it was.
+test("a refused direct try does not cost a proxied monitor its picture", async () => {
+  vi.stubEnv("SCRAPFLY_API_KEY", "key");
+  let sent: { useProxy?: boolean; pictureUnless?: string } = {};
+  const setupAnswer = () => {
+    if (!sent.useProxy) return Response.json({ accessible: false, blocked: true, blockReason: "HTTP 403", picture: picture("wall") });
+    return Response.json({ ...READ, ...(sent.pictureUnless === "text-1" ? {} : { picture: picture("text-1") }) });
+  };
+  const { t, id, check, files, asked, monitor } = await setup(() => {
+    sent = asked.at(-1)!;
+    return setupAnswer();
+  }, { proxyPreferred: true });
+  await check();
+  await t.run((ctx) => ctx.db.patch(id, { checkCount: PROXY_REPROBE_EVERY - 1 }));
+  await check();
+  expect(asked).toHaveLength(3);
+  expect(await files()).toEqual(["jpeg of text-1"]);
+  expect((await monitor()).picture?.failed).toBe(false);
+});
+
+// A forced full read goes on past a block, and calls what it finds a success.
+test("a block page that was read anyway is still pictured as a failure", async () => {
+  const { t, check, monitor } = await setup(
+    () => Response.json({ schema: { items: [] }, matches: [], totalItems: 0, contentHash: "wall", blocked: true, picture: picture("wall") }),
+    { retryCount: 2, lastError: "Site is blocking automated access" }
+  );
+  await t.run((ctx) => ctx.db.insert("userTiers", { userId: "user_1", tier: "pro", updatedAt: Date.now() }));
+  await check();
+  expect((await monitor()).picture?.failed).toBe(true);
 });
 
 test("only the owner sees it", async () => {
