@@ -156,6 +156,12 @@ beforeAll(async () => {
       res.end(html(`<p>${FILLER}</p><img src="/never" width="200" height="200">`));
       return;
     }
+    // The same cover over a page, once from a shop and once from a bot check
+    if (path === "/covered" || path === "/covered-by-check") {
+      res.statusCode = path === "/covered" ? 200 : 403;
+      res.end(html(`<p>${FILLER.repeat(10)}</p><div style="position:fixed;inset:0;background:red">Hello</div>`));
+      return;
+    }
     // Gone, then its script moves on while the page is being read
     if (path === "/gone-then-home") {
       res.statusCode = 404;
@@ -208,6 +214,22 @@ afterAll(async () => {
 describe("a picture of the page", () => {
   const isJpeg = (picture: { jpeg: string } | undefined) => Buffer.from(picture?.jpeg ?? "", "base64").subarray(0, 3).toString("hex") === "ffd8ff";
 
+  /** Whether the middle of a picture is red. */
+  async function isRed(jpeg: string) {
+    const browser = await chromium.launch();
+    const page = await browser.newPage();
+    const [r, g] = await page.evaluate(async (src) => {
+      const image = new Image();
+      image.src = src;
+      await image.decode();
+      const canvas = document.createElement("canvas").getContext("2d")!;
+      canvas.drawImage(image, -image.width / 2, -image.height / 2);
+      return canvas.getImageData(0, 0, 1, 1).data;
+    }, `data:image/jpeg;base64,${jpeg}`);
+    await browser.close();
+    return r! > 200 && g! < 50;
+  }
+
   it("is taken when the text is not the text last pictured", async () => {
     const { picture, text } = await scrapeUrl(`${base}/with-photo`, { pictureUnless: "" });
     expect(isJpeg(picture)).toBe(true);
@@ -246,6 +268,15 @@ describe("a picture of the page", () => {
     const { picture } = await scrapeUrl(`${base}/stuck-photo`, { pictureUnless: "" });
     expect(isJpeg(picture)).toBe(true);
     expect(Date.now() - pictured - (pictured - plain)).toBeLessThan(8_000);
+  });
+
+  // What stopped us is the news there.
+  it("has no pop-ups on it, unless the page is a block page", async () => {
+    const { picture } = await scrapeUrl(`${base}/covered`, { pictureUnless: "" });
+    expect(await isRed(picture!.jpeg)).toBe(false);
+    const { picture: refused, blocked } = await scrapeUrl(`${base}/covered-by-check`, { pictureUnless: "" });
+    expect(blocked).toBe(true);
+    expect(await isRed(refused!.jpeg)).toBe(true);
   });
 
   it("does not hide that a page is gone when the page cannot be read", async () => {

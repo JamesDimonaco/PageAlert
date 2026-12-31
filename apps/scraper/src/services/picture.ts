@@ -6,8 +6,10 @@ const IMAGES_WAIT_MS = 3_000;
 const JPEG = { type: "jpeg", quality: 60, timeout: 5_000 } as const;
 
 /** A base64 JPEG of the top of the page as it stands, once the images there have had time to load. */
-export async function takePicture(page: Page): Promise<string> {
+export async function takePicture(page: Page, blocked: boolean): Promise<string> {
   await page.setViewportSize(SIZE);
+  // On a block page, what covers it is what stopped us
+  if (!blocked) await uncover(page);
   // They were refused while the page was read, and setting an address again asks again.
   await page.evaluate(() => {
     for (const img of document.images) {
@@ -26,6 +28,41 @@ export async function takePicture(page: Page): Promise<string> {
     )
     .catch(() => {});
   return (await page.screenshot({ ...JPEG, animations: "disabled" })).toString("base64");
+}
+
+/** Take cookie boxes and other pop-ups off a page. One that is most of the page itself stays. */
+export async function uncover(page: Page): Promise<void> {
+  // No named function in here: tsx rewrites those into something the page does not have
+  await page.evaluate(() => {
+    const MIN_TEXT_LEFT = 200;
+    const MAX_LAYERS = 10;
+    const x = innerWidth / 2;
+    // Not the top, where a shop keeps its own menu
+    for (const height of [0.25, 0.5, 0.75, 0.99]) {
+      for (let layer = 0; layer < MAX_LAYERS; layer++) {
+        let el = document.elementFromPoint(x, innerHeight * height);
+        while (el?.shadowRoot) {
+          const inner = el.shadowRoot.elementFromPoint(x, innerHeight * height);
+          // A shadow root answers with its host when nothing inside is there
+          if (!inner || inner === el) break;
+          el = inner;
+        }
+        while (el && getComputedStyle(el).position !== "fixed") {
+          const root = el.getRootNode();
+          el = el.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
+        }
+        if (!(el instanceof HTMLElement) || el === document.body) break;
+        const { display } = el.style;
+        el.style.setProperty("display", "none", "important");
+        if (document.body.innerText.trim().length < MIN_TEXT_LEFT) {
+          el.style.display = display;
+          break;
+        }
+        // While one is open, nothing else on the page can be found by where it is
+        if (el instanceof HTMLDialogElement) el.close();
+      }
+    }
+  });
 }
 
 /** The same of a calendar we draw ourselves, on an empty page. */

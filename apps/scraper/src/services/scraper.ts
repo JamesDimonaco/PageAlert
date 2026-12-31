@@ -369,10 +369,10 @@ async function scrapePage(url: string, options?: ScrapeOptions, post?: object): 
       return route.continue();
     });
 
-    const picture = (text: string) =>
+    const picture = (text: string, blocked = false) =>
       pictureOf(text, options, async () => {
         picturing = true;
-        const jpeg = await takePicture(page);
+        const jpeg = await takePicture(page, blocked);
         if ((await Promise.all(redirectedTo)).includes(true)) throw new Error("something on the page came from a private address");
         return jpeg;
       });
@@ -416,7 +416,7 @@ async function scrapePage(url: string, options?: ScrapeOptions, post?: object): 
       if (unblockedHtml === null && isGoneStatus(documentStatus)) {
         // Gone is the news, so nothing that goes wrong with the picture may replace it
         const wanted = options?.pictureUnless !== undefined;
-        throw new PageGone(documentStatus, wanted ? await getTextWithLinks(page).then(picture, () => undefined) : undefined);
+        throw new PageGone(documentStatus, wanted ? await getTextWithLinks(page).then((text) => picture(text), () => undefined) : undefined);
       }
 
       const title = (await page.title()).slice(0, 500);
@@ -444,7 +444,7 @@ async function scrapePage(url: string, options?: ScrapeOptions, post?: object): 
         throw new Error("Page content exceeds maximum allowed size");
       }
 
-      const seen = await picture(text);
+      const seen = await picture(text, botCheck.blocked);
       return {
         url,
         text,
