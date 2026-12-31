@@ -51,4 +51,6 @@ export interface MatchConditions {
   mustExclude?: string[];
   /** The prompt asks for the item to be in stock or available now. */
   inStockOnly?: boolean;
+  /** They want a night, table, seat or slot to book, not goods to buy. Changes the words only: see stockWords. */
+  booking?: boolean;
 }

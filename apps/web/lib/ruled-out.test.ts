@@ -17,6 +17,11 @@ test("names each condition an item failed, in the shop's currency", () => {
   expect(ruledOutReason({ ...card, price: 90 }, { priceMin: 99.5 })).toBe("Under £99.50");
 });
 
+// "Out of stock" on a full hut read as if PageAlert had misunderstood the page.
+test("says a booking is not available, never out of stock", () => {
+  expect(ruledOutReason({ title: "Mueller Hut, March 2027", inStock: false }, { inStockOnly: true, booking: true })).toBe("Not available");
+});
+
 test("names two at most, so a row stays one line", () => {
   expect(ruledOutReason({ title: "RTX 5070", price: 1679, currency: "GBP", inStock: false }, GPU)).toBe("Over £1,500 · Out of stock");
 });

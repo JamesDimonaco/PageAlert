@@ -1,4 +1,4 @@
-import { explainMatch, type ExtractedItem, type MatchCheck, type MatchConditions } from "@prowl/shared";
+import { explainMatch, stockWords, type ExtractedItem, type MatchCheck, type MatchConditions } from "@prowl/shared";
 import { formatPrice } from "./format";
 
 /** A row has one line for this. */
@@ -8,7 +8,7 @@ function wholePrice(amount: number, currency: unknown): string | null {
   return formatPrice(amount, currency)?.replace(/\.00$/, "") ?? null;
 }
 
-function reasonFor(check: MatchCheck, currency: unknown): string {
+function reasonFor(check: MatchCheck, currency: unknown, conditions: MatchConditions): string {
   switch (check.kind) {
     case "price":
       if (check.price === undefined) return "No price shown";
@@ -16,7 +16,7 @@ function reasonFor(check: MatchCheck, currency: unknown): string {
         ? `Over ${wholePrice(check.max, currency)}`
         : `Under ${wholePrice(check.min!, currency)}`;
     case "stock":
-      return "Out of stock";
+      return stockWords(conditions).no;
     case "titleContains":
     case "mustInclude":
       return `No “${check.word}”`;
@@ -30,6 +30,6 @@ function reasonFor(check: MatchCheck, currency: unknown): string {
 export function ruledOutReason(item: ExtractedItem, conditions: MatchConditions): string | null {
   const failed = explainMatch(item, conditions).filter((check) => !check.pass);
   if (failed.length === 0) return item.turnedDown === true ? "Ruled out by the AI" : null;
-  const reasons = new Set(failed.map((check) => reasonFor(check, item.currency)));
+  const reasons = new Set(failed.map((check) => reasonFor(check, item.currency, conditions)));
   return [...reasons].slice(0, MAX_REASONS).join(" · ");
 }

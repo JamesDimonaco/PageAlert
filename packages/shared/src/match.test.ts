@@ -124,6 +124,10 @@ describe("stockNotShownNote", () => {
     expect(note).toBe(`Stock not shown on page for “${"x".repeat(79)}…”.`);
   });
 
+  it("talks of availability, not stock, when the user is waiting for a booking", () => {
+    expect(stockNotShownNote([{ title: "Table for two, Friday", inStock: null }], { ...asks, booking: true })).toBe("Availability not shown on page for “Table for two, Friday”.");
+  });
+
   it("counts them when there are several", () => {
     expect(stockNotShownNote([hidden, { ...hidden, title: "Other" }, shown], asks)).toBe(
       "Stock not shown on page for 2 of these matches.",

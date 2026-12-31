@@ -34,3 +34,15 @@ it("keeps the user's rules when the AI's reply has one brace too many", async ()
   expect(schema.items).toHaveLength(2);
   expect(schema.matchConditions.mustExclude).toEqual(["April 2027"]);
 });
+
+// The app words the monitor from this: "available" for a hut, "in stock" for a graphics card.
+it("marks a booking as one, and always on DOC's site", async () => {
+  const read = async (matchConditions: object, url: string) => {
+    create.mockResolvedValue({ content: [{ type: "text", text: JSON.stringify({ items: [{ title: "a" }], matchConditions }) }], stop_reason: "end_turn" });
+    return (await extractWithAI("page", "a free space", url)).schema.matchConditions.booking;
+  };
+  expect(await read({ booking: true }, "https://restaurant.test/")).toBe(true);
+  expect(await read({}, "https://bookings.doc.govt.nz/Web/Default.aspx#!park/747/2487")).toBe(true);
+  expect(await read({ inStockOnly: true }, "https://shop.test/")).toBeUndefined();
+  expect(await read({ booking: "no" }, "https://shop.test/")).toBeUndefined();
+});

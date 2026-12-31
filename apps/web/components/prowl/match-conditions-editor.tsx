@@ -5,7 +5,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { X } from "lucide-react";
-import type { MatchConditions } from "@prowl/shared";
+import { stockWords, type MatchConditions } from "@prowl/shared";
 
 interface MatchConditionsEditorProps {
   conditions: MatchConditions;
@@ -68,6 +68,7 @@ function TagInput({
 }
 
 export function MatchConditionsEditor({ conditions, onChange }: MatchConditionsEditorProps) {
+  const words = stockWords(conditions);
   return (
     <div className="space-y-5">
       <div className="space-y-2">
@@ -135,9 +136,9 @@ export function MatchConditionsEditor({ conditions, onChange }: MatchConditionsE
             onChange={(e) => onChange({ ...conditions, inStockOnly: e.target.checked || undefined })}
             className="size-4 accent-primary"
           />
-          In stock only
+          {words.only}
         </label>
-        <p className="text-xs text-muted-foreground">Sold-out items never match. Items that don&apos;t show stock still do.</p>
+        <p className="text-xs text-muted-foreground">{words.soldOut} items never match. Items that don&apos;t show {words.subject} still do.</p>
       </div>
     </div>
   );
