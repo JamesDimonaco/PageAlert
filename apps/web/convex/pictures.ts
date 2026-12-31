@@ -7,14 +7,18 @@ export const save = internalMutation({
     monitorId: v.id("monitors"),
     /** The page it is of. The owner may have changed the link while it was read. */
     url: v.string(),
+    /** What a drawn calendar was drawn for. */
+    name: v.string(),
+    prompt: v.string(),
     file: v.id("_storage"),
     of: v.string(),
     failed: v.boolean(),
     drawn: v.optional(v.boolean()),
   },
-  handler: async (ctx, { monitorId, url, file, of, failed, drawn }) => {
+  handler: async (ctx, { monitorId, url, name, prompt, file, of, failed, drawn }) => {
     const monitor = await ctx.db.get(monitorId);
-    if (monitor?.url !== url) return ctx.storage.delete(file);
+    const edited = drawn && (monitor?.name !== name || monitor.prompt !== prompt);
+    if (monitor?.url !== url || edited) return ctx.storage.delete(file);
     if (monitor.picture) await ctx.storage.delete(monitor.picture.file);
     await ctx.db.patch(monitorId, { picture: { file, at: Date.now(), of, failed, drawn } });
   },

@@ -21,6 +21,7 @@ export async function takePicture(page: Page): Promise<string> {
   await page
     .waitForFunction(
       () => [...document.images].every((img) => img.complete || img.getBoundingClientRect().top > innerHeight),
+      undefined,
       { timeout: IMAGES_WAIT_MS }
     )
     .catch(() => {});

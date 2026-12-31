@@ -152,6 +152,10 @@ beforeAll(async () => {
       res.end(html(`<p>${FILLER}</p><img src="/photo.png" width="200" height="200">`));
       return;
     }
+    if (path === "/stuck-photo") {
+      res.end(html(`<p>${FILLER}</p><img src="/never" width="200" height="200">`));
+      return;
+    }
     // Gone, then its script moves on while the page is being read
     if (path === "/gone-then-home") {
       res.statusCode = 404;
@@ -232,6 +236,16 @@ describe("a picture of the page", () => {
     const error = await scrapeUrl(`${base}/status/404`, { pictureUnless: "" }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(PageGone);
     expect(isJpeg((error as InstanceType<typeof PageGone>).picture)).toBe(true);
+  });
+
+  // Playwright's own limit is 30s, which on a slow page runs past the scheduler's 90.
+  it("waits 3 seconds for an image that never loads, then goes on", async () => {
+    const plain = Date.now();
+    await scrapeUrl(`${base}/stuck-photo`);
+    const pictured = Date.now();
+    const { picture } = await scrapeUrl(`${base}/stuck-photo`, { pictureUnless: "" });
+    expect(isJpeg(picture)).toBe(true);
+    expect(Date.now() - pictured - (pictured - plain)).toBeLessThan(8_000);
   });
 
   it("does not hide that a page is gone when the page cannot be read", async () => {

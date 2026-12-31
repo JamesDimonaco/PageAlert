@@ -1295,7 +1295,9 @@ async function keepPicture(
     const jpeg = Uint8Array.from(atob(picture.jpeg), (c) => c.charCodeAt(0));
     const file = await ctx.storage.store(new Blob([jpeg], { type: "image/jpeg" }));
     await ctx
-      .runMutation(internal.pictures.save, { monitorId: monitor._id, url: monitor.url, file, of: picture.of, failed, drawn: picture.drawn })
+      .runMutation(internal.pictures.save, {
+        monitorId: monitor._id, url: monitor.url, name: monitor.name, prompt: monitor.prompt, file, of: picture.of, failed, drawn: picture.drawn,
+      })
       .catch(async (e: unknown) => {
         // Nothing points at it, so nothing else would ever delete it.
         await ctx.storage.delete(file);
@@ -1305,6 +1307,9 @@ async function keepPicture(
     console.warn(`[scheduler] No picture kept for ${monitor._id}:`, e instanceof Error ? e.message : e);
   }
 }
+
+/** Hash of the text last pictured, or "" when any new picture is wanted: a failure's may show the same words. */
+const picturedText = ({ picture }: Doc<"monitors">): string => (picture && !picture.failed ? picture.of : "");
 
 async function runQuickCheck(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -1339,7 +1344,7 @@ async function runQuickCheck(
       url: monitor.url,
       about: `${monitor.name} ${monitor.prompt}`,
       matchConditions,
-      pictureUnless: monitor.picture?.of ?? "",
+      pictureUnless: picturedText(monitor),
       ...(retryAttempt > 0 ? { retryAttempt } : {}),
       ...(useProxy ? { useProxy: true } : {}),
       ...(readsProduct ? { productTitle: productTitle(monitor) } : {}),
@@ -1818,7 +1823,7 @@ async function runFullExtract(
       about: `${monitor.name} ${monitor.prompt}`,
       prompt: monitor.prompt,
       userId: monitor.userId,
-      pictureUnless: monitor.picture?.of ?? "",
+      pictureUnless: picturedText(monitor),
       ...(retryAttempt > 0 ? { retryAttempt } : {}),
       ...(skipBlockCheck ? { skipBlockCheck: true } : {}),
       ...(useProxy ? { useProxy: true } : {}),

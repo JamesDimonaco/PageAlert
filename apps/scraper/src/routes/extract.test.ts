@@ -31,6 +31,7 @@ vi.mock("../services/extractor.js", () => ({
 }));
 
 const { extractRoutes } = await import("./extract.js");
+const { extractWithAI } = await import("../services/extractor.js");
 const { scrapeUrl, ServiceFault } = await import("../services/scraper.js");
 
 describe("extract route", () => {
@@ -90,6 +91,13 @@ describe("extract route", () => {
     expect(await send()).toMatchObject({ error: "blocked", picture });
     vi.mocked(scrapeUrl).mockResolvedValueOnce({ ...page, blocked: true });
     expect(await send({ skipBlockCheck: true })).toMatchObject({ totalItems: 2, blocked: true, picture });
+    vi.mocked(extractWithAI).mockRejectedValueOnce(new Error("overloaded"));
+    vi.mocked(scrapeUrl).mockResolvedValueOnce({ ...page, blocked: true });
+    expect(await send({ skipBlockCheck: true })).toMatchObject({ error: "extract_failed", picture });
+    // The page was fine, so its picture is not of a failure
+    vi.mocked(extractWithAI).mockRejectedValueOnce(new Error("overloaded"));
+    vi.mocked(scrapeUrl).mockResolvedValueOnce(page);
+    expect(await send()).not.toHaveProperty("picture");
     vi.mocked(scrapeUrl).mockRejectedValueOnce(new PageGone(404, picture));
     expect(await send()).toMatchObject({ error: "extract_failed", picture });
   });

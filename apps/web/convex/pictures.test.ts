@@ -88,6 +88,24 @@ test.each([
   expect(await owner.query(api.pictures.latest, { monitorId: id })).toMatchObject({ failed: true });
 });
 
+// Read again with the same words on it, its hash is the same too.
+test("a page that reads again gets a picture that is not a failure's", async () => {
+  let answer: object = { accessible: false, picture: picture("text-1") };
+  const { check, asked } = await setup(() => Response.json(answer));
+  expect((await check()).picture?.failed).toBe(true);
+  answer = { ...READ, picture: picture("text-1") };
+  expect((await check()).picture?.failed).toBe(false);
+  expect(asked.map((a) => a.pictureUnless)).toEqual(["", ""]);
+});
+
+test("a full read after a failure asks for a new picture too", async () => {
+  const file = { at: 0, of: "text-1", failed: true };
+  const { t, id, check, asked } = await setup(() => Response.json({}, { status: 500 }), { retryCount: 1, checkCount: 0, schema: undefined });
+  await t.run(async (ctx) => ctx.db.patch(id, { picture: { ...file, file: await ctx.storage.store(new Blob(["wall"])) } }));
+  await check();
+  expect(asked).toMatchObject([{ path: "/api/extract", pictureUnless: "" }]);
+});
+
 // Its first scan failed, so every retry is a full read and not a quick check.
 test("a monitor never read is pictured by its full read", async () => {
   const blocked = () => Response.json({ error: "blocked", message: "Site is blocking automated access: HTTP 403", picture: picture("wall") }, { status: 403 });
@@ -104,7 +122,7 @@ test("a picture of the page the monitor watched before is not kept", async () =>
   expect(await files()).toEqual([]);
   // A check that began before the link changed
   const file = await t.run((ctx) => ctx.storage.store(new Blob(["late"])));
-  await t.mutation(internal.pictures.save, { monitorId: id, url: "https://shop.test/", file, of: "text-1", failed: false });
+  await t.mutation(internal.pictures.save, { monitorId: id, url: "https://shop.test/", name: "Shop", prompt: "a lamp", file, of: "text-1", failed: false });
   expect(await files()).toEqual([]);
 });
 
@@ -117,13 +135,23 @@ test("a picture that cannot be recorded leaves no file behind", async () => {
 // Every Great Walk has the same link. The name and prompt say which is drawn.
 test("a calendar of the walk asked for before is not kept", async () => {
   const url = "https://bookings.doc.govt.nz/Web/Default.aspx#!greatwalk-result";
-  const { id, owner, check, files } = await setup(() => Response.json({ ...READ, picture: { ...picture("kepler"), drawn: true } }), { url });
+  const { t, id, owner, check, files } = await setup(() => Response.json({ ...READ, picture: { ...picture("kepler"), drawn: true } }), { url });
   await check();
   expect(await owner.query(api.pictures.latest, { monitorId: id })).toMatchObject({ drawn: true });
   await owner.mutation(api.monitors.update, { id, notificationChannels: [] });
   expect(await files()).toHaveLength(1);
+  // A check that began before the edit
+  const late = async (was: { name: string; prompt: string; drawn?: boolean }) => {
+    const file = await t.run((ctx) => ctx.storage.store(new Blob(["late"])));
+    await t.mutation(internal.pictures.save, { monitorId: id, url, of: "kepler", failed: false, drawn: true, file, ...was });
+    return files();
+  };
   await owner.mutation(api.monitors.update, { id, prompt: "milford" });
   expect(await files()).toEqual([]);
+  expect(await late({ name: "Shop", prompt: "a lamp" })).toEqual([]);
+  expect(await late({ name: "Kepler", prompt: "milford" })).toEqual([]);
+  // A page looks the same whatever its monitor is called
+  expect(await late({ name: "Kepler", prompt: "milford", drawn: false })).toEqual(["late"]);
 });
 
 // The direct try now and then is refused, and the proxy reads the page as it was.

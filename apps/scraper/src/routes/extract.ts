@@ -35,11 +35,11 @@ export const extractRoutes = new Hono();
 extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
   const { url, prompt, name, about = `${name ?? ""} ${prompt}`.trim(), timeout, retryAttempt, skipBlockCheck, useProxy, scrapedText, userId, pictureUnless } = c.req.valid("json");
 
+  let picture: PagePicture | undefined;
+  let blocked: boolean | undefined;
   try {
     let text: string;
     let scrapedAt: string;
-    let picture: PagePicture | undefined;
-    let blocked: boolean | undefined;
 
     if (scrapedText) {
       // Pre-scraped text provided — skip Playwright entirely.
@@ -137,7 +137,8 @@ extractRoutes.post("/", zValidator("json", extractSchema), async (c) => {
       clientMessage = `AI service error ${(error as { status: number }).status}: ${message}`;
     }
 
-    const picture = error instanceof PageGone ? error.picture : undefined;
-    return c.json({ error: "extract_failed", message: clientMessage, picture }, statusCode as 400 | 403 | 404 | 429 | 500 | 502 | 504);
+    // The web app shows it as what was there instead, so never one of a page that read well
+    const failure = error instanceof PageGone ? error.picture : blocked ? picture : undefined;
+    return c.json({ error: "extract_failed", message: clientMessage, picture: failure }, statusCode as 400 | 403 | 404 | 429 | 500 | 502 | 504);
   }
 });
