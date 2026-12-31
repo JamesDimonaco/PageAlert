@@ -79,6 +79,9 @@ describe("taking pop-ups off a page before its picture", () => {
 
   // Some sites put the whole page in a box like that.
   it("keeps one that is the page itself", async () => {
-    expect(await left(`<div id="app" style="${COVER}">${"Desk lamp, in stock. ".repeat(30)}</div>`)).toEqual(["app", "app"]);
+    const app = `<div id="app" style="${COVER}">${"Desk lamp, in stock. ".repeat(30)}</div>`;
+    const bar = `<div style="position:fixed;bottom:0;left:0;right:0;z-index:10">${"We use cookies. ".repeat(20)}</div>`;
+    expect(await left(app)).toEqual(["app", "app"]);
+    expect(await left(app + bar)).toEqual(["app", "app"]);
   });
 });

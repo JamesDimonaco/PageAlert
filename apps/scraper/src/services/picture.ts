@@ -30,11 +30,10 @@ export async function takePicture(page: Page, blocked: boolean): Promise<string>
   return (await page.screenshot({ ...JPEG, animations: "disabled" })).toString("base64");
 }
 
-/** Take cookie boxes and other pop-ups off a page. One that is most of the page itself stays. */
+/** Take cookie boxes and other pop-ups off a page. One that holds most of the text is the page itself, and stays. */
 export async function uncover(page: Page): Promise<void> {
   // No named function in here: tsx rewrites those into something the page does not have
   await page.evaluate(() => {
-    const MIN_TEXT_LEFT = 200;
     const MAX_LAYERS = 10;
     const x = innerWidth / 2;
     // Not the top, where a shop keeps its own menu
@@ -51,13 +50,8 @@ export async function uncover(page: Page): Promise<void> {
           const root = el.getRootNode();
           el = el.parentElement ?? (root instanceof ShadowRoot ? root.host : null);
         }
-        if (!(el instanceof HTMLElement) || el === document.body) break;
-        const { display } = el.style;
+        if (!(el instanceof HTMLElement) || el.innerText.length > document.body.innerText.length / 2) break;
         el.style.setProperty("display", "none", "important");
-        if (document.body.innerText.trim().length < MIN_TEXT_LEFT) {
-          el.style.display = display;
-          break;
-        }
         // While one is open, nothing else on the page can be found by where it is
         if (el instanceof HTMLDialogElement) el.close();
       }
