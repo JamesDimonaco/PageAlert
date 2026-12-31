@@ -957,6 +957,10 @@ export const updateBlacklist = mutation({
   },
 });
 
+/**
+ * The monitor page stopped calling this on 31/12/2026. Convex deploys minutes
+ * before the web app, so pages already open still do. Delete it next release.
+ */
 export const getResults = query({
   args: { monitorId: v.id("monitors"), limit: v.optional(v.number()) },
   handler: async (ctx, { monitorId, limit }) => {

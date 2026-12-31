@@ -44,7 +44,7 @@ import { errorText } from "@/lib/utils";
 import { EmptyState } from "@/components/prowl/empty-state";
 import { formatPrice, toSafeUrl } from "@/lib/format";
 
-interface ItemsTabProps {
+interface ItemsProps {
   monitorId: Id<"monitors">;
   allItems: ExtractedItem[];
   schema: ExtractionSchema | undefined;
@@ -80,7 +80,7 @@ const SORT_OPTIONS: { value: SortOption; label: string }[] = [
   { value: "name-desc", label: "Name: Z–A" },
 ];
 
-export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showFilters, onShowFiltersChange }: ItemsTabProps) {
+export function Items({ monitorId, allItems, schema, blacklist, scores, showFilters, onShowFiltersChange }: ItemsProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [editedConditions, setEditedConditions] = useState<MatchConditions | null>(null);
   const [saving, setSaving] = useState(false);
@@ -238,7 +238,7 @@ export function ItemsTab({ monitorId, allItems, schema, blacklist, scores, showF
   if (allItems.length === 0) {
     return (
       <EmptyState title="No items extracted yet.">
-        Items show here after the first successful scan. You can rescan from the Overview tab.
+        Items show here after the first successful scan. You can rescan from the menu.
       </EmptyState>
     );
   }
