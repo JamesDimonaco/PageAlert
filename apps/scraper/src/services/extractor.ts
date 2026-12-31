@@ -392,6 +392,26 @@ Also read each entry's stock and price from its own text. Add to each entry:
 - "price": the current selling price as a plain number (e.g. 1299.99), or null if none is shown.
 - "currency": the three-letter ISO 4217 code of that price (e.g. "GBP", "USD", "EUR"), never a symbol such as "£" or "$". Use null if you cannot tell which currency it is.`;
 
+/** The reply's shape, which the API enforces. Asked for in words alone, some replies were not JSON. */
+function scoreSchema(readStock: boolean) {
+  const entry = {
+    index: { type: "integer" },
+    matchScore: { type: "integer" },
+    matchReason: { type: "string" },
+    ...(readStock
+      ? { inStock: { type: ["boolean", "null"] }, price: { type: ["number", "null"] }, currency: { type: ["string", "null"] } }
+      : {}),
+  };
+  return {
+    type: "object",
+    properties: {
+      scores: { type: "array", items: { type: "object", properties: entry, required: Object.keys(entry), additionalProperties: false } },
+    },
+    required: ["scores"],
+    additionalProperties: false,
+  };
+}
+
 /**
  * Score pre-filtered entries against the user's request.
  *
@@ -422,9 +442,11 @@ export async function scoreCandidates(
     .join("\n\n---\n\n");
 
   const client = getClient();
+  const settings = modelSettings(model);
   const message = await client.messages.create({
     // As little reasoning as the model allows: it would come out of max_tokens.
-    ...modelSettings(model),
+    ...settings,
+    output_config: { ...settings.output_config, format: { type: "json_schema", schema: scoreSchema(readStock) } },
     // 25 entries with stock, price and currency each run near 2,000 tokens,
     // and Opus thinks a little even at low effort. A cut-off answer parses as
     // nothing, and every entry then alerts unscored.
