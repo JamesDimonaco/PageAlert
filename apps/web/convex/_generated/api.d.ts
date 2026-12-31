@@ -36,6 +36,7 @@ import type * as monitors from "../monitors.js";
 import type * as notificationSettings from "../notificationSettings.js";
 import type * as notifications from "../notifications.js";
 import type * as onboarding from "../onboarding.js";
+import type * as pictures from "../pictures.js";
 import type * as priceWatch from "../priceWatch.js";
 import type * as productSearch from "../productSearch.js";
 import type * as pulse from "../pulse.js";
@@ -89,6 +90,7 @@ declare const fullApi: ApiFromModules<{
   notificationSettings: typeof notificationSettings;
   notifications: typeof notifications;
   onboarding: typeof onboarding;
+  pictures: typeof pictures;
   priceWatch: typeof priceWatch;
   productSearch: typeof productSearch;
   pulse: typeof pulse;

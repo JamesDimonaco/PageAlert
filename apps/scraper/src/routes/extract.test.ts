@@ -3,9 +3,16 @@ import { describe, expect, it, vi } from "vitest";
 const soldOut = { title: "Kingston FURY 16GB", price: 199, url: "https://shop.test/ram", inStock: null };
 const wanted = { title: "Corsair Vengeance 16GB", price: 179, url: "https://shop.test/corsair", inStock: true };
 
+const PageGone = vi.hoisted(() => class extends Error {
+  constructor(status: number, readonly picture?: object) {
+    super(`Page not found (HTTP ${status}). The shop may have removed or moved it.`);
+  }
+});
+
 vi.mock("../services/scraper.js", () => ({
   FALLBACK_PROVIDER_ERROR: "Fallback provider",
   ServiceFault: class ServiceFault extends Error {},
+  PageGone,
   scrapeUrl: vi.fn(async () => ({ text: "page", scrapedAt: "2026-11-14T00:00:00.000Z", blocked: false })),
 }));
 vi.mock("../services/extractor.js", () => ({
@@ -65,6 +72,24 @@ describe("extract route", () => {
     });
     expect(res.status).toBe(404);
     expect(((await res.json()) as { message: string }).message).toMatch(/^Page not found \(HTTP 404\)/);
+  });
+
+  // A monitor whose first scan failed is retried here, not by a quick check.
+  it("sends the picture back whether the page was read, blocked or gone", async () => {
+    const picture = { jpeg: "/9j/", of: "hash" };
+    const send = async () => (await extractRoutes.request("/", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ url: "https://shop.test/ram-list", prompt: "in stock", pictureUnless: "old" }),
+    })).json();
+    const page = { url: "", title: "", text: "page", scrapedAt: "2026-11-14T00:00:00.000Z", picture };
+    vi.mocked(scrapeUrl).mockResolvedValueOnce(page);
+    expect(await send()).toMatchObject({ totalItems: 2, picture });
+    expect(scrapeUrl).toHaveBeenLastCalledWith("https://shop.test/ram-list", expect.objectContaining({ pictureUnless: "old" }));
+    vi.mocked(scrapeUrl).mockResolvedValueOnce({ ...page, blocked: true });
+    expect(await send()).toMatchObject({ error: "blocked", picture });
+    vi.mocked(scrapeUrl).mockRejectedValueOnce(new PageGone(404, picture));
+    expect(await send()).toMatchObject({ error: "extract_failed", picture });
   });
 
   // The scheduler's third attempt on a paid plan comes through here.

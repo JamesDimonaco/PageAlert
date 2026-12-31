@@ -22,6 +22,7 @@ import {
   withProductRead,
   type ExtractedItem,
   type JudgedEntry,
+  type PagePicture,
   type PriceChange,
 } from "@prowl/shared";
 import { alertChannels, deliverAlert } from "./alerts";
@@ -1280,9 +1281,27 @@ type CheckOutcome = {
   resultId?: string | null;
 };
 
+/** Store the picture in a scraper's answer, if it sent one. The check goes on without it if that fails. */
+async function keepPicture(
+  ctx: Pick<ActionCtx, "runMutation" | "storage">,
+  monitor: Doc<"monitors">,
+  answer: string | { picture?: PagePicture },
+  failed: boolean
+): Promise<void> {
+  try {
+    const { picture } = (typeof answer === "string" ? JSON.parse(answer) : answer) as { picture?: PagePicture };
+    if (!picture) return;
+    const jpeg = Uint8Array.from(atob(picture.jpeg), (c) => c.charCodeAt(0));
+    const file = await ctx.storage.store(new Blob([jpeg], { type: "image/jpeg" }));
+    await ctx.runMutation(internal.pictures.save, { monitorId: monitor._id, url: monitor.url, file, of: picture.of, failed });
+  } catch (e) {
+    console.warn(`[scheduler] No picture kept for ${monitor._id}:`, e instanceof Error ? e.message : e);
+  }
+}
+
 async function runQuickCheck(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ctx: { runMutation: (ref: any, args: any) => Promise<any> },
+  ctx: { runMutation: (ref: any, args: any) => Promise<any>; storage: ActionCtx["storage"] },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   monitor: any,
   scraperUrl: string,
@@ -1313,6 +1332,7 @@ async function runQuickCheck(
       url: monitor.url,
       about: `${monitor.name} ${monitor.prompt}`,
       matchConditions,
+      pictureUnless: monitor.picture?.of ?? "",
       ...(retryAttempt > 0 ? { retryAttempt } : {}),
       ...(useProxy ? { useProxy: true } : {}),
       ...(readsProduct ? { productTitle: productTitle(monitor) } : {}),
@@ -1323,10 +1343,13 @@ async function runQuickCheck(
   });
 
   if (!res.ok) {
-    throw new Error(scraperFailure(res.status, await res.text().catch(() => ""), "Scraper error"));
+    const body = await res.text().catch(() => "");
+    await keepPicture(ctx, monitor, body, true);
+    throw new Error(scraperFailure(res.status, body, "Scraper error"));
   }
 
   const result = await res.json();
+  await keepPicture(ctx, monitor, result, !result.accessible);
 
   if (!result.accessible) {
     const reason = result.blocked
@@ -1713,7 +1736,7 @@ async function readProduct(
 
 async function runFullExtract(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  ctx: { runMutation: (ref: any, args: any) => Promise<any> },
+  ctx: { runMutation: (ref: any, args: any) => Promise<any>; storage: ActionCtx["storage"] },
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   monitor: any,
   scraperUrl: string,
@@ -1788,6 +1811,7 @@ async function runFullExtract(
       about: `${monitor.name} ${monitor.prompt}`,
       prompt: monitor.prompt,
       userId: monitor.userId,
+      pictureUnless: monitor.picture?.of ?? "",
       ...(retryAttempt > 0 ? { retryAttempt } : {}),
       ...(skipBlockCheck ? { skipBlockCheck: true } : {}),
       ...(useProxy ? { useProxy: true } : {}),
@@ -1797,10 +1821,13 @@ async function runFullExtract(
   });
 
   if (!res.ok) {
-    throw new Error(scraperFailure(res.status, await res.text().catch(() => ""), "AI extract failed"));
+    const body = await res.text().catch(() => "");
+    await keepPicture(ctx, monitor, body, true);
+    throw new Error(scraperFailure(res.status, body, "AI extract failed"));
   }
 
   const result = await res.json();
+  await keepPicture(ctx, monitor, result, false);
   contentHash = result.contentHash ?? contentHash;
 
   // If low confidence + no items, keep existing schema

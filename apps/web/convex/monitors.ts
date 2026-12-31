@@ -14,7 +14,6 @@ import { alertOnValidator, checkIntervalValidator, notificationChannelsValidator
 // ---- Resource Limits ----
 const MAX_NAME_LENGTH = 200;
 const MAX_PROMPT_LENGTH = 2000;
-const MAX_RESULTS_LIMIT = 100;
 
 const TIER_LIMITS: Record<Tier, { maxMonitors: number; allowedIntervals: string[] }> = {
   free: { maxMonitors: 3, allowedIntervals: ["6h", "24h"] },
@@ -708,6 +707,8 @@ export async function updateMonitorForUser(
     updates.wrongPageSince = undefined;
     updates.lastSeen = undefined;
     updates.productFingerprint = undefined;
+    updates.picture = undefined;
+    if (existing.picture) await ctx.storage.delete(existing.picture.file);
     // A new page is no longer the product's listing, so it leaves the
     // product rather than the listing taking on a page it doesn't describe.
     updates.productTitle = undefined;
@@ -911,6 +912,7 @@ export async function removeMonitorsForUser(ctx: MutationCtx, userId: string, id
     const existing = await ctx.db.get(id);
     if (!existing || existing.userId !== userId) throw new ConvexError("Monitor not found");
     await ctx.db.delete(id);
+    if (existing.picture) await ctx.storage.delete(existing.picture.file);
     await releaseListing(ctx, existing);
     if (!existing.isAnonymous) listed++;
   }
@@ -955,27 +957,6 @@ export const updateBlacklist = mutation({
     const monitor = await ctx.db.get(id);
     if (!monitor || monitor.userId !== userId) throw new Error("Monitor not found");
     await ctx.db.patch(id, { blacklistedItems, updatedAt: Date.now() });
-  },
-});
-
-/**
- * The monitor page stopped calling this on 31/12/2026. Convex deploys minutes
- * before the web app, so pages already open still do. Delete it next release.
- */
-export const getResults = query({
-  args: { monitorId: v.id("monitors"), limit: v.optional(v.number()) },
-  handler: async (ctx, { monitorId, limit }) => {
-    const identity = await ctx.auth.getUserIdentity();
-    if (!identity) return [];
-    const monitor = await ctx.db.get(monitorId);
-    if (!monitor || monitor.userId !== identity.subject) return [];
-
-    const safeLimit = Math.min(Math.max(limit ?? 20, 1), MAX_RESULTS_LIMIT);
-    return ctx.db
-      .query("scrapeResults")
-      .withIndex("by_monitorId", (q) => q.eq("monitorId", monitorId))
-      .order("desc")
-      .take(safeLimit);
   },
 });
 

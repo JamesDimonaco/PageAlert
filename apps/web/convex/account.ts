@@ -393,6 +393,7 @@ async function sweepMonitors(ctx: MutationCtx, userId: string, left: Allowance):
     );
     if (spent(left)) return;
 
+    if (monitor.picture) await ctx.storage.delete(monitor.picture.file);
     await ctx.db.delete(monitor._id);
     left.rows -= 1;
     if (spent(left)) return;

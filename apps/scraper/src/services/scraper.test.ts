@@ -14,7 +14,8 @@ vi.mock("../utils/url-validation.js", () => ({
   resolvesToPrivate: async (host: string) => host === "localhost",
 }));
 
-const { scrapeUrl } = await import("./scraper.js");
+const { scrapeUrl, PageGone } = await import("./scraper.js");
+const { hashContent } = await import("../utils/content-hash.js");
 
 // Long enough to clear the scraper's "page has rendered" wait, and free of
 // every text marker detectAntiBot looks for, so only the status can flag it.
@@ -23,6 +24,7 @@ const FILLER = "Listing results for your search. ".repeat(10);
 let server: Server;
 let base: string;
 let internalHits = 0;
+let photoHits = 0;
 
 beforeAll(async () => {
   server = createServer((req, res) => {
@@ -146,6 +148,21 @@ beforeAll(async () => {
       return;
     }
     if (path === "/never") return;
+    if (path === "/with-photo") {
+      res.end(html(`<p>${FILLER}</p><img src="/photo.png" width="200" height="200">`));
+      return;
+    }
+    if (path === "/photo.png") {
+      photoHits++;
+      res.setHeader("content-type", "image/svg+xml");
+      res.end('<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200"><rect width="200" height="200" fill="red"/></svg>');
+      return;
+    }
+    // The route handler lets this through, then the server sends it inside
+    if (path === "/frames-inside") {
+      res.end(html(`<p>${FILLER}</p><iframe src="/redirect-inside" width="800" height="400"></iframe>`));
+      return;
+    }
     if (path === "/polls-forever") {
       res.end(html(`<p>${FILLER}</p><script>setInterval(() => fetch("/ping"), 500)</script>`));
       return;
@@ -176,6 +193,46 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await new Promise((resolve) => server.close(resolve));
+});
+
+describe("a picture of the page", () => {
+  const isJpeg = (picture: { jpeg: string } | undefined) => Buffer.from(picture?.jpeg ?? "", "base64").subarray(0, 3).toString("hex") === "ffd8ff";
+
+  it("is taken when the text is not the text last pictured", async () => {
+    const { picture, text } = await scrapeUrl(`${base}/with-photo`, { pictureUnless: "" });
+    expect(isJpeg(picture)).toBe(true);
+    expect(picture!.of).toBe(hashContent(text));
+    expect((await scrapeUrl(`${base}/with-photo`, { pictureUnless: picture!.of })).picture).toBeUndefined();
+  });
+
+  // Reading needs no images, and a check that wants no picture should not pay for them.
+  it("loads the page's images only for the picture", async () => {
+    photoHits = 0;
+    expect((await scrapeUrl(`${base}/with-photo`)).picture).toBeUndefined();
+    expect(photoHits).toBe(0);
+    await scrapeUrl(`${base}/with-photo`, { pictureUnless: "" });
+    expect(photoHits).toBe(1);
+  });
+
+  // The failures are when an owner most wants to see what we saw.
+  it("is taken of a page that blocks us", async () => {
+    const result = await scrapeUrl(`${base}/status/403`, { pictureUnless: "" });
+    expect(result.blocked).toBe(true);
+    expect(isJpeg(result.picture)).toBe(true);
+  });
+
+  it("goes with the error for a page that is gone", async () => {
+    const error = await scrapeUrl(`${base}/status/404`, { pictureUnless: "" }).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(PageGone);
+    expect(isJpeg((error as InstanceType<typeof PageGone>).picture)).toBe(true);
+  });
+
+  // The text leaves frames out, but a picture would show them.
+  it("is not handed back when anything on the page came from inside our network", async () => {
+    const result = await scrapeUrl(`${base}/frames-inside`, { pictureUnless: "" });
+    expect(result.text).toContain("Listing results");
+    expect(result.picture).toBeUndefined();
+  });
 });
 
 describe("scrapeUrl block detection by HTTP status", () => {

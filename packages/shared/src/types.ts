@@ -16,6 +16,15 @@ export interface ScrapeResponse {
   blockReason?: string;
   /** Fetched through the blocked-site fallback rather than directly */
   proxied?: boolean;
+  picture?: PagePicture;
+}
+
+/** What the page looked like when it was read. */
+export interface PagePicture {
+  /** Base64. */
+  jpeg: string;
+  /** Hash of the page's text at the time, to tell when a new picture is due. */
+  of: string;
 }
 
 export interface AiInsights {

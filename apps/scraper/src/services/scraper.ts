@@ -1,7 +1,9 @@
 import { chromium, type Browser, type Page, type Request } from "playwright";
-import { PAGE_NOT_FOUND, type ScrapeResponse } from "@prowl/shared";
+import { PAGE_NOT_FOUND, type PagePicture, type ScrapeResponse } from "@prowl/shared";
 import { readDocHut } from "./doc-huts.js";
 import { readGreatWalk } from "./doc-walks.js";
+import { pictureCalendar, takePicture, type BookingCalendar } from "./picture.js";
+import { hashContent } from "../utils/content-hash.js";
 import { resolvesToPrivate, validateUrlForScraping } from "../utils/url-validation.js";
 
 type LaunchedBrowser = { instance: Browser; userAgent: string };
@@ -162,8 +164,10 @@ function isGoneStatus(status: number | undefined): status is 404 | 410 {
   return status === 404 || status === 410;
 }
 
-function pageGone(status: 404 | 410): Error {
-  return new Error(`${PAGE_NOT_FOUND} (HTTP ${status}). The shop may have removed or moved it.`);
+export class PageGone extends Error {
+  constructor(status: 404 | 410, readonly picture?: PagePicture) {
+    super(`${PAGE_NOT_FOUND} (HTTP ${status}). The shop may have removed or moved it.`);
+  }
 }
 
 type ScrapflyResponse = {
@@ -204,7 +208,7 @@ async function fetchViaUnblocker(url: string, timeout: number): Promise<string |
   const result = body?.result;
   // Scrapfly got through and the shop answered "gone", whether Scrapfly
   // calls that a failure or passes the page on. Not a provider fault.
-  if (isGoneStatus(result?.status_code)) throw pageGone(result.status_code);
+  if (isGoneStatus(result?.status_code)) throw new PageGone(result.status_code);
   if (!res.ok || !result || result.success === false || !result.content) {
     const reason = result?.error?.message ?? body?.message ?? (result ? "empty page" : `HTTP ${res.status}`);
     // ERR::ASP::* means Scrapfly reached the site and could not get past its
@@ -227,16 +231,50 @@ function withBaseHref(html: string, url: string): string {
   return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => `${m}${base}`) : `${base}${html}`;
 }
 
-/** `about` is the monitor's name and prompt, for a page that shows nothing until a form is filled in. */
-type ScrapeOptions = { about?: string; timeout?: number; waitFor?: string; retryAttempt?: number; useProxy?: boolean; proxyTimeout?: number };
+/**
+ * `about` is the monitor's name and prompt, for a page that shows nothing until a form is filled in.
+ * `pictureUnless` asks for a picture, unless the page's text still has this hash.
+ */
+type ScrapeOptions = { about?: string; pictureUnless?: string; timeout?: number; waitFor?: string; retryAttempt?: number; useProxy?: boolean; proxyTimeout?: number };
 
 export async function scrapeUrl(url: string, options?: ScrapeOptions): Promise<ScrapeResponse> {
-  return (
-    (await readDocHut(url, (gridUrl) => scrapePage(gridUrl, options)))
+  // What is fetched for these is data, which makes no picture
+  const forData = { ...options, pictureUnless: undefined };
+  const booking =
+    (await readDocHut(url, (gridUrl) => scrapePage(gridUrl, forData)))
     // Not through the proxy, which cannot post
-    ?? (options?.about === undefined ? null : await readGreatWalk(url, options.about, (gridUrl, post) => scrapePage(gridUrl, { ...options, useProxy: false }, post)))
-    ?? scrapePage(url, options)
-  );
+    ?? (options?.about === undefined ? null : await readGreatWalk(url, options.about, (gridUrl, post) => scrapePage(gridUrl, { ...forData, useProxy: false }, post)));
+  if (!booking) return scrapePage(url, options);
+  const { calendar, ...read } = booking;
+  const picture = calendar && (await pictureOf(read.text, options, () => drawCalendar(calendar)));
+  return { ...read, ...(picture ? { picture } : {}) };
+}
+
+/** A picture is an extra, so one that fails costs the check nothing. */
+async function pictureOf(text: string, options: ScrapeOptions | undefined, take: () => Promise<string>): Promise<PagePicture | undefined> {
+  const of = hashContent(text);
+  if (options?.pictureUnless === undefined || options.pictureUnless === of) return undefined;
+  try {
+    return { jpeg: await take(), of };
+  } catch (error) {
+    console.warn("[scraper] No picture:", error instanceof Error ? error.message : error);
+    return undefined;
+  }
+}
+
+async function drawCalendar(calendar: BookingCalendar): Promise<string> {
+  await acquireContextSlot();
+  try {
+    const { instance } = await getBrowser();
+    const page = await instance.newPage();
+    try {
+      return await pictureCalendar(page, calendar);
+    } finally {
+      await page.close();
+    }
+  } finally {
+    activeContexts--;
+  }
 }
 
 /** With `post`, the address is asked for with that JSON as its body. */
@@ -292,7 +330,14 @@ async function scrapePage(url: string, options?: ScrapeOptions, post?: object): 
       return verdict;
     };
 
+    // Where redirects led, on the page and in its frames. The route handler never sees those.
+    const redirectedTo: Promise<boolean>[] = [];
+    page.on("request", (request) => {
+      if (request.redirectedFrom()) redirectedTo.push(isPrivateHost(new URL(request.url()).hostname));
+    });
+
     // Intercept all requests: block dangerous protocols and heavy resources
+    let picturing = false;
     const BLOCKED_EXTENSIONS = /\.(png|jpg|jpeg|gif|webp|svg|ico|woff|woff2|ttf|mp4|webm)$/i;
     await page.route("**/*", async (route) => {
       const requestUrl = route.request().url();
@@ -303,7 +348,7 @@ async function scrapePage(url: string, options?: ScrapeOptions, post?: object): 
           return route.abort();
         }
         // Block heavy resources that slow things down and aren't needed for content
-        if (BLOCKED_EXTENSIONS.test(parsedUrl.pathname)) {
+        if (!picturing && BLOCKED_EXTENSIONS.test(parsedUrl.pathname)) {
           return route.abort();
         }
         // A public page can redirect to, or load from, an address inside our
@@ -323,6 +368,14 @@ async function scrapePage(url: string, options?: ScrapeOptions, post?: object): 
       }
       return route.continue();
     });
+
+    const picture = (text: string) =>
+      pictureOf(text, options, async () => {
+        picturing = true;
+        const jpeg = await takePicture(page);
+        if ((await Promise.all(redirectedTo)).includes(true)) throw new Error("something on the page came from a private address");
+        return jpeg;
+      });
 
     try {
       if (unblockedHtml !== null) {
@@ -360,7 +413,9 @@ async function scrapePage(url: string, options?: ScrapeOptions, post?: object): 
       }
 
       // Read as a page, a 404 is a quiet success with nothing on it.
-      if (unblockedHtml === null && isGoneStatus(documentStatus)) throw pageGone(documentStatus);
+      if (unblockedHtml === null && isGoneStatus(documentStatus)) {
+        throw new PageGone(documentStatus, await picture(await getTextWithLinks(page)));
+      }
 
       const title = (await page.title()).slice(0, 500);
 
@@ -387,11 +442,13 @@ async function scrapePage(url: string, options?: ScrapeOptions, post?: object): 
         throw new Error("Page content exceeds maximum allowed size");
       }
 
+      const seen = await picture(text);
       return {
         url,
         text,
         title,
         scrapedAt: new Date().toISOString(),
+        ...(seen ? { picture: seen } : {}),
         ...(botCheck.blocked ? { blocked: true, blockReason: botCheck.reason } : {}),
         ...(unblockedHtml !== null ? { proxied: true } : {}),
       };

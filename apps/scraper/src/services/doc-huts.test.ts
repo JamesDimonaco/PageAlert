@@ -95,6 +95,12 @@ describe("readDocHut", () => {
     expect((await read([night("2027-01-01", 0)])).length).toBeGreaterThan(200);
   });
 
+  it("gives the nights to draw as a calendar", async () => {
+    const nights = [night("2027-01-01", 0), night("2027-01-03", 1), night("2027-05-03", 28, { IsAvailable: false, InSeason: false })];
+    expect((await readDocHut(HUT, async () => page(grid(nights)), NOW))!.calendar)
+      .toEqual({ title: "Mueller Hut", dates: ["2027-01-01", "2027-01-03", "2027-05-03"], open: ["2027-01-03"], full: ["2027-01-01"] });
+  });
+
   it("links each night to the hut's booking page", async () => {
     const { candidates } = readPage(await read([night("2027-01-03", 1)]), {});
     expect(new URL(candidates[1]!.url!).hash).toBe("#!park/747/2487");
