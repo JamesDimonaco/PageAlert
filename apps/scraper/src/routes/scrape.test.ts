@@ -18,6 +18,13 @@ async function scrapeFailingWith(message: string, useProxy?: boolean) {
   return { status: res.status, message: ((await res.json()) as { message: string }).message };
 }
 
+// A Great Walk's link does not say which walk. Dropped here, every one would be asked about.
+it("hands the scraper what the user is looking for", async () => {
+  vi.mocked(scrapeUrl).mockResolvedValueOnce({ url: "", text: "", title: "", scrapedAt: "" });
+  await scrapeRoutes.request("/", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ url: "https://shop.test/item", about: "Kepler" }) });
+  expect(scrapeUrl).toHaveBeenLastCalledWith("https://shop.test/item", expect.objectContaining({ about: "Kepler" }));
+});
+
 // A first scan shows this message and saves it as the monitor's error. The
 // scheduler parks a gone page and treats a slow one as a block by these exact
 // words, so "Scrape failed" hid the reason and skipped both.

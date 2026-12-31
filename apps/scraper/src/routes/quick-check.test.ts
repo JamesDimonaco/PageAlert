@@ -58,6 +58,11 @@ describe("quick-check route", () => {
     expect(vi.mocked(scrapeUrl)).toHaveBeenLastCalledWith("https://shop.test/ram", expect.objectContaining({ useProxy: true, proxyTimeout: 75_000 }));
   });
 
+  it("hands the scraper what the user is looking for", async () => {
+    await check({ about: "Kepler" });
+    expect(vi.mocked(scrapeUrl)).toHaveBeenLastCalledWith("https://shop.test/ram", expect.objectContaining({ about: "Kepler" }));
+  });
+
   // The drift refresh hands this text to /api/extract, so the page is fetched once.
   it("sends the page text back when asked", async () => {
     const body = await check({ includeText: true });

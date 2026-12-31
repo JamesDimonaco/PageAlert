@@ -10,6 +10,7 @@ import {
   formatSmsPrice,
   convertibleToProduct,
   fromMinorUnits,
+  isGreatWalkForm,
   isProductMonitor,
   listingCurrency,
   priceChange,
@@ -758,9 +759,11 @@ export const runScheduledChecks = internalAction({
         // attempt is a guaranteed failure plus a wasted 2-minute backoff before
         // the alert. Probe direct occasionally in case the site drops its WAF.
         const proxyFirst = isProxyFirstHost(monitor.url);
+        // The proxy cannot post a Great Walk's search, so it is always direct.
+        const greatWalk = isGreatWalkForm(monitor.url);
         // Never on a retry: a direct one there is a near-certain second failure.
         const reprobeDirect =
-          monitor.proxyPreferred === true && !proxyFirst && retryCount === 0 && ((monitor.checkCount ?? 0) + 1) % PROXY_REPROBE_EVERY === 0;
+          !greatWalk && monitor.proxyPreferred === true && !proxyFirst && retryCount === 0 && ((monitor.checkCount ?? 0) + 1) % PROXY_REPROBE_EVERY === 0;
         // A "gone" answer may have come through the proxy from a shop that
         // blocks us, so the retry that confirms it goes the same way.
         const lastGone = isPageGoneError(monitor.lastError ?? "");
@@ -768,9 +771,10 @@ export const runScheduledChecks = internalAction({
         // it gets one paid attempt and no more.
         const lastEmpty = isEmptyPageError(monitor.lastError ?? "") && retryCount === 1;
         const wantProxy =
-          proxyFirst ||
-          (monitor.proxyPreferred === true && !reprobeDirect) ||
-          (retryCount >= 1 && (isBlockedError(monitor.lastError ?? "") || lastGone || lastEmpty));
+          !greatWalk &&
+          (proxyFirst ||
+            (monitor.proxyPreferred === true && !reprobeDirect) ||
+            (retryCount >= 1 && (isBlockedError(monitor.lastError ?? "") || lastGone || lastEmpty)));
 
         // An escalation is a reach for the proxy after a block; a
         // proxy-preferred check is routine traffic for a site we already know
@@ -1298,6 +1302,7 @@ async function runQuickCheck(
     },
     body: JSON.stringify({
       url: monitor.url,
+      about: `${monitor.name} ${monitor.prompt}`,
       matchConditions,
       ...(retryAttempt > 0 ? { retryAttempt } : {}),
       ...(useProxy ? { useProxy: true } : {}),
@@ -1723,6 +1728,7 @@ async function runFullExtract(
       },
       body: JSON.stringify({
         url: monitor.url,
+        about: `${monitor.name} ${monitor.prompt}`,
         matchConditions: monitor.schema?.matchConditions ?? {},
         ...(retryAttempt > 0 ? { retryAttempt } : {}),
         ...(useProxy ? { useProxy: true } : {}),
@@ -1760,6 +1766,7 @@ async function runFullExtract(
     },
     body: JSON.stringify({
       url: monitor.url,
+      about: `${monitor.name} ${monitor.prompt}`,
       prompt: monitor.prompt,
       userId: monitor.userId,
       ...(retryAttempt > 0 ? { retryAttempt } : {}),

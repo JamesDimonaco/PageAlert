@@ -8,7 +8,7 @@ import { z } from "zod";
  * each night DOC will sell its own link.
  */
 
-const GRID_API = "https://prod-nz-rdr.recreation-management.tylerapp.com/nzrdr/rdr/search/occupancygrid";
+export const DOC_API = "https://prod-nz-rdr.recreation-management.tylerapp.com/nzrdr/rdr/search";
 const MONTHS_AHEAD = 5;
 /**
  * A night is a new entry each time its space changes, up to here. Someone
@@ -16,21 +16,19 @@ const MONTHS_AHEAD = 5;
  * room says nothing as it fills.
  */
 const MOST_SPACE_TOLD_APART = 6;
-/** Every night of the window, and the hut's own link. */
-export const MAX_DOC_ENTRIES = 200;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 type Grid = z.infer<typeof gridSchema>;
 const gridSchema = z.object({
   Facility: z.object({
     Name: z.string(),
-    /** Sold by the person. Lodges let by the room count something else. */
+    /** Sold by the person. Otherwise the space is in sites or rooms. */
     EnableCheckOccupancy: z.boolean(),
     Dates: z.record(
       z.string(),
       // Not TotalAvailableUnit: it counts bunks nobody is named on, and stays above zero when the hut is full.
       z.object({ Date: z.string().date(), IsAvailable: z.boolean(), InSeason: z.boolean(), TotalAvailable: z.number() })
-    ),
+    ).refine((dates) => Object.keys(dates).length > 0),
   }),
 });
 
@@ -42,19 +40,17 @@ function hutHash(url: string): { hash: string; facilityId: string } | null {
 }
 
 /**
- * The data behind a hut's calendar, or null for any other page. Ends on the
- * last day of a month: an end that moved daily would show a new night daily.
+ * The nights to ask DOC for, from today in New Zealand. Ends on the last day
+ * of a month: an end that moved daily would show a new night daily.
  */
-export function docGridUrl(url: string, now: Date): string | null {
-  const hut = hutHash(url);
-  if (!hut) return null;
+export function docWindow(now: Date): { today: string; nights: number } {
   const today = now.toLocaleDateString("en-CA", { timeZone: "Pacific/Auckland" });
   const start = new Date(today);
   const end = Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + MONTHS_AHEAD + 1, 1);
-  return `${GRID_API}/${hut.facilityId}/startdate/${today}/nights/${(end - start.getTime()) / DAY_MS}/0`;
+  return { today, nights: (end - start.getTime()) / DAY_MS };
 }
 
-function longDate(date: string): string {
+export function longDate(date: string): string {
   const parts = new Intl.DateTimeFormat("en-GB", { timeZone: "UTC", weekday: "long", day: "numeric", month: "long", year: "numeric" });
   return parts.format(new Date(date)).replace(",", "");
 }
@@ -67,57 +63,86 @@ function parseJson(text: string): unknown {
   }
 }
 
-function hutText({ Name: name, Dates }: Grid["Facility"], hash: string): string {
-  const nights = Object.values(Dates).sort((a, b) => a.Date.localeCompare(b.Date));
-  const page = "https://bookings.doc.govt.nz/Web/Default.aspx";
-  const open = nights.filter((n) => n.IsAvailable && n.TotalAvailable > 0);
+/** A night's space as told in its link. See MOST_SPACE_TOLD_APART. */
+export const capSpace = (space: number): number => Math.min(space, MOST_SPACE_TOLD_APART);
+
+/** A booking calendar as page text. Only the open entries have links, so only they can alert. */
+export function calendarText({ name, url, dates, about, full, fullOf, open }: {
+  name: string;
+  url: string;
+  dates: string[];
+  about: string;
+  full: string[];
+  /** What is full on those dates: a "night". */
+  fullOf: string;
+  open: string[];
+}): string {
   // By month, because the AI lists at most 50 entries and a hut can be full for longer
-  const full = new Map<string, string[]>();
-  for (const n of nights.filter((n) => n.InSeason && !open.includes(n))) {
-    const [weekday, day, month, year] = longDate(n.Date).split(" ");
+  const months = new Map<string, string[]>();
+  for (const date of full) {
+    const [weekday, day, month, year] = longDate(date).split(" ");
     const key = `${month} ${year}`;
-    full.set(key, [...(full.get(key) ?? []), `${weekday} ${day}`]);
+    months.set(key, [...(months.get(key) ?? []), `${weekday} ${day}`]);
   }
   return [
-    `DOC booking calendar for ${name}, from ${longDate(nights[0]!.Date)} to ${longDate(nights.at(-1)!.Date)}. `
-      + "Space is counted in people, one bed or bunk each. Each night that can be booked is listed below with its own link. "
-      + "Each month's full nights are listed together as one sold-out entry, which has no link. "
-      + "A night that is in neither list is outside the booking season.",
-    ...[...full].map(([month, days]) =>
-      `${name}, ${month}: ${days.length} ${days.length === 1 ? "night" : "nights"} full (${days.join(", ")})`
-    ),
-    `[${name}](${page}${hash})`,
-    ...open.map((n) => {
-      // In the query, because a listing's identity leaves the hash out
-      const link = `${page}?night=${n.Date}&space=${Math.min(n.TotalAvailable, MOST_SPACE_TOLD_APART)}${hash}`;
-      return `[${name}, ${longDate(n.Date)}: space for ${n.TotalAvailable} ${n.TotalAvailable === 1 ? "person" : "people"}](${link})`;
-    }),
+    `DOC booking calendar for ${name}, from ${longDate(dates[0]!)} to ${longDate(dates.at(-1)!)}. ${about}. `
+      + "Each one that can be booked is listed below with its own link. "
+      + `Each month's full ${fullOf}s are listed together as one sold-out entry, which has no link. `
+      + `A ${fullOf} that is in neither list is outside the booking season.`,
+    ...[...months].map(([month, days]) => `${name}, ${month}: ${days.length} ${fullOf}${days.length === 1 ? "" : "s"} full (${days.join(", ")})`),
+    `[${name}](${url})`,
+    ...open,
   ].join("\n\n");
 }
 
+function hutText({ Name: name, EnableCheckOccupancy: byPerson, Dates }: Grid["Facility"], hash: string): string {
+  const nights = Object.values(Dates).sort((a, b) => a.Date.localeCompare(b.Date));
+  const page = "https://bookings.doc.govt.nz/Web/Default.aspx";
+  const open = nights.filter((n) => n.IsAvailable && n.TotalAvailable > 0);
+  return calendarText({
+    name,
+    url: `${page}${hash}`,
+    dates: nights.map((n) => n.Date),
+    about: byPerson ? "Space is counted in people, one bed or bunk each" : "Space is counted in sites or rooms, not people",
+    full: nights.filter((n) => n.InSeason && !open.includes(n)).map((n) => n.Date),
+    fullOf: "night",
+    open: open.map((n) => {
+      // In the query, because a listing's identity leaves the hash out
+      const link = `${page}?night=${n.Date}&space=${capSpace(n.TotalAvailable)}${hash}`;
+      const space = byPerson ? `space for ${n.TotalAvailable} ${n.TotalAvailable === 1 ? "person" : "people"}` : `${n.TotalAvailable} free`;
+      return `[${name}, ${longDate(n.Date)}: ${space}](${link})`;
+    }),
+  });
+}
+
 /**
- * A hut's nights as page text, or null if the page should be read as usual.
+ * DOC's data, checked, or null when the request was blocked.
  *
- * Throws when DOC's data cannot be read, so the check fails and is retried.
- * Reading the page instead would record its menu as the hut's nights, and the
+ * Throws when it cannot be read, so the check fails and is retried. Reading
+ * the page instead would record its menu as the nights on offer, and the
  * next good check would then alert on every open night as new.
  */
+export async function readDocData<T>(schema: z.ZodType<T>, scrape: () => Promise<ScrapeResponse>): Promise<{ scraped: ScrapeResponse; data: T | null }> {
+  const unreadable = () => new Error("DOC's availability data could not be read.");
+  const scraped = await scrape().catch((error: unknown) => {
+    // Passed on, this would say the user's own page had gone and stop the monitor for good
+    throw error instanceof Error && error.message.startsWith(PAGE_NOT_FOUND) ? unreadable() : error;
+  });
+  if (scraped.blocked) return { scraped, data: null };
+  const parsed = schema.safeParse(parseJson(scraped.text));
+  if (!parsed.success) throw unreadable();
+  return { scraped, data: parsed.data };
+}
+
+/** A hut's nights as page text, or null if the page should be read as usual. */
 export async function readDocHut(
   url: string,
   scrape: (gridUrl: string) => Promise<ScrapeResponse>,
   now = new Date()
 ): Promise<ScrapeResponse | null> {
   const hut = hutHash(url);
-  const gridUrl = docGridUrl(url, now);
-  if (!hut || !gridUrl) return null;
-  const unreadable = () => new Error("DOC's availability data could not be read.");
-  const scraped = await scrape(gridUrl).catch((error: unknown) => {
-    // Passed on, this would say the hut's own page had gone and stop the monitor for good
-    throw error instanceof Error && error.message.startsWith(PAGE_NOT_FOUND) ? unreadable() : error;
-  });
-  if (scraped.blocked) return { ...scraped, url };
-  const grid = gridSchema.safeParse(parseJson(scraped.text));
-  if (!grid.success || Object.keys(grid.data.Facility.Dates).length === 0) throw unreadable();
-  if (!grid.data.Facility.EnableCheckOccupancy) return null;
-  return { ...scraped, url, text: hutText(grid.data.Facility, hut.hash) };
+  if (!hut) return null;
+  const { today, nights } = docWindow(now);
+  const { scraped, data } = await readDocData(gridSchema, () => scrape(`${DOC_API}/occupancygrid/${hut.facilityId}/startdate/${today}/nights/${nights}/0`));
+  return { ...scraped, url, ...(data ? { text: hutText(data.Facility, hut.hash) } : {}) };
 }

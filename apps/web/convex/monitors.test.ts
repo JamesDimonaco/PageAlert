@@ -605,3 +605,26 @@ test("a new page waits for its own read before the prompt sets a target", async 
   await owner.mutation(api.monitors.update, { id, url: "https://example.com/other" });
   expect((await monitor()).alertOn).toBeUndefined();
 });
+
+// The name and prompt say which walk to read. Renamed "Summer hike", a monitor
+// would fetch the empty form for good, and look as if it were working.
+test("a Great Walk monitor is read again when its name or prompt changes, and no other is", async () => {
+  const t = setup();
+  const owner = await seedUser(t, "a@example.com");
+  const id = await owner.mutation(api.monitors.create, MONITOR);
+  const read = { ...MONITOR, status: "active" as const, lastAiExtractAt: 5, candidateKeys: ["old"] };
+  const after = async (url: string, fields: { name?: string; prompt?: string }) => {
+    await t.run((ctx) => ctx.db.patch(id, { ...read, url }));
+    await owner.mutation(api.monitors.update, { id, ...fields });
+    return t.run((ctx) => ctx.db.get(id));
+  };
+  const form = "https://bookings.doc.govt.nz/Web/Default.aspx#!greatwalk-result";
+  for (const fields of [{ name: "Summer hike" }, { prompt: "moturau hut" }]) {
+    const changed = await after(form, fields);
+    expect(changed).toMatchObject({ lastAiExtractAt: 0 });
+    expect(changed?.candidateKeys).toBeUndefined();
+  }
+  const kept = { lastAiExtractAt: 5, candidateKeys: ["old"] };
+  expect(await after(form, { name: MONITOR.name })).toMatchObject(kept);
+  expect(await after(MONITOR.url, { name: "Summer hike" })).toMatchObject(kept);
+});
