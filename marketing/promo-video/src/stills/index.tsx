@@ -1,6 +1,6 @@
 import { Still } from "remotion";
 import { FindProduct, GALLERY, PlainEnglish, RuledOut, TargetPrice, WhatItIs } from "./Gallery";
-import { RamAndGpu, RealDipPicture } from "./Social";
+import { HutPicture, RamAndGpu, RealDipPicture } from "./Social";
 
 const WIDE = { width: 1200, height: 675 };
 const TALL = { width: 1080, height: 1350 };
@@ -16,6 +16,8 @@ export function Stills() {
       <Still id="ph-5-find-a-product" component={FindProduct} {...GALLERY} />
       <Still id="social-ram-gpu-1200x675" component={RamAndGpu} {...WIDE} />
       <Still id="social-ram-gpu-1080x1350" component={RamAndGpu} {...TALL} />
+      <Still id="social-huts-1200x675" component={HutPicture} {...WIDE} />
+      <Still id="social-huts-1080x1350" component={HutPicture} {...TALL} />
       <Still id="social-real-dip-1200x675" component={RealDipPicture} {...WIDE} />
       <Still id="social-real-dip-1080x1350" component={RealDipPicture} {...TALL} />
     </>
