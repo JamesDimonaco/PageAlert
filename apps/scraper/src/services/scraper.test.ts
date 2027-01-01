@@ -279,6 +279,21 @@ describe("a picture of the page", () => {
     expect(await isRed(refused!.jpeg)).toBe(true);
   });
 
+  // Scrapfly leaves the doctype out. Without one a box of height 100% fills the
+  // window, which pushed every Amazon product below the picture.
+  it("lays out a page from the fallback proxy as the shop does", async () => {
+    vi.stubEnv("SCRAPFLY_API_KEY", "test");
+    const content = `<html><head></head><body><div style="height:100%;background:red">1-48 of 900 results</div><p>${FILLER}</p></body></html>`;
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({ result: { success: true, status_code: 200, content } })));
+    try {
+      const { picture } = await scrapeUrl("https://shop.test/search", { useProxy: true, pictureUnless: "" });
+      expect(await isRed(picture!.jpeg)).toBe(false);
+    } finally {
+      vi.unstubAllGlobals();
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("does not hide that a page is gone when the page cannot be read", async () => {
     await expect(scrapeUrl(`${base}/gone-then-home`)).rejects.toThrow("Page not found (HTTP 404)");
     await expect(scrapeUrl(`${base}/gone-then-home`, { pictureUnless: "" })).rejects.toThrow("Page not found (HTTP 404)");
