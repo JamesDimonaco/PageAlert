@@ -225,10 +225,11 @@ async function fetchViaUnblocker(url: string, timeout: number): Promise<string |
   return result.content.replace(/<script\b[\s\S]*?<\/script>/gi, "");
 }
 
-/** Give relative links a real origin when HTML is loaded via setContent. */
-function withBaseHref(html: string, url: string): string {
+/** Ready Scrapfly's HTML for setContent: relative links need a real origin, and it comes with no doctype. */
+function asDocument(html: string, url: string): string {
   const base = `<base href="${url.replace(/"/g, "&quot;")}">`;
-  return /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => `${m}${base}`) : `${base}${html}`;
+  const page = /<head[^>]*>/i.test(html) ? html.replace(/<head[^>]*>/i, (m) => `${m}${base}`) : `${base}${html}`;
+  return `<!doctype html>${page}`;
 }
 
 /**
@@ -380,7 +381,7 @@ async function scrapePage(url: string, options?: ScrapeOptions, post?: object): 
     try {
       if (unblockedHtml !== null) {
         // Already rendered upstream; load it so the same DOM extraction runs
-        await page.setContent(withBaseHref(unblockedHtml, url), { waitUntil: "domcontentloaded", timeout });
+        await page.setContent(asDocument(unblockedHtml, url), { waitUntil: "domcontentloaded", timeout });
       } else {
         try {
           // Use domcontentloaded instead of networkidle - much more reliable
