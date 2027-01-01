@@ -1,4 +1,4 @@
-import { HISTORY_WINDOW_DAYS, type TierName } from "@prowl/shared";
+import { DAILY_SEARCH_LIMITS, HISTORY_WINDOW_DAYS, type TierName } from "@prowl/shared";
 
 export interface PlanFeature {
   text: string;
@@ -12,40 +12,52 @@ export interface Plan {
   period: "forever" | "month" | "once";
   /** Polar checkout slug; absent on the free plan */
   slug?: "sprint" | "pro" | "max";
-  popular?: boolean;
+  /** Shown above the name. The card with one is the card that stands out. */
+  badge?: string;
   description: string;
   features: PlanFeature[];
 }
+
+/** What every plan has. The cards list only what differs. */
+export const EVERY_PLAN = [
+  "Email, push and Telegram alerts",
+  "Say what you want in plain English",
+  "Price and stock alerts for each item",
+  "Find a product across shops",
+  "A picture of the page as we last saw it",
+  "A timeline of what was found and what went",
+  "Claude, ChatGPT and other AI apps",
+  "Booking calendars, such as DOC huts in New Zealand",
+];
+
+const history = (tier: TierName) => ({ text: `${HISTORY_WINDOW_DAYS[tier]} days of history` });
+const searches = (tier: TierName) => ({ text: `${DAILY_SEARCH_LIMITS[tier]} product searches a day` });
+/** Free monitors pause when their owner has been away for a while: see dormancy.ts in shared. */
+const NEVER_PAUSED = { text: "Never paused because you're away" };
+const KEY_MOMENT_PICTURES = { text: "Pictures of each change", comingSoon: true };
 
 export const PLANS: Plan[] = [
   {
     name: "Free",
     price: 0,
     period: "forever",
-    description: "Get started with basic monitoring",
-    features: [
-      { text: "3 monitors" },
-      { text: "6 hour check interval" },
-      { text: "Email, push and Telegram alerts on every monitor" },
-      { text: `${HISTORY_WINDOW_DAYS.free} days of check history` },
-      { text: "AI-powered extraction" },
-      { text: "Change detection" },
-    ],
+    description: "For a few things you can wait for",
+    features: [{ text: "3 monitors" }, { text: "6 hour check interval" }, history("free"), searches("free")],
   },
   {
     name: "Sprint",
     price: 4,
     period: "once",
     slug: "sprint",
+    badge: "One trip or one build",
     description: "30 days, then it just stops",
     features: [
       { text: "10 monitors" },
       { text: "15 minute check interval" },
-      { text: "Email, push & Telegram" },
       { text: "25 text alerts a month" },
-      { text: `${HISTORY_WINDOW_DAYS.sprint} days of check history` },
-      { text: "AI-powered extraction" },
-      { text: "No subscription — expires on its own" },
+      history("sprint"),
+      searches("sprint"),
+      { text: "No subscription, ends by itself" },
     ],
   },
   {
@@ -53,17 +65,15 @@ export const PLANS: Plan[] = [
     price: 9,
     period: "month",
     slug: "pro",
-    popular: true,
-    description: "For power users who need faster checks",
+    description: "For things you always keep an eye on",
     features: [
       { text: "25 monitors" },
       { text: "15 minute check interval" },
-      { text: "Email, push & Telegram" },
       { text: "60 text alerts a month" },
-      { text: `${HISTORY_WINDOW_DAYS.pro} days of check history` },
-      { text: "AI-powered extraction" },
-      { text: "Change detection" },
-      { text: "Screenshot diffs", comingSoon: true },
+      history("pro"),
+      searches("pro"),
+      NEVER_PAUSED,
+      KEY_MOMENT_PICTURES,
     ],
   },
   {
@@ -71,17 +81,16 @@ export const PLANS: Plan[] = [
     price: 29,
     period: "month",
     slug: "max",
-    description: "Unlimited monitoring with everything",
+    description: "The fastest checks, and no limit on monitors",
     features: [
       { text: "Unlimited monitors" },
       { text: "5 minute check interval" },
-      { text: "All notification channels" },
       { text: "200 text alerts a month" },
-      { text: `${HISTORY_WINDOW_DAYS.max} days of check history` },
-      { text: "AI-powered extraction" },
-      { text: "Change detection" },
+      history("max"),
+      searches("max"),
+      NEVER_PAUSED,
+      KEY_MOMENT_PICTURES,
       { text: "Webhook notifications", comingSoon: true },
-      { text: "Screenshot diffs", comingSoon: true },
       { text: "Slack integration", comingSoon: true },
     ],
   },
@@ -94,7 +103,7 @@ export function buildOffersJsonLd() {
     name: plan.name,
     price: String(plan.price),
     priceCurrency: "USD",
-    description: plan.features.filter((f) => !f.comingSoon).map((f) => f.text).join(", "),
+    description: [...plan.features.filter((f) => !f.comingSoon).map((f) => f.text), ...EVERY_PLAN].join(", "),
     priceSpecification: {
       "@type": "UnitPriceSpecification" as const,
       price: String(plan.price),

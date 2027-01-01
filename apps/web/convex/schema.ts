@@ -720,8 +720,8 @@ export default defineSchema({
     // Ids of the changelog entries this user has dismissed as a popup. See
     // whatsNew.ts.
     announcementsSeen: v.optional(v.array(v.string())),
-    // Who switched Find a product on while it was opt-in. It is on for everyone
-    // now; this only keeps its launch popup from those users. See whatsNew.ts.
+    // Who switched Find a product on while it was opt-in. Nothing reads it now.
+    // It stays because old rows hold it, and the schema must allow them.
     betaFeatures: v.optional(v.array(v.literal("find_a_product"))),
     // The country Find a product last searched, offered first next time.
     searchRegion: v.optional(v.string()),

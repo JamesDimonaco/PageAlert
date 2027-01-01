@@ -31,7 +31,7 @@ export const TIER_LIMITS: Record<Tier, {
   },
   max: {
     maxMonitors: 9999,
-    description: "Unlimited monitors, 5 min checks, API access",
+    description: "Unlimited monitors, 5 min checks",
     allowedIntervals: ["5m", "15m", "30m", "1h", "6h", "24h"],
   },
 };

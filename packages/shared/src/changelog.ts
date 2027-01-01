@@ -8,8 +8,6 @@ export interface ChangelogEntry {
   title: string;
   body: string;
   cta?: { label: string; href: string };
-  /** No popup for users who had already switched this beta on: they know the feature. */
-  skipIfBetaOn?: "find_a_product";
 }
 
 /**
@@ -18,12 +16,31 @@ export interface ChangelogEntry {
  */
 export const CHANGELOG: readonly ChangelogEntry[] = [
   {
+    id: "monitor-timeline",
+    date: "2026-12-31",
+    title: "See what happened on each monitor",
+    body: "A monitor's page now starts with the latest news and a picture of the page as we last saw it. Below that is a timeline: what we found, what went, and when we told you.",
+    cta: { label: "Open your monitors", href: "/dashboard" },
+  },
+  {
+    id: "doc-bookings",
+    date: "2026-12-31",
+    title: "Watch DOC huts, Great Walks and campsites",
+    body: "Paste a booking link from New Zealand's Department of Conservation and say which nights you want. We alert you when someone cancels and a night opens. You book it yourself on DOC's site.",
+  },
+  {
+    id: "mcp-sign-in",
+    date: "2026-12-26",
+    title: "Connect Claude and other AI apps by signing in",
+    body: "Add PageAlert to your AI app and sign in. You no longer need a key. Then ask it to watch a page, and the alert reaches you even when the chat is closed.",
+    cta: { label: "Connect your AI", href: "/connect" },
+  },
+  {
     id: "find-a-product",
     date: "2026-11-09",
     title: "New feature available: Find a product",
     body: "Type a product name and we'll find the shops that sell it. Pick the ones to watch, with no link to paste. It's still in beta, so tell us if anything looks off.",
     cta: { label: "Try it now", href: "/dashboard?new=1" },
-    skipIfBetaOn: "find_a_product",
   },
   {
     id: "find-a-product-beta",

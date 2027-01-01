@@ -3,7 +3,7 @@ import { COMPARE_URL, COMPARISONS } from "@/lib/comparisons";
 import { FAQ } from "@/lib/faq";
 import { MONITOR_MODES } from "@/lib/monitor-modes";
 import { PC_PARTS_URL } from "@/lib/pc-parts";
-import { PLANS, type Plan } from "@/lib/plans";
+import { EVERY_PLAN, PLANS, type Plan } from "@/lib/plans";
 
 const SITE_URL = "https://pagealert.io";
 /** Recent changelog entries worth telling an assistant about. */
@@ -59,7 +59,7 @@ export function buildLlmsTxt(): string {
       "- It has an MCP server, so AI agents such as Claude can create monitors and read matches.",
       "- Limits: it can't read pages behind a login, and some sites with strong bot protection block it. The first scan shows this straight away.",
     ].join("\n"),
-    ["## Pricing", "", ...PLANS.map(planLine)].join("\n"),
+    ["## Pricing", "", ...PLANS.map(planLine), "", `On every plan: ${EVERY_PLAN.join("; ")}.`].join("\n"),
     ["## FAQ", ...FAQ.map((entry) => `### ${entry.q}\n\n${entry.a}`)].join("\n\n"),
     [
       "## Recent changes",

@@ -1,3 +1,8 @@
+import type { TierName } from "./subscription";
+
+/** Find a product searches a day. The server enforces these and the pricing page sells them. */
+export const DAILY_SEARCH_LIMITS: Record<TierName, number> = { free: 5, sprint: 15, pro: 30, max: 100 };
+
 /** Countries Find a product can search. `currency` is what its shops price in. */
 export const SEARCH_REGIONS = [
   { code: "GB", name: "United Kingdom", currency: "GBP" },

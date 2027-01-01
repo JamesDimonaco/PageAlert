@@ -110,14 +110,14 @@ export default function LandingPage() {
                 <div
                   key={plan.name}
                   className={`rounded-xl p-8 transition-all ${
-                    plan.popular
+                    plan.badge
                       ? "border-t-2 border-t-primary border border-primary/30 bg-primary/5 shadow-lg shadow-primary/10 ring-1 ring-primary/20 scale-[1.02]"
                       : "border border-border/30 bg-card/50 shadow-md shadow-black/5"
                   }`}
                 >
-                  {plan.popular && (
+                  {plan.badge && (
                     <span className="mb-5 inline-block rounded-full bg-primary/10 px-3 py-1 text-xs font-semibold text-primary">
-                      Most popular
+                      {plan.badge}
                     </span>
                   )}
                   <h3 className="text-lg font-semibold">{plan.name}</h3>
@@ -138,7 +138,7 @@ export default function LandingPage() {
                   <Link
                     href="/login?mode=signup"
                     className={`mt-8 flex w-full items-center justify-center rounded-md px-4 py-2 text-sm font-medium transition-colors ${
-                      plan.popular
+                      plan.badge
                         ? "bg-primary text-primary-foreground shadow-md shadow-primary/20 hover:bg-primary/90"
                         : "border border-input bg-background hover:bg-accent hover:text-accent-foreground"
                     }`}
@@ -148,6 +148,12 @@ export default function LandingPage() {
                 </div>
               ))}
             </div>
+            <p className="mt-10 text-center text-sm text-muted-foreground">
+              Every plan has email, push and Telegram alerts.{" "}
+              <Link href="/pricing" className="text-primary underline underline-offset-2">
+                See what else is in every plan
+              </Link>
+            </p>
           </div>
         </section>
 
